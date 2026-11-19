@@ -15,14 +15,18 @@
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "test": "nest build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.config.js --runInBand",
-    "test:int": "node --env-file-if-exists=.env --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand",
-    "build": "nest build"
+    "test:int": "nest build && node --env-file-if-exists=.env --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand",
+    "build": "nest build",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "pnpm build && node --env-file-if-exists=.env dist/db/migrate.js",
+    "db:seed": "pnpm build && node --env-file-if-exists=.env dist/db/seed.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1171.0",
     "@nestjs/common": "12.5.1",
     "@nestjs/core": "12.5.1",
     "@nestjs/platform-express": "12.5.1",
+    "drizzle-orm": "0.45.4",
     "ioredis": "6.0.0",
     "nestjs-pino": "5.3.2",
     "pg": "8.23.1",
@@ -41,6 +45,7 @@
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
+    "drizzle-kit": "0.31.11",
     "eslint": "10.15.0",
     "jest": "30.5.2",
     "prettier": "3.10.1",

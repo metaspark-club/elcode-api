@@ -1,3 +1,9 @@
+import { EventEmitter, once } from 'node:events';
+import { HealthService } from '../src/health/health.service.js';
+import { sql } from 'drizzle-orm';
+import { DATABASE } from '../src/db/db.js';
+import type { Db } from '../src/db/db.js';
+import { PostgresHealthRepository } from '../src/health/postgres-health.repository.js';
 import type { INestApplication } from '@nestjs/common';
 import type { Server } from 'node:http';
 import { Client } from 'pg';
@@ -18,6 +24,36 @@ describe('foundation against Compose/CI services', () => {
 
   afterAll(async () => {
     await app.close();
+  });
+
+  it('allows a normal shared database query to run beyond the readiness statement timeout', async () => {
+    const db = app.get<Db>(DATABASE);
+    await app.get(PostgresHealthRepository).check();
+    await expect(db.execute(sql`SELECT pg_sleep(2)`)).resolves.toBeDefined();
+  });
+
+  it('keeps readiness independent when all application connections are held', async () => {
+    const db = app.get<Db>(DATABASE);
+    const acquiredGate = new EventEmitter();
+    const releaseGate = new EventEmitter();
+    const allAcquired = once(acquiredGate, 'ready');
+    let acquired = 0;
+    const holders = Array.from({ length: 10 }, () =>
+      db.transaction(async () => {
+        const released = once(releaseGate, 'release');
+        acquired += 1;
+        if (acquired === 10) acquiredGate.emit('ready');
+        await released;
+      }),
+    );
+    await allAcquired;
+    try {
+      const report = await app.get(HealthService).readiness();
+      expect(report.dependencies.postgres).toBe('up');
+    } finally {
+      releaseGate.emit('release');
+      await Promise.all(holders);
+    }
   });
 
   it('serves readiness only after real Postgres, Redis and signed S3 HeadBucket succeed', async () => {
