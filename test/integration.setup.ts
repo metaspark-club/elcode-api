@@ -3,15 +3,23 @@ import { URL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { migrateDatabase } from '../dist/db/migrations.js';
-import { seedDatabase } from '../dist/db/seed-data.js';
+
+// Jest runs global setup outside its module mapper, so load the build that `pnpm test:int` makes
+// first. The path is not a literal, so lint and typecheck don't need `dist/` to exist.
+const built = '../dist/db/';
+const { migrateDatabase } = (await import(
+  `${built}migrations.js`
+)) as typeof import('../src/db/migrations.js');
+const { seedDatabase } = (await import(
+  `${built}seed-data.js`
+)) as typeof import('../src/db/seed-data.js');
 export default async function setup() {
   const original = process.env.DATABASE_URL;
   if (!original) throw new Error('DATABASE_URL is required for integration tests');
   const url = new URL(original);
   const databaseName = `elcode_test_${randomUUID().replaceAll('-', '')}`;
   const admin = new Client({ connectionString: original });
-  let testClient;
+  let testClient: Client | undefined;
   let created = false;
   await admin.connect();
   try {

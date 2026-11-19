@@ -19,8 +19,6 @@ export default defineConfig(
             'jest.integration.config.js',
             'infra/init-s3.mjs',
             'drizzle.config.ts',
-            'test/integration.setup.js',
-            'test/integration.teardown.js',
           ],
         },
         tsconfigRootDir: import.meta.dirname,
