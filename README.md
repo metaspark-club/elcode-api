@@ -1,6 +1,6 @@
 # ELCODE Marketing Intelligence API
 
-NestJS foundation for the ELCODE Marketing Intelligence HTTP API and background worker (MI-003). Both entry points share one module tree and one build. The current application provides validated configuration, JSON logs, request correlation, health checks and consistent HTTP errors. Product features, schemas, migrations, queues, contracts and mock AI are later tasks.
+NestJS foundation for the ELCODE Marketing Intelligence HTTP API and background worker (MI-003). Both entry points share one module tree and one build. The current application provides validated configuration, JSON logs, request correlation, health checks and consistent HTTP errors. MI-004 adds the database schema, migrations and brand-scoped persistence foundation. Product endpoints, queues, contracts and mock AI remain later tasks.
 
 ## Prerequisites
 
@@ -120,3 +120,29 @@ Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, then `pnpm test:in
 CI uses the sibling contracts repository's pinned Action SHAs, read-only contents permissions and checkout with persisted credentials disabled. One job installs with the frozen lockfile, lints, type-checks, runs unit tests and builds. A separate integration job uses Postgres and Redis service containers, starts authenticated SeaweedFS with `docker run`, initializes the bucket, and runs `pnpm test:int`.
 
 Shared project instructions and task state are in the parent planning repository; see `AGENTS.md`.
+
+## Database
+
+Each process has one application Postgres pool for Drizzle repositories (up to 10 connections, a 10-second connection timeout and TCP keepalive, with no query or statement timeout). Readiness uses a separate two-connection pool with 1500 ms connection, query and statement timeouts. Both pools close on shutdown. Idle connection errors emit warnings containing only a sanitized message and code. State columns are text with generated CHECK constraints; the allowed values and transition graphs live in TypeScript.
+
+- `brands`: brand workspaces with a unique slug; the seed creates EL-OS.
+- `ai_input_snapshots`: frozen JSON input, dependency revisions and SHA-256 input hash; a database trigger rejects all updates.
+- `ai_operations`: request identity, state, retry/deadline bookkeeping and snapshot reference.
+- `outbox_events`: pending/dispatched work records ordered by an identity dispatch sequence.
+- `ai_proposals`: validated output, version provenance and the user's decision state.
+
+Every child reference includes the brand ID, so even direct inserts cannot link records across brands. Repositories require a brand ID for every method. Creating an operation commits its snapshot and outbox event in the same transaction. Request IDs are globally unique; a matching brand and input hash return the existing operation, and other collisions raise a generic conflict without exposing another brand's records. Snapshots record dependencies as `{ kind: string, id: string, revisionId: string }`, with exact revision IDs. Hashing sorts object keys recursively and preserves array order, including dependency order. Undefined object properties are omitted to match JSON storage; undefined root values and array elements are rejected. Dispatch sequences are read as JavaScript numbers so rows can be serialized. Stale proposals leave `decided_at` empty; only applied and rejected proposals record a decision timestamp.
+
+```sh
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed
+```
+
+`db:generate` runs drizzle-kit against `src/db/schema/` and writes SQL plus snapshots to `drizzle/`. To add a migration, change the schema, run `pnpm db:generate`, review the generated SQL, and commit it with the schema change. Never hand-edit generated migrations. For SQL that drizzle-kit cannot express, create a custom migration with `pnpm db:generate --custom --name=description` and put that SQL in the custom file.
+
+`db:migrate` and `db:seed` build TypeScript and run the compiled Node entry points, loading `.env` if present. Migration paths resolve from the repository location, independently of the shell's working directory. Both commands are safe to repeat. The seed inserts EL-OS (`019a8f00-0000-7000-8000-000000000001`, exported as `EL_OS_BRAND_ID`) once and does not overwrite an existing brand.
+
+Rollback is **forward-fix only**: fix a bad migration with a new migration. Never edit or delete an applied migration, and never use down migrations. Migrations run explicitly before deploying or starting the application; application startup does not migrate or seed.
+
+`pnpm test:int` builds first. Jest global setup creates a random `elcode_test_<random>` database using `DATABASE_URL`, applies the real migrations and seeds it. All integration suites, including readiness, use that database. Global teardown drops only that run's database, and setup cleans it up if migration or seeding fails. The configured Postgres user therefore needs permission to create and drop databases. Tests never reset the configured application database. CI also migrates and seeds the service database twice before running this isolated suite.

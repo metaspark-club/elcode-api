@@ -1,4 +1,4 @@
-import { HealthService } from '../src/health/health.service.js';
+import { HealthService, READINESS_TIMEOUT_MS } from '../src/health/health.service.js';
 
 describe('readiness', () => {
   it.each(['postgres', 'redis', 's3'])('reports %s down without exposing errors', async (down) => {
@@ -19,13 +19,15 @@ describe('readiness', () => {
     expect(JSON.stringify(report)).not.toContain('secret');
   });
 
-  it('bounds a dependency that never responds', async () => {
+  it('reports a dependency that never responds down within the readiness bound', async () => {
     const service = new HealthService({
       postgres: () => new Promise<void>(() => undefined),
       redis: () => Promise.resolve(),
       s3: () => Promise.resolve(),
     });
-    const pending = service.readiness();
-    expect((await pending).dependencies.postgres).toBe('down');
+    const startedAt = performance.now();
+    const report = await service.readiness();
+    expect(report.dependencies.postgres).toBe('down');
+    expect(performance.now() - startedAt).toBeLessThan(READINESS_TIMEOUT_MS + 250);
   });
 });
