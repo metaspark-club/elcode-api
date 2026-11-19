@@ -1,0 +1,74 @@
+name: elcode-api
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg18-trixie
+    environment:
+      POSTGRES_USER: elcode
+      POSTGRES_PASSWORD: local-only-password
+      POSTGRES_DB: elcode
+    ports: ['127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432']
+    volumes: [postgres-data:/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U elcode -d elcode']
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  redis:
+    image: redis:7.4.12-alpine
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports: ['127.0.0.1:${REDIS_HOST_PORT:-6379}:6379']
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.54
+    command:
+      - server
+      - -s3
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -dir=/data
+      - -ip=seaweedfs
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=100
+      - -volume.max=5
+    ports: ['127.0.0.1:${S3_HOST_PORT:-8333}:8333']
+    volumes:
+      - seaweedfs-data:/data
+      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://localhost:9333/cluster/status']
+      interval: 3s
+      timeout: 2s
+      retries: 30
+
+  s3-init:
+    image: amazon/aws-cli:2.41.1
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: elcode-local-access
+      AWS_SECRET_ACCESS_KEY: elcode-local-secret
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ['/bin/sh', '-ec']
+    command:
+      - |
+        attempts=0
+        until aws --endpoint-url http://seaweedfs:8333 s3api head-bucket --bucket elcode-local 2>/dev/null ||
+          aws --endpoint-url http://seaweedfs:8333 s3api create-bucket --bucket elcode-local; do
+          attempts=$$((attempts + 1))
+          if [ "$$attempts" -ge 30 ]; then exit 1; fi
+          sleep 2
+        done
+    restart: 'no'
+
+volumes:
+  postgres-data:
+  redis-data:
+  seaweedfs-data:

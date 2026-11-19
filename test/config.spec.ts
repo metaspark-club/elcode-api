@@ -1,0 +1,36 @@
+import { parseConfig } from '../src/config/config.js';
+import { validEnv } from './fixtures.js';
+
+describe('startup configuration', () => {
+  it('validates every configured value and defaults the HTTP port', () => {
+    expect(parseConfig(validEnv).PORT).toBe(3000);
+  });
+
+  it('names every bad variable without disclosing any submitted value', () => {
+    expect(() =>
+      parseConfig({ ...validEnv, DATABASE_URL: 'secret-bad-url', AI_SHARED_SECRET: '', PORT: '0' }),
+    ).toThrow('Invalid configuration: AI_SHARED_SECRET, DATABASE_URL, PORT');
+    expect(() => parseConfig({ ...validEnv, DATABASE_URL: 'secret-bad-url' })).not.toThrow(
+      /secret-bad-url/,
+    );
+  });
+
+  it.each(Object.keys(validEnv))('rejects a missing %s', (name) => {
+    const env: NodeJS.ProcessEnv = { ...validEnv };
+    env[name] = undefined;
+    expect(() => parseConfig(env)).toThrow(name);
+  });
+
+  it.each([
+    ['DATABASE_URL', 'https://example.com/db'],
+    ['REDIS_URL', 'http://localhost:6379'],
+    ['S3_ENDPOINT', 'file:///tmp/s3'],
+    ['S3_BUCKET', 'INVALID BUCKET'],
+    ['AI_SERVICE_URL', 'not-a-url'],
+    ['LOG_LEVEL', 'verbose'],
+    ['PORT', '3000.5'],
+    ['AWS_REGION', ' '],
+  ])('rejects invalid %s', (name, value) => {
+    expect(() => parseConfig({ ...validEnv, [name]: value })).toThrow(name);
+  });
+});

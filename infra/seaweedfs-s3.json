@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "elcode-local",
+      "credentials": [
+        {
+          "accessKey": "elcode-local-access",
+          "secretKey": "elcode-local-secret"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
