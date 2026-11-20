@@ -62,7 +62,7 @@ it('canonicalizes nested objects without changing array order', () => {
     hashInput({ a: true, b: { x: 1, y: 2 } }, []),
   );
   expect(hashInput([1, 2], [])).not.toBe(hashInput([2, 1], []));
-  expect(hashInput({}, [{ kind: 'file', id: 'one', revisionId: 'revision-one' }])).not.toBe(
+  expect(hashInput({}, [{ record_type: 'file', record_id: 'one', revision: 1 }])).not.toBe(
     hashInput({}, []),
   );
   expect(hashInput({}, [])).toMatch(/^[a-f0-9]{64}$/);
@@ -83,8 +83,8 @@ it.each([
   expect(() => canonicalJson(value)).toThrow(TypeError);
 });
 
-it('hashes the exact dependency revision ID', () => {
-  expect(hashInput({}, [{ kind: 'file', id: 'source-one', revisionId: 'revision-one' }])).not.toBe(
-    hashInput({}, [{ kind: 'file', id: 'source-one', revisionId: 'revision-two' }]),
+it('hashes the exact dependency revision', () => {
+  expect(hashInput({}, [{ record_type: 'file', record_id: 'source-one', revision: 1 }])).not.toBe(
+    hashInput({}, [{ record_type: 'file', record_id: 'source-one', revision: 2 }]),
   );
 });

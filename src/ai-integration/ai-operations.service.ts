@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE } from '../db/db.js';
-import type { Db } from '../db/db.js';
+import type { Db, Transaction } from '../db/db.js';
 import { IdempotencyConflictError } from '../common/errors/persistence.errors.js';
 import { hashInput } from './input-hash.js';
 import type { Json, Dependency } from './input-hash.js';
@@ -43,13 +43,23 @@ export class AiOperationsService {
     private readonly operations: AiOperationsRepository,
     private readonly outbox: OutboxRepository,
   ) {}
-  async create(brandId: string, data: CreateOperation) {
+  async create(
+    brandId: string,
+    data: CreateOperation,
+    verify?: (tx: Transaction) => Promise<void>,
+  ) {
     operationTypeSchema.parse(data.type);
     const inputHash = hashInput(data.input, data.dependsOn);
     const existing = await this.operations.getByRequestId(brandId, data.requestId);
     if (existing) return existingResult(existing, inputHash);
+    const verification = { inProgress: false };
     try {
       return await this.db.transaction(async (tx) => {
+        if (verify) {
+          verification.inProgress = true;
+          await verify(tx);
+          verification.inProgress = false;
+        }
         const snapshot = await this.snapshots.insert(
           brandId,
           { input: data.input, dependsOn: data.dependsOn, inputHash },
@@ -71,11 +81,13 @@ export class AiOperationsService {
       });
     } catch (error) {
       // The failed transaction is fully rolled back before the winning row is read.
-      if (!isRequestIdConflict(error)) throw error;
-      return existingResult(
-        await this.operations.getByRequestId(brandId, data.requestId),
-        inputHash,
-      );
+      const requestIdConflict = isRequestIdConflict(error);
+      if (verification.inProgress || requestIdConflict) {
+        // A replay may have committed while verification was waiting on a brand edit.
+        const winner = await this.operations.getByRequestId(brandId, data.requestId);
+        if (winner || requestIdConflict) return existingResult(winner, inputHash);
+      }
+      throw error;
     }
   }
 }

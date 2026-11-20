@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, asc } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
-import type { Db, DbExecutor } from '../db/db.js';
+import type { Db, DbExecutor, Transaction } from '../db/db.js';
 import { outboxEvents } from '../db/schema/ai-integration.js';
 import {
   InvalidStateTransitionError,
@@ -37,6 +37,16 @@ export class OutboxRepository {
       .from(outboxEvents)
       .where(and(eq(outboxEvents.operationId, operationId), eq(outboxEvents.brandId, brandId)))
       .orderBy(asc(outboxEvents.dispatchSequence));
+  }
+  claimPending(limit: number, tx: Transaction) {
+    // The system dispatcher claims across brands and carries each row's brand ID into its work.
+    return tx
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.state, 'pending'))
+      .orderBy(asc(outboxEvents.dispatchSequence))
+      .limit(limit)
+      .for('update', { skipLocked: true });
   }
   async transition(
     brandId: string,

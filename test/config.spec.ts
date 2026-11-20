@@ -4,6 +4,10 @@ import { validEnv } from './fixtures.js';
 describe('startup configuration', () => {
   it('validates every configured value and defaults the HTTP port', () => {
     expect(parseConfig(validEnv).PORT).toBe(3000);
+    expect(parseConfig(validEnv).QUEUE_PREFIX).toBe('elcode');
+    expect(parseConfig({ ...validEnv, QUEUE_PREFIX: 'test-queue_1' }).QUEUE_PREFIX).toBe(
+      'test-queue_1',
+    );
   });
 
   it('names every bad variable without disclosing any submitted value', () => {
@@ -30,6 +34,11 @@ describe('startup configuration', () => {
     ['LOG_LEVEL', 'verbose'],
     ['PORT', '3000.5'],
     ['AWS_REGION', ' '],
+    ['QUEUE_PREFIX', ''],
+    ['QUEUE_PREFIX', 'Test'],
+    ['QUEUE_PREFIX', '_test'],
+    ['QUEUE_PREFIX', 'test:queue'],
+    ['QUEUE_PREFIX', 'a'.repeat(65)],
   ])('rejects invalid %s', (name, value) => {
     expect(() => parseConfig({ ...validEnv, [name]: value })).toThrow(name);
   });

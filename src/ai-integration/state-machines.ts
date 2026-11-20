@@ -2,9 +2,14 @@ import { InvalidStateTransitionError } from '../common/errors/persistence.errors
 export const operationStates = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
 export const outboxStates = ['pending', 'dispatched'] as const;
 export const proposalStates = ['available', 'applied', 'rejected', 'stale'] as const;
+// The worker's last saved step while an operation is running (MI-006); MI-007 resumes from it.
+export const operationSteps = ['submitted', 'checking', 'accepting'] as const;
+export const diagnosticKinds = ['ai_failed', 'invalid_output', 'invalid_content'] as const;
 export type OperationState = (typeof operationStates)[number];
 export type OutboxState = (typeof outboxStates)[number];
 export type ProposalState = (typeof proposalStates)[number];
+export type OperationStep = (typeof operationSteps)[number];
+export type DiagnosticKind = (typeof diagnosticKinds)[number];
 export const operationTransitions: Readonly<Record<OperationState, readonly OperationState[]>> = {
   queued: ['running', 'cancelled', 'failed'],
   running: ['succeeded', 'failed', 'cancelled', 'queued'],

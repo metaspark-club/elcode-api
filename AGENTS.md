@@ -30,15 +30,16 @@ If the planning repository is not next to this checkout, clone it as the parent 
 | `pnpm typecheck`                 | Strict type check, including tests                   |
 | `pnpm test`                      | Build and run container-free unit/HTTP/process tests |
 | `pnpm test:int`                  | Real Postgres, Redis and S3 integration tests        |
+| `pnpm test:e2e`                  | Run the built HTTP API, worker and mock AI together  |
 | `pnpm build`                     | Build both entry points together                     |
 
 ## Repository-specific rules
 
 - Controllers validate transport input and call services; services own rules and transactions; repositories own SQL; providers own external calls.
-- HTTP and worker entry points share the module tree and build, and run as separate processes.
+- HTTP and worker entry points share persistence modules and a build, and run as separate processes.
 - Configuration is parsed once per process and injected. Never log configuration secrets, request bodies or presigned URLs.
 - The application never creates S3 buckets. Infrastructure initialization owns that operation.
-- Queues and the worker's AI client belong to later tasks. Do not add placeholders for them.
+- The queue, outbox dispatcher and AI service client live in `src/ai-integration/worker/` and run in the worker process.
 - Consumers use pinned releases from the contracts repository, never imports from sibling checkouts.
 
 Task state and handoffs go in the planning repository on the same task branch. A delegated work order may restrict writes to this repository and leave those steps to the orchestrator.

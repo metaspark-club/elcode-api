@@ -15,6 +15,13 @@
       "when": 1795116148752,
       "tag": "0001_immutable-input-snapshots",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795134598687,
+      "tag": "0002_operation-pipeline",
+      "breakpoints": true
     }
   ]
 }

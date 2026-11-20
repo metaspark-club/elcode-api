@@ -8,12 +8,25 @@ import { Writable } from 'node:stream';
 import { PinoLogger } from 'nestjs-pino';
 import request from 'supertest';
 import { z } from 'zod';
+import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
+import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
+import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
+import { hashInput } from '../src/ai-integration/input-hash.js';
+import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
+import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
+import { BrandsRepository } from '../src/db/brands.repository.js';
+import { DATABASE } from '../src/db/db.js';
+import { EL_OS_BRAND_ID } from '../src/db/seed-data.js';
 import { AppModule } from '../src/app.module.js';
 import { configureHttpApp } from '../src/bootstrap.js';
 import { parseConfig } from '../src/config/config.js';
 import { HEALTH_CHECKS } from '../src/health/health.service.js';
-import { AI_SECRET_HEADER } from '../src/logging/logging.module.js';
 import { validEnv } from './fixtures.js';
+
+const operationId = '019a8f00-0000-7000-8000-000000000002';
+const operationPath = `/brands/${EL_OS_BRAND_ID}/operations`;
+const echoBody = { type: 'system.echo', input: { message: 'hello' } };
+const { jest } = import.meta;
 
 @Controller('test-error')
 class ErrorController {
@@ -27,10 +40,43 @@ describe('HTTP foundation', () => {
   let app: INestApplication<Server>;
   let output: string;
   let unavailable: boolean;
+  let createOperation: jest.SpiedFunction<AiOperationsService['create']>;
+  const getByRequestId = jest.fn<Promise<AiOperation | undefined>, [string, string]>();
+  const readRevision = jest.fn<Promise<number | undefined>, [string, string]>();
+  const insertSnapshot = jest.fn();
+  let operation: AiOperation;
 
   beforeEach(async () => {
     output = '';
     unavailable = false;
+    const timestamp = new Date('2026-11-20T00:00:00.000Z');
+    operation = {
+      id: operationId,
+      brandId: EL_OS_BRAND_ID,
+      requestId: '019a8f00-0000-7000-8000-000000000003',
+      snapshotId: '019a8f00-0000-7000-8000-000000000004',
+      inputHash: 'a'.repeat(64),
+      type: 'system.echo',
+      state: 'running',
+      step: 'checking',
+      failureCode: null,
+      failureReason: null,
+      aiOperationId: 'ai-1',
+      attempts: 1,
+      nextAttemptAt: null,
+      deadlineAt: new Date(timestamp.getTime() + 600_000),
+      startedAt: timestamp,
+      finishedAt: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    getByRequestId.mockReset().mockResolvedValue(undefined);
+    readRevision.mockImplementation((brand, id) =>
+      Promise.resolve(brand === EL_OS_BRAND_ID && id === brand ? 2 : undefined),
+    );
+    insertSnapshot.mockResolvedValue({ id: operation.snapshotId });
+    const find = (brand: string, id: string) =>
+      Promise.resolve(brand === operation.brandId && id === operation.id ? operation : undefined);
     const stream = new Writable({
       write(chunk: Buffer, _encoding, callback) {
         output += chunk.toString();
@@ -41,6 +87,23 @@ describe('HTTP foundation', () => {
       imports: [AppModule.register(parseConfig(validEnv), stream)],
       controllers: [ErrorController],
     })
+      .overrideProvider(BrandsRepository)
+      .useValue({
+        getRevisionForShare: readRevision,
+      })
+      .overrideProvider(InputSnapshotsRepository)
+      .useValue({ insert: insertSnapshot })
+      .overrideProvider(OutboxRepository)
+      .useValue({ insert: () => Promise.resolve() })
+      .overrideProvider(AiOperationsRepository)
+      .useValue({
+        getById: find,
+        getForUpdate: find,
+        getByRequestId,
+        insert: () => Promise.resolve(operation),
+      })
+      .overrideProvider(DATABASE)
+      .useValue({ transaction: (callback: () => Promise<unknown>) => callback() })
       .overrideProvider(HEALTH_CHECKS)
       .useValue({
         postgres: () => Promise.resolve(),
@@ -48,6 +111,7 @@ describe('HTTP foundation', () => {
         s3: () => Promise.resolve(),
       })
       .compile();
+    createOperation = jest.spyOn(module.get(AiOperationsService), 'create');
     app = module.createNestApplication<INestApplication<Server>>(
       Object.assign(new NestApplicationContextOptions(), { bufferLogs: true }),
     );
@@ -63,6 +127,7 @@ describe('HTTP foundation', () => {
 
   it('serves liveness and a healthy readiness report', async () => {
     await request(app.getHttpServer()).get('/health').expect(200, { status: 'ok' });
+    await request(app.getHttpServer()).get('/health/live').expect(200, { status: 'ok' });
     await request(app.getHttpServer())
       .get('/health/ready')
       .expect(200, {
@@ -95,7 +160,7 @@ describe('HTTP foundation', () => {
       .set('x-request-id', 'test-request_123')
       .set('authorization', 'Bearer authorization-secret')
       .set('cookie', 'session=cookie-secret')
-      .set(AI_SECRET_HEADER, validEnv.AI_SHARED_SECRET)
+      .set('X-Service-Secret', validEnv.AI_SHARED_SECRET)
       .expect('x-request-id', 'test-request_123')
       .expect(200);
     const entries = output
@@ -125,7 +190,7 @@ describe('HTTP foundation', () => {
         headers: {
           authorization: 'authorization-secret',
           cookie: 'cookie-secret',
-          [AI_SECRET_HEADER]: validEnv.AI_SHARED_SECRET,
+          'x-service-secret': 'actual-ai-header-secret',
           'set-cookie': 'response-cookie-secret',
         },
       },
@@ -142,6 +207,7 @@ describe('HTTP foundation', () => {
     }
     expect(output).not.toContain('authorization-secret');
     expect(output).not.toContain('cookie-secret');
+    expect(output).not.toContain('actual-ai-header-secret');
     expect(output).toContain('[REDACTED]');
     expect(() => {
       JSON.parse(output);
@@ -194,4 +260,164 @@ describe('HTTP foundation', () => {
         },
       });
   });
+
+  it('rejects an unknown operation field without echoing its value', async () => {
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .set('x-request-id', 'invalid-operation')
+      .send({ type: 'system.echo', input: { message: 'example' }, unknown: 'private input' })
+      .expect(400, {
+        error: {
+          code: 'BAD_REQUEST',
+          message: 'Invalid operation input',
+          requestId: 'invalid-operation',
+        },
+      });
+    expect(output).not.toContain('private input');
+  });
+
+  it.each([
+    { ...echoBody, type: 'parse_document' },
+    { ...echoBody, input: ['hello'] },
+    { ...echoBody, input: { message: '' } },
+    { ...echoBody, input: { message: 'hello', extra: 'unexpected' } },
+    { ...echoBody, input: { message: 'hello', mock_scenario: 'unknown' } },
+    { ...echoBody, input: { message: 7 } },
+    { ...echoBody, expected_revision: 0 },
+    { ...echoBody, expected_revision: 1.5 },
+    { ...echoBody, request_id: 'not-a-uuid' },
+  ])('validates the transport and the echo contract (%p)', async (body) => {
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .set('x-request-id', 'validation')
+      .send(body)
+      .expect(400, {
+        error: { code: 'BAD_REQUEST', message: 'Invalid operation input', requestId: 'validation' },
+      });
+    expect(createOperation).not.toHaveBeenCalled();
+  });
+
+  it('validates the create path and distinguishes an unknown brand', async () => {
+    await request(app.getHttpServer()).post('/brands/bad/operations').send(echoBody).expect(400);
+    await request(app.getHttpServer())
+      .post(`/brands/${operationId}/operations`)
+      .set('x-request-id', 'brand-missing')
+      .send(echoBody)
+      .expect(404, {
+        error: { code: 'NOT_FOUND', message: 'Brand not found', requestId: 'brand-missing' },
+      });
+    expect(insertSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('passes a revision reference, stable request ID, and ten-minute deadline to creation', async () => {
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      const input = { message: 'hello', mock_scenario: 'slow' };
+      await request(app.getHttpServer())
+        .post(operationPath)
+        .send({ type: 'system.echo', input, expected_revision: 2, request_id: operation.requestId })
+        .expect(202, { operation_id: operation.id });
+      expect(createOperation.mock.calls[0]?.slice(0, 2)).toEqual([
+        EL_OS_BRAND_ID,
+        {
+          type: 'system.echo',
+          input,
+          requestId: operation.requestId,
+          dependsOn: [{ record_type: 'brand', record_id: EL_OS_BRAND_ID, revision: 2 }],
+          deadlineAt: new Date(1_600_000),
+        },
+      ]);
+      expect(readRevision).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('uses a UUID and an empty dependency list for a plain create', async () => {
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .send(echoBody)
+      .expect(202, { operation_id: operation.id });
+    const args = createOperation.mock.calls[0]?.[1];
+    expect(z.uuid().safeParse(args?.requestId).success).toBe(true);
+    expect(args?.dependsOn).toEqual([]);
+  });
+
+  it('returns the revision and idempotency conflict codes', async () => {
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .set('x-request-id', 'revision-conflict')
+      .send({ ...echoBody, expected_revision: 1 })
+      .expect(409, {
+        error: {
+          code: 'REVISION_CONFLICT',
+          message: 'The brand revision has changed',
+          requestId: 'revision-conflict',
+        },
+      });
+    expect(insertSnapshot).not.toHaveBeenCalled();
+    getByRequestId.mockResolvedValueOnce(operation);
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .set('x-request-id', 'idempotency-conflict')
+      .send(echoBody)
+      .expect(409, {
+        error: {
+          code: 'IDEMPOTENCY_CONFLICT',
+          message: 'Request ID conflicts with an existing request',
+          requestId: 'idempotency-conflict',
+        },
+      });
+  });
+
+  it('returns an identical idempotent replay without reading the new brand revision', async () => {
+    const dependsOn = [{ record_type: 'brand', record_id: EL_OS_BRAND_ID, revision: 1 }];
+    getByRequestId.mockResolvedValueOnce({
+      ...operation,
+      inputHash: hashInput(echoBody.input, dependsOn),
+    });
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .send({ ...echoBody, expected_revision: 1, request_id: operation.requestId })
+      .expect(202, { operation_id: operation.id });
+    expect(readRevision).not.toHaveBeenCalled();
+    expect(insertSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('returns a plain not-found envelope for malformed and missing operation IDs', async () => {
+    for (const id of ['invalid-operation-id', operation.snapshotId]) {
+      const body = {
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Operation not found',
+          requestId: 'operation-missing',
+        },
+      };
+      await request(app.getHttpServer())
+        .get(`${operationPath}/${id}`)
+        .set('x-request-id', 'operation-missing')
+        .expect(404, body);
+      await request(app.getHttpServer())
+        .post(`${operationPath}/${id}/cancel`)
+        .set('x-request-id', 'operation-missing')
+        .expect(404, body);
+    }
+  });
+
+  it.each(['succeeded', 'failed'] as const)(
+    'returns OPERATION_FINISHED from cancel for %s',
+    async (state) => {
+      operation.state = state;
+      await request(app.getHttpServer())
+        .post(`${operationPath}/${operationId}/cancel`)
+        .set('x-request-id', 'finished-operation')
+        .expect(409, {
+          error: {
+            code: 'OPERATION_FINISHED',
+            message: 'The operation has already finished',
+            requestId: 'finished-operation',
+          },
+        });
+    },
+  );
 });

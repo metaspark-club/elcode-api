@@ -10,6 +10,10 @@ const nonempty = z
 const configSchema = z.object({
   DATABASE_URL: url(['postgres:', 'postgresql:']),
   REDIS_URL: url(['redis:', 'rediss:']),
+  QUEUE_PREFIX: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
+    .default('elcode'),
   S3_ENDPOINT: url(['http:', 'https:']),
   S3_BUCKET: z
     .string()

@@ -31,7 +31,7 @@ const args = () => ({
   requestId: randomUUID(),
   input: { text: 'hello' },
   dependsOn: [
-    { kind: 'file', id: 'source-one', revisionId: '019a8f00-0000-7000-8000-000000000002' },
+    { record_type: 'file', record_id: '019a8f00-0000-7000-8000-000000000002', revision: 1 },
   ],
   deadlineAt: new Date(Date.now() + 60000),
 });
@@ -253,6 +253,19 @@ it('rolls back snapshot and operation when outbox insert fails', async () => {
   expect(await operations.getByRequestId(brandA, input.requestId)).toBeUndefined();
   expect(await counts()).toEqual(before);
 });
+it('writes no snapshot, operation or outbox row when a create precondition fails', async () => {
+  const before = await counts();
+  const input = args();
+  await expect(
+    service.create(brandA, input, async (tx) => {
+      expect(await brands.getRevisionForShare(brandA, brandA, tx)).toBe(1);
+      throw new Error('injected create precondition failure');
+    }),
+  ).rejects.toThrow('injected create precondition failure');
+  expect(await operations.getByRequestId(brandA, input.requestId)).toBeUndefined();
+  expect(await counts()).toEqual(before);
+});
+
 it('enforces snapshot immutability even through raw SQL', async () => {
   const { operation } = await service.create(brandA, args());
   await expect(
