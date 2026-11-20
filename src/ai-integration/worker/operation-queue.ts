@@ -9,6 +9,7 @@ import type { AppConfig } from '../../config/config.js';
 import { OperationJobProcessor } from './operation-job.processor.js';
 import type { OperationJob } from './operation-job.processor.js';
 import type { DispatchQueue } from './outbox-dispatcher.js';
+import type { RecoveryQueue } from './operation-reaper.js';
 
 const AI_OPERATIONS_QUEUE_NAME = 'ai-operations';
 const WORKER_CONCURRENCY = 4;
@@ -16,7 +17,7 @@ const REDIS_STARTUP_LOG_DELAY_MS = 10_000;
 const ENQUEUE_TIMEOUT_MS = 10_000;
 
 @Injectable()
-export class OperationQueue implements DispatchQueue {
+export class OperationQueue implements DispatchQueue, RecoveryQueue {
   private queue?: Queue<OperationJob, void, 'run'>;
   private worker?: Worker<OperationJob, void, 'run'>;
   private ready = false;
@@ -110,6 +111,19 @@ export class OperationQueue implements DispatchQueue {
 
   stopProcessing() {
     this.processor.stop();
+  }
+
+  async jobState(jobId: string) {
+    if (!this.ready || !this.queue) throw new Error('Operation queue is not ready');
+    const job = await this.queue.getJob(jobId);
+    const state = await job?.getState();
+    return state === 'unknown' ? undefined : state;
+  }
+
+  async removeJob(jobId: string) {
+    if (!this.ready || !this.queue) throw new Error('Operation queue is not ready');
+    const job = await this.queue.getJob(jobId);
+    await job?.remove();
   }
 
   async close() {

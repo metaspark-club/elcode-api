@@ -13,6 +13,9 @@ import { OperationJobProcessor } from './operation-job.processor.js';
 import { OperationQueue } from './operation-queue.js';
 import { OperationResultsService } from './operation-results.service.js';
 import { OPERATION_QUEUE, OutboxDispatcher } from './outbox-dispatcher.js';
+import { OperationReaper } from './operation-reaper.js';
+import { OperationRecoveryRepository } from './operation-recovery.repository.js';
+import { OperationRecoveryService } from './operation-recovery.service.js';
 
 @Module({
   imports: [AiIntegrationModule, BrandsModule, DatabaseModule],
@@ -24,6 +27,9 @@ import { OPERATION_QUEUE, OutboxDispatcher } from './outbox-dispatcher.js';
     OperationQueue,
     OperationResultsService,
     OutboxDispatcher,
+    OperationReaper,
+    OperationRecoveryRepository,
+    OperationRecoveryService,
     { provide: OPERATION_QUEUE, useExisting: OperationQueue },
   ],
 })

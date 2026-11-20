@@ -1,3 +1,6 @@
+import { parseConfig } from '../src/config/config.js';
+import { validEnv } from './fixtures.js';
+import { operationJobId } from '../src/ai-integration/worker/recovery-policy.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -23,7 +26,7 @@ const { jest } = import.meta;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const db = drizzle(pool);
 const brandsRepository = new BrandsRepository(db);
-const operations = new AiOperationsRepository(db);
+const operations = new AiOperationsRepository(db, parseConfig(validEnv));
 const outbox = new OutboxRepository(db);
 const proposals = new ProposalsRepository(db);
 const diagnostics = new OperationDiagnosticsRepository();
@@ -99,7 +102,8 @@ it('dispatches a cancelled row without adding a job and queues only identifiers 
       'run',
       { brandId: brandB, operationId: queued.id },
       {
-        jobId: queued.id,
+        jobId: operationJobId(queued.id, queued.attempts),
+        delay: 0,
         attempts: 1,
         removeOnComplete: { age: 86_400 },
         removeOnFail: { age: 86_400 },
@@ -151,8 +155,8 @@ it('commits the other dispatches when a row in the middle of the batch fails', a
 
 it('accepts a fresh result atomically and preserves nullable provenance', async () => {
   const dependsOn = [{ record_type: 'brand', record_id: brandA, revision: 1 }];
-  const { operation } = await create(brandA, dependsOn);
-  await operations.transition(brandA, operation.id, 'queued', 'running');
+  let { operation } = await create(brandA, dependsOn);
+  operation = await operations.transition(brandA, operation.id, 'queued', 'running');
   await results.accept(operation, dependsOn, accepted);
   expect(await operations.getById(brandA, operation.id)).toMatchObject({ state: 'succeeded' });
   expect(await proposals.listForOperation(brandA, operation.id)).toMatchObject([
@@ -166,8 +170,8 @@ it('accepts a fresh result atomically and preserves nullable provenance', async 
 
 it('succeeds with a stale proposal after a brand revision moves', async () => {
   const dependsOn = [{ record_type: 'brand', record_id: brandB, revision: 1 }];
-  const { operation } = await create(brandB, dependsOn);
-  await operations.transition(brandB, operation.id, 'queued', 'running');
+  let { operation } = await create(brandB, dependsOn);
+  operation = await operations.transition(brandB, operation.id, 'queued', 'running');
   await db.update(brands).set({ revision: 2 }).where(eq(brands.id, brandB));
   await results.accept(operation, dependsOn, accepted);
   expect(await operations.getById(brandB, operation.id)).toMatchObject({ state: 'succeeded' });
@@ -180,8 +184,8 @@ it.each([
   { record_type: 'unknown_record', record_id: brandA, revision: 1 },
   { record_type: 'brand', record_id: brandB, revision: 2 },
 ])('treats an unresolved dependency as stale (%p)', async (dependency) => {
-  const { operation } = await create(brandA, [dependency]);
-  await operations.transition(brandA, operation.id, 'queued', 'running');
+  let { operation } = await create(brandA, [dependency]);
+  operation = await operations.transition(brandA, operation.id, 'queued', 'running');
   await results.accept(operation, [dependency], accepted);
   expect(await operations.getById(brandA, operation.id)).toMatchObject({ state: 'succeeded' });
   expect(await proposals.listForOperation(brandA, operation.id)).toMatchObject([
@@ -190,8 +194,8 @@ it.each([
 });
 
 it('stores no proposal when acceptance finds the operation cancelled', async () => {
-  const { operation } = await create(brandA);
-  await operations.transition(brandA, operation.id, 'queued', 'running');
+  let { operation } = await create(brandA);
+  operation = await operations.transition(brandA, operation.id, 'queued', 'running');
   await operations.saveRunningStep(brandA, operation.id, { step: 'accepting' });
   await operations.transition(brandA, operation.id, 'running', 'cancelled');
   await results.accept(operation, [], accepted);
@@ -200,8 +204,8 @@ it('stores no proposal when acceptance finds the operation cancelled', async () 
 });
 
 it('commits a failure and its diagnostic together and rejects a cross-brand diagnostic insert', async () => {
-  const { operation } = await create(brandA);
-  await operations.transition(brandA, operation.id, 'queued', 'running');
+  let { operation } = await create(brandA);
+  operation = await operations.transition(brandA, operation.id, 'queued', 'running');
   const detail = { code: 'permanent_service_error', retryable: false };
   await results.fail(operation, { code: 'ai_failed', details: detail });
   expect(await operations.getById(brandA, operation.id)).toMatchObject({
@@ -236,8 +240,8 @@ it('commits a failure and its diagnostic together and rejects a cross-brand diag
 });
 
 it('scopes row locks, revision reads and saved progress to the operation brand', async () => {
-  const { operation } = await create(brandA);
-  await operations.transition(brandA, operation.id, 'queued', 'running');
+  let { operation } = await create(brandA);
+  operation = await operations.transition(brandA, operation.id, 'queued', 'running');
   await db.transaction(async (tx) => {
     expect(await operations.getForUpdate(brandB, operation.id, tx)).toBeUndefined();
     expect(await operations.getForUpdate(brandA, operation.id, tx)).toMatchObject({

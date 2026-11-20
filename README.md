@@ -44,6 +44,14 @@ The worker dispatches pending outbox rows to `ai-operations` once Redis is ready
 
 Run `pnpm test:e2e` with Compose Postgres, Redis and SeaweedFS up and the bucket initialized. The suite creates its own database and queue prefix, then starts the built API, worker and mock on the host.
 
+## Operation recovery
+
+Each running operation holds a lease, renewed every quarter of its duration. The worker's reaper checks expired leases, deadlines and lost queue entries in batches of 20. After a crash it requeues the operation and resumes from its saved AI operation ID, or submits with the same `request_id` if the submission outcome was unknown. Attempt numbers fence writes and the database permits one proposal per operation. Graceful shutdown releases active leases for prompt recovery.
+
+Transport errors retry within the current run with 1-second exponential backoff capped at 30 seconds, until the deadline. Retryable HTTP errors requeue with 2-second exponential backoff capped at 60 seconds. Those requeues and crash recovery share a cap of five runs; reported AI failures are final. Overdue operations fail with `timeout` and the worker or reaper cancels the AI operation best-effort. Queue IDs use `<operation ID>-<next attempt>` so completed jobs retained in Redis cannot suppress a new run.
+
+Three optional integer environment variables control timing: `OPERATION_LEASE_MS` (default 60000, minimum 1000), `REAPER_INTERVAL_MS` (default 15000, minimum 100), and `OPERATION_DEADLINE_MS` (default 600000, minimum 1000). The API saves the deadline when creating an operation; the worker uses that persisted deadline. The recovery e2e suite uses short timings and restarts processes to exercise crashes and outages without changing the mock's behavior.
+
 ## Commands
 
 | Command                                                   | Purpose                                                               |
@@ -82,7 +90,7 @@ All published dependency ports bind to loopback. The S3 identity in `infra/seawe
 
 ## Configuration
 
-The API and worker require the variables below except `PORT` and `QUEUE_PREFIX`, which have defaults. A missing or invalid value stops either process before startup with one message listing all invalid variable names. Validation happens once and the frozen configuration is injected throughout the module tree. The mock AI has its own configuration described below.
+The API and worker require the variables below except `PORT` and `QUEUE_PREFIX`, which have defaults. The optional recovery timings are listed in Operation recovery above. A missing or invalid value stops either process before startup with one message listing all invalid variable names. Validation happens once and the frozen configuration is injected throughout the module tree. The mock AI has its own configuration described below.
 
 | Variable                | Validation / purpose                                              | Local example                                                   |
 | ----------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- |

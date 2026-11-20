@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { Logger } from 'nestjs-pino';
 import { OperationQueue } from './ai-integration/worker/operation-queue.js';
 import { OutboxDispatcher } from './ai-integration/worker/outbox-dispatcher.js';
+import { OperationReaper } from './ai-integration/worker/operation-reaper.js';
 import { WorkerModule } from './ai-integration/worker/worker.module.js';
 import { parseConfig } from './config/config.js';
 
@@ -20,6 +21,7 @@ async function main(): Promise<void> {
   app.useLogger(logger);
   app.flushLogs();
   const dispatcher = app.get(OutboxDispatcher);
+  const reaper = app.get(OperationReaper);
   const queue = app.get(OperationQueue);
   const lifecycle = { stopping: false };
   const stop = async (signal: string): Promise<void> => {
@@ -28,7 +30,7 @@ async function main(): Promise<void> {
     queue.stopProcessing();
     logger.log({ signal }, 'Worker stopping');
     try {
-      await dispatcher.stop();
+      await Promise.all([dispatcher.stop(), reaper.stop()]);
     } finally {
       try {
         await queue.close();
@@ -48,6 +50,7 @@ async function main(): Promise<void> {
   }
   if ((await queue.start()) && !lifecycle.stopping) {
     dispatcher.start();
+    reaper.start();
     logger.log('Worker started');
   }
 }
