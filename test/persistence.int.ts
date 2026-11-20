@@ -1,3 +1,5 @@
+import { parseConfig } from '../src/config/config.js';
+import { validEnv } from './fixtures.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -20,7 +22,7 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const db = drizzle(pool);
 const brands = new BrandsRepository(db);
 const snapshots = new InputSnapshotsRepository(db);
-const operations = new AiOperationsRepository(db);
+const operations = new AiOperationsRepository(db, parseConfig(validEnv));
 const outbox = new OutboxRepository(db);
 const proposals = new ProposalsRepository(db);
 const service = new AiOperationsService(db, snapshots, operations, outbox);

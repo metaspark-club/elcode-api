@@ -39,7 +39,7 @@ If the planning repository is not next to this checkout, clone it as the parent 
 - HTTP and worker entry points share persistence modules and a build, and run as separate processes.
 - Configuration is parsed once per process and injected. Never log configuration secrets, request bodies or presigned URLs.
 - The application never creates S3 buckets. Infrastructure initialization owns that operation.
-- The queue, outbox dispatcher and AI service client live in `src/ai-integration/worker/` and run in the worker process.
+- The queue, outbox dispatcher, operation reaper and AI service client live in `src/ai-integration/worker/` and run in the worker process.
 - Consumers use pinned releases from the contracts repository, never imports from sibling checkouts.
 
 Task state and handoffs go in the planning repository on the same task branch. A delegated work order may restrict writes to this repository and leave those steps to the orchestrator.

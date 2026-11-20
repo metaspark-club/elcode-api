@@ -6,6 +6,7 @@ import type { Db } from '../../db/db.js';
 import { AiOperationsRepository } from '../ai-operations.repository.js';
 import { OutboxRepository } from '../outbox.repository.js';
 import type { OperationJob } from './operation-job.processor.js';
+import { operationJobId } from './recovery-policy.js';
 
 const DISPATCH_INTERVAL_MS = 500;
 const DISPATCH_BATCH_SIZE = 20;
@@ -62,7 +63,8 @@ export class OutboxDispatcher {
                   'run',
                   { operationId, brandId },
                   {
-                    jobId: operationId,
+                    jobId: operationJobId(operationId, operation.attempts),
+                    delay: Math.max(0, (operation.nextAttemptAt?.getTime() ?? 0) - Date.now()),
                     attempts: 1,
                     removeOnComplete: { age: RETENTION_SECONDS },
                     removeOnFail: { age: RETENTION_SECONDS },

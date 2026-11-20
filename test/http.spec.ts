@@ -63,6 +63,7 @@ describe('HTTP foundation', () => {
       failureReason: null,
       aiOperationId: 'ai-1',
       attempts: 1,
+      leaseExpiresAt: null,
       nextAttemptAt: null,
       deadlineAt: new Date(timestamp.getTime() + 600_000),
       startedAt: timestamp,

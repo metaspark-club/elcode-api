@@ -2,6 +2,34 @@ import { parseConfig } from '../src/config/config.js';
 import { validEnv } from './fixtures.js';
 
 describe('startup configuration', () => {
+  it('defaults and parses the operation recovery timings', () => {
+    expect(parseConfig(validEnv)).toMatchObject({
+      OPERATION_LEASE_MS: 60_000,
+      REAPER_INTERVAL_MS: 15_000,
+      OPERATION_DEADLINE_MS: 600_000,
+    });
+    expect(
+      parseConfig({
+        ...validEnv,
+        OPERATION_LEASE_MS: '1000',
+        REAPER_INTERVAL_MS: '100',
+        OPERATION_DEADLINE_MS: '2000',
+      }),
+    ).toMatchObject({
+      OPERATION_LEASE_MS: 1000,
+      REAPER_INTERVAL_MS: 100,
+      OPERATION_DEADLINE_MS: 2000,
+    });
+  });
+
+  it.each(['OPERATION_LEASE_MS', 'REAPER_INTERVAL_MS', 'OPERATION_DEADLINE_MS'])(
+    'rejects invalid recovery timing %s',
+    (name) => {
+      for (const value of ['0', '-1', '1.5', 'invalid', '', 'Infinity', '99']) {
+        expect(() => parseConfig({ ...validEnv, [name]: value })).toThrow(name);
+      }
+    },
+  );
   it('validates every configured value and defaults the HTTP port', () => {
     expect(parseConfig(validEnv).PORT).toBe(3000);
     expect(parseConfig(validEnv).QUEUE_PREFIX).toBe('elcode');

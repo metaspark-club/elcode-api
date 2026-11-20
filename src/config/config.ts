@@ -14,6 +14,9 @@ const configSchema = z.object({
     .string()
     .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
     .default('elcode'),
+  OPERATION_LEASE_MS: z.coerce.number().int().min(1000).default(60_000),
+  REAPER_INTERVAL_MS: z.coerce.number().int().min(100).default(15_000),
+  OPERATION_DEADLINE_MS: z.coerce.number().int().min(1000).default(600_000),
   S3_ENDPOINT: url(['http:', 'https:']),
   S3_BUCKET: z
     .string()

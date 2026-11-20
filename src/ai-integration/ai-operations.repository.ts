@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
+import { APP_CONFIG } from '../config/config.js';
+import type { AppConfig } from '../config/config.js';
 import type { Db, DbExecutor, Transaction } from '../db/db.js';
 import { aiOperations } from '../db/schema/ai-integration.js';
 import {
@@ -15,13 +17,17 @@ export type OperationInsert = Pick<
   'type' | 'requestId' | 'snapshotId' | 'inputHash' | 'deadlineAt'
 >;
 export interface TransitionDetails {
+  expectedAttempts?: number;
   nextAttemptAt?: Date;
   failureCode?: string;
   failureReason?: string;
 }
 @Injectable()
 export class AiOperationsRepository {
-  constructor(@Inject(DATABASE) private readonly db: Db) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    @Inject(APP_CONFIG) private readonly config: Pick<AppConfig, 'OPERATION_LEASE_MS'>,
+  ) {}
   async insert(brandId: string, data: OperationInsert, db: DbExecutor = this.db) {
     const [row] = await db
       .insert(aiOperations)
@@ -57,6 +63,7 @@ export class AiOperationsRepository {
     id: string,
     progress:
       { step: 'submitted'; aiOperationId: string } | { step: Exclude<OperationStep, 'submitted'> },
+    expectedAttempts?: number,
   ) {
     const [row] = await this.db
       .update(aiOperations)
@@ -66,11 +73,30 @@ export class AiOperationsRepository {
           eq(aiOperations.id, id),
           eq(aiOperations.brandId, brandId),
           eq(aiOperations.state, 'running'),
+          expectedAttempts === undefined ? undefined : eq(aiOperations.attempts, expectedAttempts),
         ),
       )
       .returning();
     if (!row) throw new InvalidStateTransitionError();
     return row;
+  }
+  async renewLease(brandId: string, id: string, attempts: number, until: Date) {
+    const rows = await this.db
+      .update(aiOperations)
+      .set({ leaseExpiresAt: until })
+      .where(
+        and(
+          eq(aiOperations.brandId, brandId),
+          eq(aiOperations.id, id),
+          eq(aiOperations.state, 'running'),
+          eq(aiOperations.attempts, attempts),
+        ),
+      )
+      .returning({ id: aiOperations.id });
+    return rows.length > 0;
+  }
+  releaseLease(brandId: string, id: string, attempts: number) {
+    return this.renewLease(brandId, id, attempts, new Date());
   }
   async transition(
     brandId: string,
@@ -94,6 +120,8 @@ export class AiOperationsRepository {
       .set({
         state: to,
         updatedAt: now,
+        leaseExpiresAt:
+          to === 'running' ? new Date(now.getTime() + this.config.OPERATION_LEASE_MS) : null,
         ...(to === 'running'
           ? { attempts: sql`${aiOperations.attempts} + 1`, startedAt: now, nextAttemptAt: null }
           : {}),
@@ -108,6 +136,9 @@ export class AiOperationsRepository {
           eq(aiOperations.id, id),
           eq(aiOperations.brandId, brandId),
           eq(aiOperations.state, from),
+          details.expectedAttempts === undefined
+            ? undefined
+            : eq(aiOperations.attempts, details.expectedAttempts),
         ),
       )
       .returning();

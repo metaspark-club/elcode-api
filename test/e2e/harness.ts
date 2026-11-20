@@ -106,6 +106,10 @@ function startChild(entry: string, env: NodeJS.ProcessEnv) {
       }
     },
     startedWorker: () => Promise.resolve(output.includes('Worker started')),
+    async kill() {
+      if (!finished) child.kill('SIGKILL');
+      return exited;
+    },
     async stop() {
       if (!finished && child.exitCode === null && child.signalCode === null) {
         const timer = setTimeout(() => child.kill('SIGKILL'), 8_000);
@@ -131,25 +135,15 @@ export class PipelineHarness {
   private worker?: ReturnType<typeof startChild>;
   private apiUrl = '';
   private mockUrl = '';
+  private mockPort?: number;
+  private mockEnv: NodeJS.ProcessEnv = {};
 
-  async start() {
-    const mockPort = await freePort();
-    this.mockUrl = `http://127.0.0.1:${String(mockPort)}`;
-    this.mock = startChild('mock-ai/main', {
-      MOCK_AI_PORT: String(mockPort),
-      MOCK_AI_SUCCESS_DELAY_MS: '300',
-      MOCK_AI_SLOW_DELAY_MS: '600000',
-    });
-    await this.mock.ready(async () => {
-      // An unauthenticated request proves the listener and auth middleware are ready.
-      const response = await fetch(`${this.mockUrl}/v1/operations/readiness`, {
-        signal: AbortSignal.timeout(500),
-      }).catch(() => undefined);
-      return response?.status === 401;
-    });
+  async start(env: NodeJS.ProcessEnv = {}, mockEnv: NodeJS.ProcessEnv = {}) {
+    this.mockEnv = mockEnv;
+    await this.startMock();
     const apiPort = await freePort();
     this.apiUrl = `http://127.0.0.1:${String(apiPort)}`;
-    this.api = startChild('main', { PORT: String(apiPort), AI_SERVICE_URL: this.mockUrl });
+    this.api = startChild('main', { ...env, PORT: String(apiPort), AI_SERVICE_URL: this.mockUrl });
     await this.api.ready(async () => {
       const response = await fetch(`${this.apiUrl}/health/live`, {
         signal: AbortSignal.timeout(500),
@@ -163,9 +157,35 @@ export class PipelineHarness {
       throw new Error(`API dependencies are unavailable (${String(readiness.status)})`);
   }
 
-  async startWorker() {
+  async startMock(env: NodeJS.ProcessEnv = {}) {
+    if (this.mock) throw new Error('The test mock is already running');
+    this.mockPort ??= await freePort();
+    this.mockUrl = `http://127.0.0.1:${String(this.mockPort)}`;
+    this.mock = startChild('mock-ai/main', {
+      MOCK_AI_SUCCESS_DELAY_MS: '300',
+      MOCK_AI_SLOW_DELAY_MS: '600000',
+      ...this.mockEnv,
+      ...env,
+      MOCK_AI_PORT: String(this.mockPort),
+    });
+    await this.mock.ready(async () => {
+      // An unauthenticated request proves the listener and auth middleware are ready.
+      const response = await fetch(`${this.mockUrl}/v1/operations/readiness`, {
+        signal: AbortSignal.timeout(500),
+      }).catch(() => undefined);
+      return response?.status === 401;
+    });
+  }
+
+  async stopMock(kill = false) {
+    const exited = await (kill ? this.mock?.kill() : this.mock?.stop());
+    this.mock = undefined;
+    return exited;
+  }
+
+  async startWorker(env: NodeJS.ProcessEnv = {}) {
     if (this.worker) throw new Error('The test worker is already running');
-    this.worker = startChild('worker', { AI_SERVICE_URL: this.mockUrl, LOG_LEVEL: 'info' });
+    this.worker = startChild('worker', { ...env, AI_SERVICE_URL: this.mockUrl, LOG_LEVEL: 'info' });
     await this.worker.ready(this.worker.startedWorker);
   }
 
@@ -173,6 +193,23 @@ export class PipelineHarness {
     const exited = await this.worker?.stop();
     this.worker = undefined;
     return exited;
+  }
+
+  async killWorker() {
+    const exited = await this.worker?.kill();
+    this.worker = undefined;
+    return exited;
+  }
+
+  mockRequest(path: string, init?: RequestInit) {
+    const headers = new Headers(init?.headers);
+    headers.set('content-type', 'application/json');
+    headers.set('x-service-secret', process.env.AI_SHARED_SECRET ?? '');
+    return fetch(`${this.mockUrl}/v1/operations${path}`, {
+      ...init,
+      headers,
+      signal: AbortSignal.timeout(3000),
+    });
   }
 
   async stop() {

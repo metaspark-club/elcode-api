@@ -5,6 +5,8 @@ import { ApiError } from '../common/errors/api.error.js';
 import { IdempotencyConflictError } from '../common/errors/persistence.errors.js';
 import { BrandsRepository } from '../db/brands.repository.js';
 import { DATABASE } from '../db/db.js';
+import { APP_CONFIG } from '../config/config.js';
+import type { AppConfig } from '../config/config.js';
 import type { Db } from '../db/db.js';
 import type { aiProposals } from '../db/schema/ai-integration.js';
 import { AiOperationsRepository } from './ai-operations.repository.js';
@@ -12,8 +14,6 @@ import type { AiOperation } from './ai-operations.repository.js';
 import { AiOperationsService } from './ai-operations.service.js';
 import type { Dependency } from './input-hash.js';
 import { ProposalsRepository } from './proposals.repository.js';
-
-const OPERATION_DEADLINE_MS = 10 * 60_000;
 
 interface CreateEcho {
   type: 'system.echo';
@@ -61,6 +61,7 @@ export class OperationsService {
     private readonly creator: AiOperationsService,
     private readonly operations: AiOperationsRepository,
     private readonly proposals: ProposalsRepository,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   async create(brandId: string, data: CreateEcho) {
@@ -77,7 +78,7 @@ export class OperationsService {
           input: { ...data.input },
           requestId: data.requestId ?? randomUUID(),
           dependsOn,
-          deadlineAt: new Date(Date.now() + OPERATION_DEADLINE_MS),
+          deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
         },
         async (tx) => {
           const revision = await this.brands.getRevisionForShare(brandId, brandId, tx);

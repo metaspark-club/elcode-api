@@ -5,12 +5,18 @@ import { PinoLogger } from 'nestjs-pino';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
-import { AiServiceClient } from '../src/ai-integration/worker/ai-service.client.js';
+import {
+  AiServiceClient,
+  AiServiceError,
+  AiTransportError,
+} from '../src/ai-integration/worker/ai-service.client.js';
+import { OperationRecoveryService } from '../src/ai-integration/worker/operation-recovery.service.js';
+import { InvalidStateTransitionError } from '../src/common/errors/persistence.errors.js';
 import { validateResultEnvelope } from '../src/ai-integration/worker/operation-contract.js';
 import { OperationJobProcessor } from '../src/ai-integration/worker/operation-job.processor.js';
 import { OperationQueue } from '../src/ai-integration/worker/operation-queue.js';
 import { OperationResultsService } from '../src/ai-integration/worker/operation-results.service.js';
-import { parseConfig } from '../src/config/config.js';
+import { APP_CONFIG, parseConfig } from '../src/config/config.js';
 import { EL_OS_BRAND_ID } from '../src/db/seed-data.js';
 import { validEnv } from './fixtures.js';
 
@@ -35,18 +41,21 @@ const operations = {
   getById: jest.fn<Promise<AiOperation | undefined>, [string, string]>(),
   transition: jest.fn<Promise<AiOperation>, [string, string, string, string]>(),
   saveRunningStep: jest.fn(),
+  renewLease: jest.fn(),
+  releaseLease: jest.fn(),
 };
 const getSnapshot = jest.fn<
   ReturnType<InputSnapshotsRepository['getById']>,
   Parameters<InputSnapshotsRepository['getById']>
 >();
 const ai = {
-  submit: jest.fn(),
+  submit: jest.fn<ReturnType<AiServiceClient['submit']>, Parameters<AiServiceClient['submit']>>(),
   status: jest.fn<Promise<OperationStatus>, []>(),
   result: jest.fn(),
   cancel: jest.fn(),
 };
 const results = { fail: jest.fn(), accept: jest.fn() };
+const recovery = { requeue: jest.fn(), timeout: jest.fn() };
 const logger = { info: jest.fn(), error: jest.fn() };
 
 function deferred<T>() {
@@ -78,6 +87,7 @@ describe('operation job lifecycle', () => {
       aiOperationId: null,
       attempts: 1,
       nextAttemptAt: null,
+      leaseExpiresAt: new Date(now.getTime() + 1000),
       deadlineAt: new Date(now.getTime() + 600_000),
       failureCode: null,
       failureReason: null,
@@ -94,6 +104,8 @@ describe('operation job lifecycle', () => {
         state: 'queued',
       });
     operations.transition.mockResolvedValue(operation);
+    operations.renewLease.mockReset().mockResolvedValue(true);
+    operations.releaseLease.mockResolvedValue(true);
     getSnapshot.mockReset().mockResolvedValue({
       id: snapshotId,
       brandId: job.brandId,
@@ -113,6 +125,8 @@ describe('operation job lifecycle', () => {
         { provide: InputSnapshotsRepository, useValue: { getById: getSnapshot } },
         { provide: AiServiceClient, useValue: ai },
         { provide: OperationResultsService, useValue: results },
+        { provide: OperationRecoveryService, useValue: recovery },
+        { provide: APP_CONFIG, useValue: parseConfig({ ...validEnv, OPERATION_LEASE_MS: '1000' }) },
         { provide: PinoLogger, useValue: logger },
       ],
     }).compile();
@@ -159,9 +173,19 @@ describe('operation job lifecycle', () => {
     }
 
     expect(operations.transition).toHaveBeenCalledTimes(1);
-    expect(operations.saveRunningStep).toHaveBeenLastCalledWith(job.brandId, job.operationId, {
-      step: 'checking',
-    });
+    expect(operations.saveRunningStep).toHaveBeenLastCalledWith(
+      job.brandId,
+      job.operationId,
+      {
+        step: 'checking',
+      },
+      operation.attempts,
+    );
+    expect(operations.releaseLease).toHaveBeenCalledWith(
+      job.brandId,
+      job.operationId,
+      operation.attempts,
+    );
     expect(ai.status).toHaveBeenCalledTimes(1);
     expect(ai.cancel).not.toHaveBeenCalled();
     expect(results.fail).not.toHaveBeenCalled();
@@ -193,6 +217,8 @@ describe('operation job lifecycle', () => {
   it.each(['succeeded', 'failed', 'cancelled', 'running'] as const)(
     'handles %s when the deadline passes during the status call',
     async (state) => {
+      // The mocked clock jumps near the deadline before the queued-to-running claim.
+      operation.leaseExpiresAt = new Date(operation.deadlineAt.getTime() + 1000);
       const clock = jest.spyOn(Date, 'now').mockReturnValue(operation.deadlineAt.getTime() - 1);
       ai.status.mockImplementationOnce(() => {
         clock.mockReturnValue(operation.deadlineAt.getTime());
@@ -206,6 +232,13 @@ describe('operation job lifecycle', () => {
             : { ...identity, state },
         );
       });
+      if (state === 'succeeded') {
+        ai.result.mockImplementationOnce(async (_id: string, signal?: AbortSignal) => {
+          await sleep(10);
+          signal?.throwIfAborted();
+          return result;
+        });
+      }
       await processor.run(job);
       if (state === 'succeeded') {
         expect(results.accept).toHaveBeenCalledTimes(1);
@@ -224,4 +257,287 @@ describe('operation job lifecycle', () => {
       }
     },
   );
+
+  it.each(['submit', 'status', 'result'] as const)(
+    'retries a %s transport failure within one run using the unchanged request ID',
+    async (method) => {
+      ai.status.mockResolvedValue({ ...identity, state: 'succeeded' });
+      ai[method].mockRejectedValueOnce(new AiTransportError('transport_error'));
+      await processor.run(job);
+      expect(ai[method]).toHaveBeenCalledTimes(2);
+      if (method === 'submit')
+        expect(ai.submit.mock.calls[0]?.[0]).toEqual(ai.submit.mock.calls[1]?.[0]);
+      expect(operations.transition).toHaveBeenCalledTimes(1);
+      expect(recovery.requeue).not.toHaveBeenCalled();
+      expect(results.accept).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['submit', 'status', 'result'] as const)(
+    'fails permanently for a nonretryable %s call error',
+    async (method) => {
+      ai.status.mockResolvedValue({ ...identity, state: 'succeeded' });
+      ai[method].mockRejectedValueOnce(new AiServiceError('invalid_request', false, 400));
+      await processor.run(job);
+      expect(results.fail).toHaveBeenCalledWith(operation, {
+        code: 'ai_failed',
+        details: { code: 'invalid_request', retryable: false },
+      });
+      expect(recovery.requeue).not.toHaveBeenCalled();
+    },
+  );
+
+  it('sanitizes unexpected database errors and leaves the running operation for the reaper', async () => {
+    operations.saveRunningStep.mockRejectedValueOnce(new Error('private SQL and input'));
+    await expect(processor.run(job)).rejects.toThrow('Operation job failed');
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('private SQL');
+    expect(results.fail).not.toHaveBeenCalled();
+    expect(operations.releaseLease).not.toHaveBeenCalled();
+  });
+
+  it('checks cancellation before a transport retry', async () => {
+    ai.submit.mockImplementationOnce(() => {
+      operations.getById.mockResolvedValue({ ...operation, state: 'cancelled' });
+      return Promise.reject(new AiTransportError('transport_error'));
+    });
+    await processor.run(job);
+    expect(ai.submit).toHaveBeenCalledTimes(1);
+    expect(results.fail).not.toHaveBeenCalled();
+    expect(results.accept).not.toHaveBeenCalled();
+  });
+
+  it('checks the attempt fence on every progress write', async () => {
+    operation.attempts = 3;
+    ai.status.mockResolvedValue({ ...identity, state: 'succeeded' });
+    await processor.run(job);
+    expect(operations.saveRunningStep).toHaveBeenNthCalledWith(
+      1,
+      job.brandId,
+      job.operationId,
+      { step: 'submitted', aiOperationId },
+      3,
+    );
+    expect(operations.saveRunningStep).toHaveBeenNthCalledWith(
+      2,
+      job.brandId,
+      job.operationId,
+      { step: 'checking' },
+      3,
+    );
+    expect(operations.saveRunningStep).toHaveBeenNthCalledWith(
+      3,
+      job.brandId,
+      job.operationId,
+      { step: 'accepting' },
+      3,
+    );
+  });
+
+  it('aborts an in-flight AI call at the deadline', async () => {
+    operation.deadlineAt = new Date(Date.now() + 100);
+    ai.submit.mockImplementationOnce(
+      (_request, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () => {
+              reject(new AiTransportError('transport_error'));
+            },
+            { once: true },
+          );
+        }),
+    );
+    await processor.run(job);
+    expect(results.fail).toHaveBeenCalledWith(operation, { code: 'timeout' });
+    expect(recovery.requeue).not.toHaveBeenCalled();
+  });
+
+  it.each(['submit', 'status', 'result'] as const)(
+    'requeues a retryable %s error with attempt backoff',
+    async (method) => {
+      ai.status.mockResolvedValue({ ...identity, state: 'succeeded' });
+      ai[method].mockRejectedValueOnce(new AiServiceError('unavailable', true, 503));
+      await processor.run(job);
+      expect(recovery.requeue).toHaveBeenCalledWith(operation, {
+        expectedAttempts: 1,
+        delayMs: 2000,
+      });
+      expect(results.fail).not.toHaveBeenCalled();
+      expect(results.accept).not.toHaveBeenCalled();
+    },
+  );
+
+  it('treats a reported failed status as final even when retryable is true', async () => {
+    ai.status.mockResolvedValue({
+      ...identity,
+      state: 'failed',
+      error: { code: 'failed', message: 'Hidden', retryable: true },
+    });
+    await processor.run(job);
+    expect(results.fail).toHaveBeenCalledWith(operation, {
+      code: 'ai_failed',
+      details: { code: 'failed', retryable: true },
+    });
+    expect(recovery.requeue).not.toHaveBeenCalled();
+  });
+
+  it.each(['submitted', 'checking', 'accepting'] as const)(
+    'resumes the saved %s step without submitting again',
+    async (step) => {
+      operation.step = step;
+      operation.aiOperationId = aiOperationId;
+      ai.status.mockResolvedValue({ ...identity, state: 'succeeded' });
+      await processor.run(job);
+      expect(ai.submit).not.toHaveBeenCalled();
+      expect(ai.status).toHaveBeenCalled();
+      expect(results.accept).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['transition', 'saveRunningStep'] as const)(
+    'quietly stops after a fenced %s loses the operation',
+    async (method) => {
+      operations[method].mockRejectedValueOnce(new InvalidStateTransitionError());
+      await expect(processor.run(job)).resolves.toBeUndefined();
+      expect(results.fail).not.toHaveBeenCalled();
+      expect(results.accept).not.toHaveBeenCalled();
+      expect(recovery.requeue).not.toHaveBeenCalled();
+    },
+  );
+
+  it('aborts a polling run on lost lease without further writes', async () => {
+    operations.renewLease.mockResolvedValue(false);
+    ai.status.mockResolvedValue({ ...identity, state: 'running' });
+    await expect(processor.run(job)).resolves.toBeUndefined();
+    expect(operations.renewLease).toHaveBeenCalledWith(
+      job.brandId,
+      job.operationId,
+      1,
+      expect.any(Date),
+    );
+    expect(results.fail).not.toHaveBeenCalled();
+    expect(results.accept).not.toHaveBeenCalled();
+    expect(operations.releaseLease).not.toHaveBeenCalled();
+  });
+
+  it('fails and cancels after the deadline while polling', async () => {
+    operation.deadlineAt = new Date(Date.now() + 100);
+    ai.status.mockResolvedValue({ ...identity, state: 'running' });
+    await processor.run(job);
+    expect(results.fail).toHaveBeenCalledWith(operation, { code: 'timeout' });
+    expect(ai.cancel).toHaveBeenCalledWith(aiOperationId, expect.any(AbortSignal));
+  });
+
+  it('fails an overdue queued operation without starting another attempt and cancels its saved AI operation', async () => {
+    operations.getById
+      .mockReset()
+      .mockResolvedValue({ ...operation, state: 'queued', deadlineAt: new Date(0), aiOperationId });
+    await processor.run(job);
+    expect(operations.transition).not.toHaveBeenCalled();
+    expect(recovery.timeout).toHaveBeenCalled();
+    expect(ai.cancel).toHaveBeenCalled();
+  });
+
+  it.each(['user cancel', 'fenced cancellation', 'deadline'] as const)(
+    'makes only one best-effort AI cancel after %s, even on a transport error',
+    async (path) => {
+      operation.deadlineAt = new Date(Date.now() + 1500);
+      ai.cancel
+        .mockReset()
+        .mockResolvedValue(undefined)
+        .mockRejectedValueOnce(new AiTransportError('transport_error'));
+      if (path === 'deadline') {
+        operation.deadlineAt = new Date(Date.now() + 100);
+        ai.status.mockResolvedValue({ ...identity, state: 'running' });
+      } else if (path === 'user cancel') {
+        ai.status.mockImplementationOnce(() => {
+          operations.getById.mockResolvedValue({ ...operation, state: 'cancelled' });
+          return Promise.resolve({ ...identity, state: 'running' });
+        });
+      } else {
+        ai.submit.mockImplementationOnce(() => {
+          operations.getById.mockResolvedValue({ ...operation, state: 'cancelled' });
+          return Promise.resolve({ ...identity, created: true, state: 'queued' });
+        });
+        operations.saveRunningStep.mockRejectedValueOnce(new InvalidStateTransitionError());
+      }
+      await processor.run(job);
+      expect(ai.cancel).toHaveBeenCalledTimes(1);
+      expect(ai.cancel).toHaveBeenCalledWith(aiOperationId, processor.shutdownSignal);
+      expect(results.accept).not.toHaveBeenCalled();
+    },
+  );
+
+  it('aborts a best-effort AI cancel on shutdown', async () => {
+    const entered = deferred<undefined>();
+    operation.aiOperationId = aiOperationId;
+    operations.getById
+      .mockReset()
+      .mockResolvedValueOnce({ ...operation, state: 'queued' })
+      .mockResolvedValue({ ...operation, state: 'cancelled' });
+    ai.cancel.mockImplementationOnce(
+      (_id: string, signal?: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          entered.resolve(undefined);
+          signal?.addEventListener(
+            'abort',
+            () => {
+              reject(new AiTransportError('transport_error'));
+            },
+            { once: true },
+          );
+        }),
+    );
+    const running = processor.run(job);
+    await entered.promise;
+    processor.stop();
+    await running;
+    expect(ai.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('survives brief renewal errors, logs once, and renews again before the lease expires', async () => {
+    operations.renewLease
+      .mockRejectedValueOnce(new Error('private DB error'))
+      .mockRejectedValueOnce(new Error('private DB error'))
+      .mockImplementation(() => {
+        ai.status.mockResolvedValue({ ...identity, state: 'succeeded' });
+        return Promise.resolve(true);
+      });
+    ai.status.mockResolvedValue({ ...identity, state: 'running' });
+    await expect(processor.run(job)).resolves.toBeUndefined();
+    expect(operations.renewLease.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(results.accept).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith(
+      { brand_id: job.brandId, operation_id: job.operationId, request_id: requestId },
+      'Operation lease renewal failed',
+    );
+  });
+
+  it('quietly stops when renewal errors persist until the current lease expires', async () => {
+    operations.renewLease.mockRejectedValue(new Error('private DB error'));
+    operation.leaseExpiresAt = new Date(Date.now() + 600);
+    ai.status.mockResolvedValue({ ...identity, state: 'running' });
+    await expect(processor.run(job)).resolves.toBeUndefined();
+    expect(Date.now()).toBeGreaterThanOrEqual(operation.leaseExpiresAt.getTime());
+    expect(results.fail).not.toHaveBeenCalled();
+    expect(results.accept).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('private DB error');
+  });
+
+  it('uses the last successful renewal expiry when later renewals fail', async () => {
+    let renewedUntil = operation.leaseExpiresAt?.getTime() ?? 0;
+    operations.renewLease
+      .mockImplementationOnce((_brand: string, _id: string, _attempt: number, until: Date) => {
+        renewedUntil = until.getTime();
+        return Promise.resolve(true);
+      })
+      .mockRejectedValue(new Error('private DB error'));
+    ai.status.mockResolvedValue({ ...identity, state: 'running' });
+    await expect(processor.run(job)).resolves.toBeUndefined();
+    expect(Date.now()).toBeGreaterThanOrEqual(renewedUntil);
+    expect(results.fail).not.toHaveBeenCalled();
+    expect(results.accept).not.toHaveBeenCalled();
+  });
 });

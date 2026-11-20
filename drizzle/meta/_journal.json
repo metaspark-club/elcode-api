@@ -22,6 +22,13 @@
       "when": 1795134598687,
       "tag": "0002_operation-pipeline",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795140366757,
+      "tag": "0003_operation-recovery",
+      "breakpoints": true
     }
   ]
 }

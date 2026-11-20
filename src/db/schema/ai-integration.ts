@@ -10,6 +10,7 @@ import {
   unique,
   foreignKey,
   index,
+  uniqueIndex,
   check,
 } from 'drizzle-orm/pg-core';
 import { brands } from './brands.js';
@@ -60,6 +61,8 @@ export const aiOperations = pgTable(
     aiOperationId: text('ai_operation_id'),
     attempts: integer('attempts').notNull().default(0),
     nextAttemptAt: time('next_attempt_at'),
+    // A running attempt's lease (MI-007): the worker renews it, the reaper reclaims it once expired.
+    leaseExpiresAt: time('lease_expires_at'),
     deadlineAt: time('deadline_at').notNull(),
     failureCode: text('failure_code'),
     failureReason: text('failure_reason'),
@@ -129,7 +132,8 @@ export const aiProposals = pgTable(
     }),
     check('ai_proposals_state_check', sql`${t.state} in (${valuesSql(proposalStates)})`),
     index().on(t.brandId),
-    index().on(t.operationId),
+    // One proposal per operation (D-20): a duplicate delivery can never store a second one.
+    uniqueIndex('ai_proposals_operation_id_unique').on(t.operationId),
     index().on(t.state),
   ],
 );
