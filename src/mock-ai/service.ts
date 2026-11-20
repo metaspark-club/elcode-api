@@ -1,0 +1,164 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type {
+  OperationResult,
+  OperationStatus,
+  OperationSubmission,
+  Provenance,
+} from '@elcode-org/contracts';
+import { MOCK_CLOCK } from './clock.js';
+import type { Clock } from './clock.js';
+import { MOCK_CONFIG } from './config.js';
+import type { MockAiConfig } from './config.js';
+import { MockAiError } from './errors.js';
+import { MockAiStore } from './store.js';
+import type { StoredOperation } from './store.js';
+import type { EchoRequest } from './validation.js';
+
+// Based on the contracts package's no-model provenance fixture.
+const provenance: Provenance = {
+  prompt_version: null,
+  model: 'mock-ai',
+  pipeline_version: 'mock-0.1.0',
+};
+
+@Injectable()
+export class MockAiService {
+  constructor(
+    @Inject(MockAiStore) private readonly store: MockAiStore,
+    @Inject(MOCK_CONFIG) private readonly config: MockAiConfig,
+    @Inject(MOCK_CLOCK) private readonly clock: Clock,
+  ) {}
+
+  submit(request: EchoRequest): { submission: OperationSubmission; dropConnection: boolean } {
+    const existing = this.store.findByRequestId(request.request_id);
+    if (existing) {
+      if (existing.request.input_hash !== request.input_hash) {
+        throw new MockAiError(409, {
+          code: 'request_conflict',
+          message: 'Request ID has a different input hash',
+          retryable: false,
+        });
+      }
+      return {
+        submission: {
+          ...this.identity(existing),
+          created: false,
+          state: this.statusOf(existing).state,
+        },
+        dropConnection: false,
+      };
+    }
+    if (
+      request.input.mock_scenario === 'transient_error' &&
+      this.store.firstTransientAttempt(request.request_id)
+    ) {
+      throw new MockAiError(503, {
+        code: 'unavailable',
+        message: 'Mock service temporarily unavailable',
+        retryable: true,
+      });
+    }
+    const operation: StoredOperation = {
+      id: randomUUID(),
+      request: structuredClone(request),
+      createdAt: this.clock.now(),
+      cancelled: false,
+    };
+    // No await between lookup and insertion: concurrent submits share this atomic section.
+    this.store.add(operation);
+    return {
+      submission: { ...this.identity(operation), created: true, state: 'queued' },
+      dropConnection: request.input.mock_scenario === 'submit_timeout',
+    };
+  }
+
+  status(id: string): OperationStatus {
+    return this.statusOf(this.find(id));
+  }
+
+  cancel(id: string): OperationStatus {
+    const operation = this.find(id);
+    const current = this.statusOf(operation);
+    if (current.state === 'queued' || current.state === 'running') operation.cancelled = true;
+    return this.statusOf(operation);
+  }
+
+  result(id: string): OperationResult {
+    const operation = this.find(id);
+    const state = this.statusOf(operation).state;
+    if (state !== 'succeeded') {
+      throw new MockAiError(409, {
+        code: 'not_ready',
+        message: 'Operation result is not available',
+        retryable: state === 'queued' || state === 'running',
+      });
+    }
+    const { request } = operation;
+    const { message, mock_scenario: scenario } = request.input;
+    // Keep fabricated output schema-valid even for a 1000-character input.
+    const fabricated =
+      message === 'Mock invented claim.' ? 'Another invented claim.' : 'Mock invented claim.';
+    const output =
+      scenario === 'invalid_output'
+        ? { echo: message }
+        : { message: scenario === 'fabricated_content' ? fabricated : message };
+    return {
+      ...this.identity(operation),
+      operation_type: request.operation_type,
+      snapshot_id: request.snapshot_id,
+      input_hash: request.input_hash,
+      output,
+      provenance: { ...provenance },
+    };
+  }
+
+  private find(id: string): StoredOperation {
+    const operation = this.store.findById(id);
+    // Only generated IDs enter this map; any absent or malformed ID is a 404.
+    if (!operation)
+      throw new MockAiError(404, {
+        code: 'not_found',
+        message: 'Operation not found',
+        retryable: false,
+      });
+    return operation;
+  }
+
+  private identity(operation: StoredOperation) {
+    return {
+      schema_version: 1 as const,
+      operation_id: operation.id,
+      request_id: operation.request.request_id,
+    };
+  }
+
+  private statusOf(operation: StoredOperation): OperationStatus {
+    const identity = this.identity(operation);
+    if (operation.cancelled) return { ...identity, state: 'cancelled' };
+    const delay =
+      operation.request.input.mock_scenario === 'slow'
+        ? this.config.MOCK_AI_SLOW_DELAY_MS
+        : this.config.MOCK_AI_SUCCESS_DELAY_MS;
+    const elapsed = Math.max(0, this.clock.now() - operation.createdAt);
+    if (elapsed < delay) {
+      return {
+        ...identity,
+        state: 'running',
+        progress_percent: Math.min(99, Math.floor((elapsed / delay) * 100)),
+      };
+    }
+    if (operation.request.input.mock_scenario === 'permanent_failure') {
+      return {
+        ...identity,
+        state: 'failed',
+        error: {
+          code: 'mock_permanent_failure',
+          message: 'Mock permanent failure',
+          retryable: false,
+        },
+      };
+    }
+    return { ...identity, state: 'succeeded' };
+  }
+}

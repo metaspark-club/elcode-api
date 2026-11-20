@@ -11,6 +11,7 @@
     "start:dev": "node --env-file-if-exists=.env node_modules/@nestjs/cli/bin/nest.js start --watch",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "start:worker": "node --env-file-if-exists=.env dist/worker.js",
+    "start:mock-ai": "node --env-file-if-exists=.env dist/mock-ai/main.js",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
@@ -23,6 +24,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1171.0",
+    "@elcode-org/contracts": "0.1.0",
     "@nestjs/common": "12.5.1",
     "@nestjs/core": "12.5.1",
     "@nestjs/platform-express": "12.5.1",

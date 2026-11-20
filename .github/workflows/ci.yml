@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,6 +19,9 @@ jobs:
     name: Install, lint, typecheck, unit tests and build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # pnpm checks dependencies against the registry before every script, not only on install.
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,6 +31,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+          registry-url: https://npm.pkg.github.com
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
@@ -38,6 +43,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
+      # pnpm checks dependencies against the registry before every script, not only on install.
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       DATABASE_URL: postgresql://elcode:local-only-password@127.0.0.1:5432/elcode
       REDIS_URL: redis://127.0.0.1:6379
       S3_ENDPOINT: http://127.0.0.1:8333
@@ -74,6 +81,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+          registry-url: https://npm.pkg.github.com
       - run: pnpm install --frozen-lockfile
       - name: Configure persistent Redis with no eviction
         run: |
