@@ -12,7 +12,7 @@ If the planning repository is not next to this checkout, clone it as the parent 
 
 ## This repository
 
-- **Purpose:** NestJS HTTP API and background worker, persistence, local infrastructure and (in later tasks) mock AI.
+- **Purpose:** NestJS HTTP API and background worker, persistence, local infrastructure and the mock AI service.
 - **Owner:** Abdo.
 - **Runtime:** Node 24 LTS, pnpm 11.23.0, TypeScript 6 strict, native ESM.
 
@@ -24,6 +24,7 @@ If the planning repository is not next to this checkout, clone it as the parent 
 | `pnpm start:dev`                 | Build and watch the HTTP entry point; load `.env`    |
 | `pnpm start`                     | Run built HTTP entry point; load `.env`              |
 | `pnpm start:worker`              | Run built worker; load `.env`                        |
+| `pnpm start:mock-ai`             | Run built mock AI service (D-08); load `.env`        |
 | `pnpm lint`                      | ESLint and Prettier checks                           |
 | `pnpm format`                    | Apply Prettier formatting                            |
 | `pnpm typecheck`                 | Strict type check, including tests                   |
@@ -37,7 +38,7 @@ If the planning repository is not next to this checkout, clone it as the parent 
 - HTTP and worker entry points share the module tree and build, and run as separate processes.
 - Configuration is parsed once per process and injected. Never log configuration secrets, request bodies or presigned URLs.
 - The application never creates S3 buckets. Infrastructure initialization owns that operation.
-- Schema and migrations belong to MI-004; queues and the mock AI service belong to later tasks. Do not add placeholders for them.
+- Queues and the worker's AI client belong to later tasks. Do not add placeholders for them.
 - Consumers use pinned releases from the contracts repository, never imports from sibling checkouts.
 
 Task state and handoffs go in the planning repository on the same task branch. A delegated work order may restrict writes to this repository and leave those steps to the orchestrator.

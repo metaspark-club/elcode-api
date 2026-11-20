@@ -1,6 +1,40 @@
 name: elcode-api
 
 services:
+  mock-ai:
+    image: node:24.22.3-alpine3.24
+    working_dir: /app
+    entrypoint: ['/bin/sh', '-ec']
+    command:
+      - |
+        : "$${NODE_AUTH_TOKEN:?Set NODE_AUTH_TOKEN to a GitHub token with read:packages before starting mock-ai}"
+        umask 077
+        export NPM_CONFIG_USERCONFIG=/tmp/mock-ai.npmrc
+        printf '%s\n' '//npm.pkg.github.com/:_authToken=$${NODE_AUTH_TOKEN}' > "$$NPM_CONFIG_USERCONFIG"
+        corepack enable
+        pnpm install --prod --frozen-lockfile --config.save=false --ignore-scripts \
+          --prefer-offline --optimistic-repeat-install \
+          --store-dir /app/node_modules/.pnpm-store --cache-dir /app/node_modules/.cache/pnpm
+        rm "$$NPM_CONFIG_USERCONFIG"
+        unset NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
+        exec node dist/mock-ai/main.js
+    environment:
+      NODE_AUTH_TOKEN: ${NODE_AUTH_TOKEN:-}
+      COREPACK_HOME: /app/node_modules/.cache/corepack
+      AI_SHARED_SECRET: ${AI_SHARED_SECRET:-local-only-ai-secret-change-for-hosting}
+      MOCK_AI_PORT: 8000
+      MOCK_AI_SUCCESS_DELAY_MS: ${MOCK_AI_SUCCESS_DELAY_MS:-300}
+      MOCK_AI_SLOW_DELAY_MS: ${MOCK_AI_SLOW_DELAY_MS:-600000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports: ['127.0.0.1:${MOCK_AI_HOST_PORT:-8000}:8000']
+    volumes:
+      - ../dist:/app/dist:ro
+      - ../package.json:/app/package.json:ro
+      - ../pnpm-lock.yaml:/app/pnpm-lock.yaml:ro
+      - ../pnpm-workspace.yaml:/app/pnpm-workspace.yaml:ro
+      - ../.npmrc:/app/.npmrc:ro
+      - mock-ai-node-modules:/app/node_modules
+
   postgres:
     image: pgvector/pgvector:0.8.7-pg18-trixie
     environment:
@@ -69,6 +103,7 @@ services:
     restart: 'no'
 
 volumes:
+  mock-ai-node-modules:
   postgres-data:
   redis-data:
   seaweedfs-data:
