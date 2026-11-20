@@ -2,13 +2,15 @@ import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-ap
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from 'nestjs-pino';
-import { AppModule } from './app.module.js';
+import { OperationQueue } from './ai-integration/worker/operation-queue.js';
+import { OutboxDispatcher } from './ai-integration/worker/outbox-dispatcher.js';
+import { WorkerModule } from './ai-integration/worker/worker.module.js';
 import { parseConfig } from './config/config.js';
 
 async function main(): Promise<void> {
   const config = parseConfig(process.env);
   const app = await NestFactory.createApplicationContext(
-    AppModule.register(config),
+    WorkerModule.register(config),
     Object.assign(new NestApplicationContextOptions(), {
       bufferLogs: true,
       abortOnError: false,
@@ -17,15 +19,23 @@ async function main(): Promise<void> {
   const logger = app.get(Logger);
   app.useLogger(logger);
   app.flushLogs();
-  // No queues yet. Keep the process alive until a signal requests graceful shutdown.
-  const keepAlive = setInterval(() => undefined, 60_000);
-  let stopping = false;
+  const dispatcher = app.get(OutboxDispatcher);
+  const queue = app.get(OperationQueue);
+  const lifecycle = { stopping: false };
   const stop = async (signal: string): Promise<void> => {
-    if (stopping) return;
-    stopping = true;
-    clearInterval(keepAlive);
+    if (lifecycle.stopping) return;
+    lifecycle.stopping = true;
+    queue.stopProcessing();
     logger.log({ signal }, 'Worker stopping');
-    await app.close();
+    try {
+      await dispatcher.stop();
+    } finally {
+      try {
+        await queue.close();
+      } finally {
+        await app.close();
+      }
+    }
     logger.log('Worker stopped');
   };
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -36,7 +46,10 @@ async function main(): Promise<void> {
       });
     });
   }
-  logger.log('Worker started');
+  if ((await queue.start()) && !lifecycle.stopping) {
+    dispatcher.start();
+    logger.log('Worker started');
+  }
 }
 
 void main().catch((error: unknown) => {

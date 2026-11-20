@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json | undefined };
-export interface Dependency {
-  kind: string;
-  id: string;
-  revisionId: string;
-}
+import type { RevisionRef } from '@elcode-org/contracts';
+export type Dependency = RevisionRef;
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean')
     return JSON.stringify(value);
@@ -25,7 +22,11 @@ export function hashInput(input: Json, dependsOn: Dependency[]): string {
     .update(
       canonicalJson({
         input,
-        dependsOn: dependsOn.map(({ kind, id, revisionId }) => ({ kind, id, revisionId })),
+        dependsOn: dependsOn.map(({ record_type, record_id, revision }) => ({
+          record_type,
+          record_id,
+          revision,
+        })),
       }),
     )
     .digest('hex');

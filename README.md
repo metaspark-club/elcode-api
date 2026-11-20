@@ -1,6 +1,6 @@
 # ELCODE Marketing Intelligence API
 
-NestJS foundation for the ELCODE Marketing Intelligence HTTP API and background worker (MI-003). Both entry points share one module tree and one build. The current application provides validated configuration, JSON logs, request correlation, health checks and consistent HTTP errors. MI-004 adds the database schema, migrations and brand-scoped persistence foundation. MI-005 adds an independent mock AI application using `@elcode-org/contracts@0.1.0`. Product endpoints and queues remain later tasks.
+NestJS HTTP API and background worker for ELCODE Marketing Intelligence. The HTTP API records `system.echo` operations and exposes their status and cancellation. The worker dispatches them through BullMQ and validates results from the independent mock AI service using `@elcode-org/contracts@0.1.0`.
 
 ## Prerequisites
 
@@ -24,21 +24,25 @@ cp .env.example .env
 pnpm build
 docker compose -f infra/docker-compose.yml up -d
 docker compose -f infra/docker-compose.yml wait s3-init
+pnpm db:migrate
+pnpm db:seed
 pnpm start:dev
 ```
 
 In PowerShell, use `Copy-Item .env.example .env`. If PowerShell blocks the `pnpm.ps1` launcher, use `pnpm.cmd` for the same commands. The second Compose command waits for the bucket initializer to exit successfully. Check its exit status before starting the application.
 
-In another terminal, verify `http://localhost:3000/health` and `http://localhost:3000/health/ready`. The API and worker do not contact the AI URL yet; pipeline integration belongs to MI-006.
+In another terminal, verify `http://localhost:3000/health/live` and `http://localhost:3000/health/ready`.
 
-To run the worker separately:
+With the Compose services up and `.env` configured, run the worker in another terminal:
 
 ```sh
 pnpm build
 pnpm start:worker
 ```
 
-The worker logs its startup, waits without opening an HTTP port, and closes shared providers on SIGTERM or SIGINT. No queue processing exists yet. All start commands and `test:int` load `.env` through Node's built-in environment-file support; existing environment variables take precedence. `pnpm test` uses isolated fixtures and does not need `.env` or containers.
+The worker dispatches pending outbox rows to `ai-operations` once Redis is ready and calls the mock at `AI_SERVICE_URL`. On SIGTERM or SIGINT it stops dispatching, interrupts active AI checks at their saved step, and closes its connections. Start commands and the integration and e2e scripts load `.env`. Existing environment variables take precedence.
+
+Run `pnpm test:e2e` with Compose Postgres, Redis and SeaweedFS up and the bucket initialized. The suite creates its own database and queue prefix, then starts the built API, worker and mock on the host.
 
 ## Commands
 
@@ -54,6 +58,7 @@ The worker logs its startup, waits without opening an HTTP port, and closes shar
 | `pnpm typecheck`                                          | Strict TypeScript check of source and tests                           |
 | `pnpm test`                                               | Build, then unit, HTTP and process tests without containers           |
 | `pnpm test:int`                                           | Integration tests against the real configured dependencies            |
+| `pnpm test:e2e`                                           | End-to-end operation pipeline tests with the real dependencies        |
 | `pnpm build`                                              | Compile API, worker and mock AI to `dist/` with one Nest build        |
 | `docker compose -f infra/docker-compose.yml up -d`        | Start local services with health checks                               |
 | `docker compose -f infra/docker-compose.yml wait s3-init` | Wait for bucket initialization to finish                              |
@@ -77,27 +82,28 @@ All published dependency ports bind to loopback. The S3 identity in `infra/seawe
 
 ## Configuration
 
-For the API and worker, every variable below except `PORT` is required. A missing or invalid value stops either process before startup with one message listing all invalid variable names and no values. Validation happens once and the frozen configuration is injected throughout the module tree. No full configuration is printed. The mock AI has its own smaller configuration described below.
+The API and worker require the variables below except `PORT` and `QUEUE_PREFIX`, which have defaults. A missing or invalid value stops either process before startup with one message listing all invalid variable names. Validation happens once and the frozen configuration is injected throughout the module tree. The mock AI has its own configuration described below.
 
-| Variable                | Validation / purpose                                         | Local example                                                   |
-| ----------------------- | ------------------------------------------------------------ | --------------------------------------------------------------- |
-| `DATABASE_URL`          | Postgres/PostgreSQL URL                                      | `postgresql://elcode:local-only-password@127.0.0.1:5432/elcode` |
-| `REDIS_URL`             | Redis/rediss URL                                             | `redis://127.0.0.1:6379`                                        |
-| `S3_ENDPOINT`           | HTTP(S) S3 endpoint; enables path-style requests             | `http://127.0.0.1:8333`                                         |
-| `S3_BUCKET`             | Lowercase bucket name, 3–63 characters                       | `elcode-local`                                                  |
-| `AWS_ACCESS_KEY_ID`     | Nonblank access key; used to sign S3 requests                | `elcode-local-access`                                           |
-| `AWS_SECRET_ACCESS_KEY` | Nonblank S3 signing secret                                   | Local placeholder in `.env.example`                             |
-| `AWS_REGION`            | Nonblank S3 signing region                                   | `us-east-1`                                                     |
-| `AI_SERVICE_URL`        | HTTP(S) URL, reserved for later AI client                    | `http://127.0.0.1:8000`                                         |
-| `AI_SHARED_SECRET`      | Nonblank service secret, reserved for later AI client        | Local placeholder in `.env.example`                             |
-| `LOG_LEVEL`             | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` | `info`                                                          |
-| `PORT`                  | Integer 1–65535; defaults to 3000                            | `3000`                                                          |
+| Variable                | Validation / purpose                                              | Local example                                                   |
+| ----------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- |
+| `DATABASE_URL`          | Postgres/PostgreSQL URL                                           | `postgresql://elcode:local-only-password@127.0.0.1:5432/elcode` |
+| `REDIS_URL`             | Redis/rediss URL                                                  | `redis://127.0.0.1:6379`                                        |
+| `QUEUE_PREFIX`          | BullMQ prefix matching `^[a-z0-9][a-z0-9_-]{0,63}$`               | `elcode`                                                        |
+| `S3_ENDPOINT`           | HTTP(S) S3 endpoint; enables path-style requests                  | `http://127.0.0.1:8333`                                         |
+| `S3_BUCKET`             | Lowercase bucket name, 3–63 characters                            | `elcode-local`                                                  |
+| `AWS_ACCESS_KEY_ID`     | Nonblank access key; used to sign S3 requests                     | `elcode-local-access`                                           |
+| `AWS_SECRET_ACCESS_KEY` | Nonblank S3 signing secret                                        | Local placeholder in `.env.example`                             |
+| `AWS_REGION`            | Nonblank S3 signing region                                        | `us-east-1`                                                     |
+| `AI_SERVICE_URL`        | HTTP(S) URL of the AI service                                     | `http://127.0.0.1:8000`                                         |
+| `AI_SHARED_SECRET`      | Nonblank secret used to authenticate the worker to the AI service | Local placeholder in `.env.example`                             |
+| `LOG_LEVEL`             | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`      | `info`                                                          |
+| `PORT`                  | Integer 1–65535; defaults to 3000                                 | `3000`                                                          |
 
-Logs use nestjs-pino JSON and `request_id`. Incoming `x-request-id` values are accepted if they contain 1–128 ASCII letters, digits, underscores or hyphens; otherwise the API generates a UUID. Every response echoes `x-request-id`, including parser errors. Request serialization allows only method and ID, excluding headers, URLs, bodies and query strings. Redaction also covers authorization, cookies, `x-ai-shared-secret` (the reserved AI header), AWS credentials, connection URLs and the shared secret in structured configuration fields. Arbitrary error messages and stacks are excluded. Application code must keep secrets out of free-text log messages.
+Logs use nestjs-pino JSON and `request_id`. Incoming `x-request-id` values are accepted if they contain 1–128 ASCII letters, digits, underscores or hyphens. Otherwise the API generates a UUID. Every response echoes `x-request-id`, including parser errors. Request logs include the method, path and ID. Structured log redaction covers authorization headers, cookies, `X-Service-Secret`, AWS credentials, connection URLs and the shared secret in configuration fields.
 
 ## Health and errors
 
-`GET /health` returns `200 {"status":"ok"}` when HTTP is up, without dependency access. `GET /health/ready` concurrently checks Postgres (`SELECT 1`), Redis (`PING`) and S3 (`HeadBucket` with signing and path-style addressing). Each dependency has a two-second outer deadline plus shorter client timeouts. A healthy response is:
+`GET /health` and `GET /health/live` return `200 {"status":"ok"}` when HTTP is up. `GET /health/ready` concurrently checks Postgres (`SELECT 1`), Redis (`PING`) and S3 (`HeadBucket` with signing and path-style addressing). Each dependency has a two-second outer deadline plus shorter client timeouts. A healthy response is:
 
 ```json
 {
@@ -122,11 +128,11 @@ Failures return 503 with the dependency report in the shared HTTP error envelope
 }
 ```
 
-Other HTTP errors use the same `error.code`, `error.message`, `error.requestId` fields. Codes follow HTTP status names (for example `NOT_FOUND`); unknown failures become `INTERNAL_SERVER_ERROR` with a generic message and a correlated server log, without stack traces or connection details.
+Other HTTP errors use the same `error.code`, `error.message` and `error.requestId` fields. Framework errors use HTTP status names such as `NOT_FOUND`. Operation conflicts use `REVISION_CONFLICT`, `IDEMPOTENCY_CONFLICT` or `OPERATION_FINISHED`. Unknown failures return `INTERNAL_SERVER_ERROR` with a generic message and a correlated server log.
 
 ## Verification and CI
 
-Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, then `pnpm test:int` with local services up. Integration tests require actual dependency access and prove PostgreSQL 18 can create the `vector` extension inside a rolled-back transaction. They also exercise real readiness over HTTP. They do not create product schemas or migrations.
+Run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`. Run `pnpm test:int` and `pnpm test:e2e` with local services up. Integration tests exercise real readiness, PostgreSQL persistence and concurrent outbox claims. The e2e suite drives the operation pipeline through HTTP.
 
 CI uses the sibling contracts repository's pinned Action SHAs, read-only contents and packages permissions, and checkout with persisted credentials disabled. Both install steps authenticate to GitHub Packages with the job's `GITHUB_TOKEN`. One job installs with the frozen lockfile, lints, type-checks, runs unit tests and builds. A separate integration job uses Postgres and Redis service containers, starts authenticated SeaweedFS with `docker run`, initializes the bucket, and runs `pnpm test:int`.
 
@@ -209,7 +215,7 @@ Each process has one application Postgres pool for Drizzle repositories (up to 1
 - `outbox_events`: pending/dispatched work records ordered by an identity dispatch sequence.
 - `ai_proposals`: validated output, version provenance and the user's decision state.
 
-Every child reference includes the brand ID, so even direct inserts cannot link records across brands. Repositories require a brand ID for every method. Creating an operation commits its snapshot and outbox event in the same transaction. Request IDs are globally unique; a matching brand and input hash return the existing operation, and other collisions raise a generic conflict without exposing another brand's records. Snapshots record dependencies as `{ kind: string, id: string, revisionId: string }`, with exact revision IDs. Hashing sorts object keys recursively and preserves array order, including dependency order. Undefined object properties are omitted to match JSON storage; undefined root values and array elements are rejected. Dispatch sequences are read as JavaScript numbers so rows can be serialized. Stale proposals leave `decided_at` empty; only applied and rejected proposals record a decision timestamp.
+Every child reference includes the brand ID. Repository methods are brand-scoped except for the system dispatcher’s pending outbox claim. Creating an operation commits its snapshot and outbox event in the same transaction. Request IDs are globally unique. A matching brand and input hash return the existing operation, and other collisions return a generic conflict. Snapshots record exact revisions as `{ record_type, record_id, revision }`. Hashing sorts object keys recursively and preserves array order, including dependency order. It omits undefined object properties and rejects undefined root values and array elements. Dispatch sequences are read as JavaScript numbers. Only applied and rejected proposals record a decision timestamp.
 
 ```sh
 pnpm db:generate

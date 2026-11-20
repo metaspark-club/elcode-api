@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
 import { validEnv } from './fixtures.js';
 
 function exitOf(child: ChildProcess): Promise<{ code: number | null; signal: string | null }> {
@@ -12,6 +13,29 @@ function exitOf(child: ChildProcess): Promise<{ code: number | null; signal: str
 }
 
 describe('entry point lifecycle', () => {
+  // Keep the ports owned by this test and reject connections without running any services.
+  const unavailable = createServer((socket) => socket.resetAndDestroy());
+  let dependencyPort: string;
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      unavailable.once('error', reject);
+      unavailable.listen(0, '127.0.0.1', resolve);
+    });
+    const address = unavailable.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP test address');
+    dependencyPort = String(address.port);
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      unavailable.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+  });
+
   it.each(['main', 'worker'])(
     '%s exits non-zero and names all invalid config without values',
     async (entry) => {
@@ -50,7 +74,12 @@ describe('entry point lifecycle', () => {
         ]
       : ['dist/worker.js'];
     const child = spawn(process.execPath, args, {
-      env: { ...process.env, ...validEnv },
+      env: {
+        ...process.env,
+        ...validEnv,
+        DATABASE_URL: `postgresql://elcode@127.0.0.1:${dependencyPort}/elcode`,
+        REDIS_URL: `redis://127.0.0.1:${dependencyPort}`,
+      },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     let output = '';
@@ -66,7 +95,7 @@ describe('entry point lifecycle', () => {
         });
         child.stdout?.on('data', (chunk: Buffer) => {
           output += chunk.toString();
-          if (output.includes('Worker started')) resolve();
+          if (output.includes('Operation queue could not connect to Redis')) resolve();
           if (windows && output.includes('Worker stopped') && child.connected) child.disconnect();
         });
         child.stderr?.on('data', (chunk: Buffer) => {
@@ -76,7 +105,15 @@ describe('entry point lifecycle', () => {
       if (windows) child.send(signal);
       else child.kill(signal);
       const result = await exited;
-      expect(result).toEqual({ code: 0, signal: null });
+      expect({ ...result, logsOnFailure: result.code === 0 ? undefined : output }).toEqual({
+        code: 0,
+        signal: null,
+        logsOnFailure: undefined,
+      });
+      expect(output.match(/Operation queue could not connect to Redis/g)).toHaveLength(1);
+      expect(output).not.toContain('Worker started');
+      expect(output).not.toContain('Outbox dispatch failed');
+      expect(output).not.toContain('Outbox dispatch batch failed');
       expect(output).toContain('Worker stopped');
       for (const line of output.trim().split('\n'))
         expect(() => {

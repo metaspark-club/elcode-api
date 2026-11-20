@@ -12,7 +12,7 @@ export class ReadinessUnavailableError extends ServiceUnavailableException {
 export class HealthController {
   constructor(private readonly health: HealthService) {}
 
-  @Get()
+  @Get(['', 'live'])
   liveness(): { status: 'ok' } {
     return { status: 'ok' };
   }

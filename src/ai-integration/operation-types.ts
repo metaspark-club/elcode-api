@@ -1,6 +1,7 @@
 import { z } from 'zod';
 // Architecture section 7; the final contract list will be agreed with the AI team.
 export const operationTypes = [
+  'system.echo',
   'parse_document',
   'screen_passages',
   'classify_source',

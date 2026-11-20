@@ -15,12 +15,15 @@ import {
 import { brands } from './brands.js';
 import { primaryId, timestamps } from './columns.js';
 import {
+  diagnosticKinds,
   operationStates,
+  operationSteps,
   outboxStates,
   proposalStates,
 } from '../../ai-integration/state-machines.js';
 import type { Json, Dependency } from '../../ai-integration/input-hash.js';
 import type { OperationType } from '../../ai-integration/operation-types.js';
+import type { Provenance as AiProvenance } from '@elcode-org/contracts';
 const brandId = () =>
   uuid('brand_id')
     .notNull()
@@ -50,6 +53,7 @@ export const aiOperations = pgTable(
     brandId: brandId(),
     type: text('type').$type<OperationType>().notNull(),
     state: text('state', { enum: operationStates }).notNull().default('queued'),
+    step: text('step', { enum: operationSteps }),
     requestId: text('request_id').notNull().unique(),
     snapshotId: uuid('snapshot_id').notNull(),
     inputHash: text('input_hash').notNull(),
@@ -70,6 +74,7 @@ export const aiOperations = pgTable(
       foreignColumns: [inputSnapshots.id, inputSnapshots.brandId],
     }),
     check('ai_operations_state_check', sql`${t.state} in (${valuesSql(operationStates)})`),
+    check('ai_operations_step_check', sql`${t.step} in (${valuesSql(operationSteps)})`),
     index().on(t.brandId),
     index().on(t.state),
   ],
@@ -101,9 +106,9 @@ export const outboxEvents = pgTable(
   ],
 );
 export interface Provenance {
-  promptVersion: string;
-  modelVersion: string;
-  pipelineVersion: string;
+  promptVersion: AiProvenance['prompt_version'];
+  modelVersion: AiProvenance['model'];
+  pipelineVersion: AiProvenance['pipeline_version'];
 }
 export const aiProposals = pgTable(
   'ai_proposals',
@@ -126,5 +131,25 @@ export const aiProposals = pgTable(
     index().on(t.brandId),
     index().on(t.operationId),
     index().on(t.state),
+  ],
+);
+export const aiOperationDiagnostics = pgTable(
+  'ai_operation_diagnostics',
+  {
+    id: primaryId(),
+    brandId: brandId(),
+    operationId: uuid('operation_id').notNull(),
+    kind: text('kind', { enum: diagnosticKinds }).notNull(),
+    details: jsonb('details').$type<Json>().notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.operationId, t.brandId],
+      foreignColumns: [aiOperations.id, aiOperations.brandId],
+    }),
+    check('ai_operation_diagnostics_kind_check', sql`${t.kind} in (${valuesSql(diagnosticKinds)})`),
+    index().on(t.brandId),
+    index().on(t.operationId),
   ],
 );

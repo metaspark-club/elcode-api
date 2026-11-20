@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { DATABASE } from './db.js';
-import type { Db, DbExecutor } from './db.js';
+import type { Db, DbExecutor, Transaction } from './db.js';
 import { brands } from './schema/brands.js';
 import { PersistenceNotFoundError } from '../common/errors/persistence.errors.js';
 @Injectable()
@@ -25,5 +25,13 @@ export class BrandsRepository {
       .from(brands)
       .where(and(eq(brands.id, id), eq(brands.id, brandId)));
     return row;
+  }
+  async getRevisionForShare(brandId: string, id: string, tx: Transaction) {
+    const [row] = await tx
+      .select({ revision: brands.revision })
+      .from(brands)
+      .where(and(eq(brands.id, id), eq(brands.id, brandId)))
+      .for('share');
+    return row?.revision;
   }
 }

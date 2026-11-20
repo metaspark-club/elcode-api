@@ -1,5 +1,6 @@
 allowBuilds:
   '@parcel/watcher': false
   esbuild: false
+  msgpackr-extract: false
 minimumReleaseAgeExclude:
   - '@elcode-org/contracts@0.1.0'

@@ -33,6 +33,7 @@ export default async function setup() {
     process.env.ELCODE_TEST_ADMIN_URL = original;
     process.env.ELCODE_TEST_DATABASE_NAME = databaseName;
     process.env.DATABASE_URL = url.href;
+    process.env.QUEUE_PREFIX = databaseName;
   } catch (error) {
     await testClient?.end();
     testClient = undefined;

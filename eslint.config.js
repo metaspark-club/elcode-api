@@ -17,6 +17,7 @@ export default defineConfig(
             'eslint.config.js',
             'jest.config.js',
             'jest.integration.config.js',
+            'jest.e2e.config.js',
             'infra/init-s3.mjs',
             'drizzle.config.ts',
           ],

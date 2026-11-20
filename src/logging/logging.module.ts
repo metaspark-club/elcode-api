@@ -3,11 +3,10 @@ import type { DynamicModule } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import type { DestinationStream } from 'pino';
 import type { IncomingMessage } from 'node:http';
+import { AI_SECRET_HEADER } from '../common/ai-service-auth.js';
 import { APP_CONFIG } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import { requestId } from './request-id.js';
-
-export const AI_SECRET_HEADER = 'x-ai-shared-secret';
 
 @Module({})
 export class LoggingModule {

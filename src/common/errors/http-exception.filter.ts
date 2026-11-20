@@ -3,6 +3,7 @@ import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { PinoLogger } from 'nestjs-pino';
 import { ReadinessUnavailableError } from '../../health/health.controller.js';
+import { ApiError } from './api.error.js';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -22,13 +23,17 @@ export class HttpExceptionFilter implements ExceptionFilter {
         code:
           exception instanceof ReadinessUnavailableError
             ? 'DEPENDENCIES_UNAVAILABLE'
-            : (HttpStatus[status] ?? 'HTTP_ERROR'),
+            : exception instanceof ApiError
+              ? exception.code
+              : (HttpStatus[status] ?? 'HTTP_ERROR'),
         message:
           exception instanceof ReadinessUnavailableError
             ? 'Dependencies are unavailable'
-            : status >= 500
-              ? 'Internal server error'
-              : 'Request could not be completed',
+            : exception instanceof ApiError
+              ? exception.message
+              : status >= 500
+                ? 'Internal server error'
+                : 'Request could not be completed',
         requestId: request.id,
         ...(exception instanceof ReadinessUnavailableError ? { details: exception.report } : {}),
       },
