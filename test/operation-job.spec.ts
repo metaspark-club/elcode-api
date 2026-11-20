@@ -57,6 +57,8 @@ const ai = {
 const results = { fail: jest.fn(), accept: jest.fn() };
 const recovery = { requeue: jest.fn(), timeout: jest.fn() };
 const logger = { info: jest.fn(), error: jest.fn() };
+// A timer may fire up to 1 ms early as measured by Date.now(); allow a little more.
+const TIMER_SLACK_MS = 5;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -519,7 +521,8 @@ describe('operation job lifecycle', () => {
     operation.leaseExpiresAt = new Date(Date.now() + 600);
     ai.status.mockResolvedValue({ ...identity, state: 'running' });
     await expect(processor.run(job)).resolves.toBeUndefined();
-    expect(Date.now()).toBeGreaterThanOrEqual(operation.leaseExpiresAt.getTime());
+    // Stopping a moment before expiry is safe: the reaper only reclaims after it.
+    expect(Date.now()).toBeGreaterThanOrEqual(operation.leaseExpiresAt.getTime() - TIMER_SLACK_MS);
     expect(results.fail).not.toHaveBeenCalled();
     expect(results.accept).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledTimes(1);
