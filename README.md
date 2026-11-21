@@ -91,22 +91,25 @@ All published dependency ports bind to loopback. The S3 identity in `infra/seawe
 
 ## Configuration
 
-The API and worker require the variables below except `PORT` and `QUEUE_PREFIX`, which have defaults. The optional recovery timings are listed in Operation recovery above. A missing or invalid value stops either process before startup with one message listing all invalid variable names. Validation happens once and the frozen configuration is injected throughout the module tree. The mock AI has its own configuration described below.
+The API and worker require the variables below except `CORS_ORIGINS`, `PORT` and `QUEUE_PREFIX`, which have defaults. The optional recovery timings are listed in Operation recovery above. A missing or invalid value stops either process before startup with one message listing all invalid variable names. Validation happens once and the frozen configuration is injected throughout the module tree. The mock AI has its own configuration described below.
 
-| Variable                | Validation / purpose                                              | Local example                                                   |
-| ----------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- |
-| `DATABASE_URL`          | Postgres/PostgreSQL URL                                           | `postgresql://elcode:local-only-password@127.0.0.1:5432/elcode` |
-| `REDIS_URL`             | Redis/rediss URL                                                  | `redis://127.0.0.1:6379`                                        |
-| `QUEUE_PREFIX`          | BullMQ prefix matching `^[a-z0-9][a-z0-9_-]{0,63}$`               | `elcode`                                                        |
-| `S3_ENDPOINT`           | HTTP(S) S3 endpoint; enables path-style requests                  | `http://127.0.0.1:8333`                                         |
-| `S3_BUCKET`             | Lowercase bucket name, 3–63 characters                            | `elcode-local`                                                  |
-| `AWS_ACCESS_KEY_ID`     | Nonblank access key; used to sign S3 requests                     | `elcode-local-access`                                           |
-| `AWS_SECRET_ACCESS_KEY` | Nonblank S3 signing secret                                        | Local placeholder in `.env.example`                             |
-| `AWS_REGION`            | Nonblank S3 signing region                                        | `us-east-1`                                                     |
-| `AI_SERVICE_URL`        | HTTP(S) URL of the AI service                                     | `http://127.0.0.1:8000`                                         |
-| `AI_SHARED_SECRET`      | Nonblank secret used to authenticate the worker to the AI service | Local placeholder in `.env.example`                             |
-| `LOG_LEVEL`             | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`      | `info`                                                          |
-| `PORT`                  | Integer 1–65535; defaults to 3000                                 | `3000`                                                          |
+| Variable                | Validation / purpose                                                         | Local example                                                   |
+| ----------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `CORS_ORIGINS`          | Optional comma-separated exact HTTP(S) origins; unset or empty disables CORS | `http://localhost:5173,http://127.0.0.1:4173`                   |
+| `DATABASE_URL`          | Postgres/PostgreSQL URL                                                      | `postgresql://elcode:local-only-password@127.0.0.1:5432/elcode` |
+| `REDIS_URL`             | Redis/rediss URL                                                             | `redis://127.0.0.1:6379`                                        |
+| `QUEUE_PREFIX`          | BullMQ prefix matching `^[a-z0-9][a-z0-9_-]{0,63}$`                          | `elcode`                                                        |
+| `S3_ENDPOINT`           | HTTP(S) S3 endpoint; enables path-style requests                             | `http://127.0.0.1:8333`                                         |
+| `S3_BUCKET`             | Lowercase bucket name, 3–63 characters                                       | `elcode-local`                                                  |
+| `AWS_ACCESS_KEY_ID`     | Nonblank access key; used to sign S3 requests                                | `elcode-local-access`                                           |
+| `AWS_SECRET_ACCESS_KEY` | Nonblank S3 signing secret                                                   | Local placeholder in `.env.example`                             |
+| `AWS_REGION`            | Nonblank S3 signing region                                                   | `us-east-1`                                                     |
+| `AI_SERVICE_URL`        | HTTP(S) URL of the AI service                                                | `http://127.0.0.1:8000`                                         |
+| `AI_SHARED_SECRET`      | Nonblank secret used to authenticate the worker to the AI service            | Local placeholder in `.env.example`                             |
+| `LOG_LEVEL`             | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`                 | `info`                                                          |
+| `PORT`                  | Integer 1–65535; defaults to 3000                                            | `3000`                                                          |
+
+CORS lets the web app call the API from its own origin; list each allowed web origin exactly, without a trailing slash.
 
 Logs use nestjs-pino JSON and `request_id`. Incoming `x-request-id` values are accepted if they contain 1–128 ASCII letters, digits, underscores or hyphens. Otherwise the API generates a UUID. Every response echoes `x-request-id`, including parser errors. Request logs include the method, path and ID. Structured log redaction covers authorization headers, cookies, `X-Service-Secret`, AWS credentials, connection URLs and the shared secret in configuration fields.
 

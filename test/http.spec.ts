@@ -31,6 +31,8 @@ import { validEnv } from './fixtures.js';
 const operationId = '019a8f00-0000-7000-8000-000000000002';
 const operationPath = `/brands/${EL_OS_BRAND_ID}/operations`;
 const echoBody = { type: 'system.echo', input: { message: 'hello' } };
+const corsOrigin = 'http://127.0.0.1:4173';
+const config = parseConfig({ ...validEnv, CORS_ORIGINS: corsOrigin });
 const { jest } = import.meta;
 
 @Controller('test-error')
@@ -91,7 +93,7 @@ describe('HTTP foundation', () => {
       },
     });
     const module = await Test.createTestingModule({
-      imports: [AppModule.register(parseConfig(validEnv), stream)],
+      imports: [AppModule.register(config, stream)],
       controllers: [ErrorController],
     })
       .overrideProvider(BrandsRepository)
@@ -126,7 +128,7 @@ describe('HTTP foundation', () => {
       Object.assign(new NestApplicationContextOptions(), { bufferLogs: true }),
     );
     validateResponses = captureContractResponses(app.getHttpAdapter().getInstance() as Express);
-    configureHttpApp(app);
+    configureHttpApp(app, config);
     await app.init();
     app.flushLogs();
     output = '';
@@ -135,6 +137,53 @@ describe('HTTP foundation', () => {
   afterEach(async () => {
     await app.close();
     validateResponses();
+  });
+
+  it('answers a CORS preflight for an allowed origin', async () => {
+    const response = await request(app.getHttpServer())
+      .options(operationPath)
+      .set('Origin', corsOrigin)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type')
+      .expect(204);
+    expect(response.headers['access-control-allow-origin']).toBe(corsOrigin);
+    expect(response.headers['access-control-allow-methods']).toContain('POST');
+  });
+
+  it('adds CORS headers to a GET for an allowed origin and exposes X-Request-Id', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`${operationPath}/${operationId}`)
+      .set('Origin', corsOrigin)
+      .expect(200);
+    expect(response.headers['access-control-allow-origin']).toBe(corsOrigin);
+    expect(response.headers['access-control-expose-headers']).toBe('X-Request-Id');
+    expect(response.headers['x-request-id']).toBeDefined();
+  });
+
+  it('sends no CORS headers for an origin not in the list', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/health')
+      .set('Origin', 'http://example.com')
+      .expect(200);
+    expect(response.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('sends no CORS headers when CORS_ORIGINS is empty', async () => {
+    const module = await Test.createTestingModule({
+      imports: [AppModule.register(parseConfig(validEnv))],
+    }).compile();
+    const isolated = module.createNestApplication<INestApplication<Server>>();
+    configureHttpApp(isolated, { CORS_ORIGINS: [] });
+    try {
+      await isolated.init();
+      const response = await request(isolated.getHttpServer())
+        .get('/health')
+        .set('Origin', corsOrigin)
+        .expect(200);
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+    } finally {
+      await isolated.close();
+    }
   });
 
   it('registers exactly the routes in the public API registry', () => {

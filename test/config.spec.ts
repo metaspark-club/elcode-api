@@ -2,6 +2,29 @@ import { parseConfig } from '../src/config/config.js';
 import { validEnv } from './fixtures.js';
 
 describe('startup configuration', () => {
+  it('parses CORS_ORIGINS into a list of exact origins', () => {
+    expect(
+      parseConfig({ ...validEnv, CORS_ORIGINS: 'http://localhost:5173, http://127.0.0.1:4173' })
+        .CORS_ORIGINS,
+    ).toEqual(['http://localhost:5173', 'http://127.0.0.1:4173']);
+    expect(parseConfig(validEnv).CORS_ORIGINS).toEqual([]);
+    expect(parseConfig({ ...validEnv, CORS_ORIGINS: '' }).CORS_ORIGINS).toEqual([]);
+  });
+
+  it('rejects CORS_ORIGINS items that are not plain origins', () => {
+    for (const origin of [
+      'http://localhost:5173/',
+      'http://localhost:5173/path',
+      'ftp://x',
+      '*',
+      'localhost:5173',
+    ]) {
+      expect(() => parseConfig({ ...validEnv, CORS_ORIGINS: origin })).toThrow(
+        'Invalid configuration: CORS_ORIGINS',
+      );
+    }
+  });
+
   it('defaults and parses the operation recovery timings', () => {
     expect(parseConfig(validEnv)).toMatchObject({
       OPERATION_LEASE_MS: 60_000,

@@ -8,6 +8,28 @@ const nonempty = z
   .refine((value) => value.trim().length > 0);
 
 const configSchema = z.object({
+  CORS_ORIGINS: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    )
+    .pipe(
+      z.array(
+        z
+          .string()
+          .refine(
+            (item) =>
+              URL.canParse(item) &&
+              ['http:', 'https:'].includes(new URL(item).protocol) &&
+              new URL(item).origin === item,
+          ),
+      ),
+    )
+    .readonly(),
   DATABASE_URL: url(['postgres:', 'postgresql:']),
   REDIS_URL: url(['redis:', 'rediss:']),
   QUEUE_PREFIX: z

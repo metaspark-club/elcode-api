@@ -10,7 +10,10 @@ import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/config.js';
 import { requestId } from './logging/request-id.js';
 
-export function configureHttpApp(app: INestApplication<Server>): void {
+export function configureHttpApp(
+  app: INestApplication<Server>,
+  config: Pick<AppConfig, 'CORS_ORIGINS'>,
+): void {
   app.useLogger(app.get(Logger));
   (app.getHttpAdapter().getInstance() as Express).disable('x-powered-by');
   // Registered before Nest installs its body parser, including malformed requests.
@@ -18,6 +21,15 @@ export function configureHttpApp(app: INestApplication<Server>): void {
     req.id = requestId(req, res);
     next();
   });
+  if (config.CORS_ORIGINS.length > 0) {
+    app.enableCors({
+      origin: [...config.CORS_ORIGINS],
+      methods: ['GET', 'POST'],
+      allowedHeaders: ['Content-Type', 'X-Request-Id'],
+      exposedHeaders: ['X-Request-Id'],
+      maxAge: 600,
+    });
+  }
 }
 
 export async function createHttpApp(config: AppConfig, stream?: DestinationStream) {
@@ -28,7 +40,7 @@ export async function createHttpApp(config: AppConfig, stream?: DestinationStrea
       abortOnError: false,
     }),
   );
-  configureHttpApp(app);
+  configureHttpApp(app, config);
   app.enableShutdownHooks();
   return app;
 }
