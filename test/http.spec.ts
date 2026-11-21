@@ -8,12 +8,17 @@ import { Writable } from 'node:stream';
 import { PinoLogger } from 'nestjs-pino';
 import request from 'supertest';
 import { z } from 'zod';
+import type { Express } from 'express';
+import { captureContractResponses, registeredRoutes } from './openapi-http.js';
+import { routes } from '../src/openapi/routes.js';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
 import { hashInput } from '../src/ai-integration/input-hash.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
 import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
+import { ProposalsRepository } from '../src/ai-integration/proposals.repository.js';
+import { OperationsService } from '../src/ai-integration/operations.service.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import { DATABASE } from '../src/db/db.js';
 import { EL_OS_BRAND_ID } from '../src/db/seed-data.js';
@@ -45,6 +50,7 @@ describe('HTTP foundation', () => {
   const readRevision = jest.fn<Promise<number | undefined>, [string, string]>();
   const insertSnapshot = jest.fn();
   let operation: AiOperation;
+  let validateResponses: () => void;
 
   beforeEach(async () => {
     output = '';
@@ -102,7 +108,10 @@ describe('HTTP foundation', () => {
         getForUpdate: find,
         getByRequestId,
         insert: () => Promise.resolve(operation),
+        transition: () => Promise.resolve({ ...operation, state: 'cancelled' }),
       })
+      .overrideProvider(ProposalsRepository)
+      .useValue({ listForOperation: () => Promise.resolve([]) })
       .overrideProvider(DATABASE)
       .useValue({ transaction: (callback: () => Promise<unknown>) => callback() })
       .overrideProvider(HEALTH_CHECKS)
@@ -116,6 +125,7 @@ describe('HTTP foundation', () => {
     app = module.createNestApplication<INestApplication<Server>>(
       Object.assign(new NestApplicationContextOptions(), { bufferLogs: true }),
     );
+    validateResponses = captureContractResponses(app.getHttpAdapter().getInstance() as Express);
     configureHttpApp(app);
     await app.init();
     app.flushLogs();
@@ -124,6 +134,69 @@ describe('HTTP foundation', () => {
 
   afterEach(async () => {
     await app.close();
+    validateResponses();
+  });
+
+  it('registers exactly the routes in the public API registry', () => {
+    const actual = registeredRoutes(app.getHttpAdapter().getInstance()).filter(
+      (route) => route !== 'get /test-error',
+    );
+    const documented = routes.map(({ method, path }) => `${method} ${path}`).sort();
+    expect(actual).toEqual(documented);
+  });
+
+  it('serializes a running operation and cancels it', async () => {
+    const body = {
+      id: operation.id,
+      type: 'system.echo',
+      state: 'running',
+      failure: null,
+      proposal: null,
+      created_at: operation.createdAt.toISOString(),
+      updated_at: operation.updatedAt.toISOString(),
+      finished_at: null,
+    };
+    await request(app.getHttpServer()).get(`${operationPath}/${operationId}`).expect(200, body);
+    await request(app.getHttpServer())
+      .post(`${operationPath}/${operationId}/cancel`)
+      .expect(200, { ...body, state: 'cancelled' });
+  });
+
+  it('returns the public error contract for an unexpected operation read failure', async () => {
+    jest.spyOn(app.get(OperationsService), 'get').mockRejectedValueOnce(new Error('secret SQL'));
+    await request(app.getHttpServer())
+      .get(`${operationPath}/${operationId}`)
+      .set('x-request-id', 'operation-failure')
+      .expect(500, {
+        error: {
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Internal server error',
+          request_id: 'operation-failure',
+        },
+      });
+  });
+
+  it('describes malformed JSON errors on a registered route', async () => {
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .set('content-type', 'application/json')
+      .send('{invalid')
+      .expect(400);
+  });
+
+  it('describes oversized body errors from the HTTP parser', async () => {
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .send({ type: 'system.echo', input: { message: 'x'.repeat(110_000) } })
+      .expect(413);
+  });
+
+  it('describes unsupported JSON charset errors from the HTTP parser', async () => {
+    await request(app.getHttpServer())
+      .post(operationPath)
+      .set('content-type', 'application/json; charset=iso-8859-1')
+      .send('{}')
+      .expect(415);
   });
 
   it('serves liveness and a healthy readiness report', async () => {
@@ -146,7 +219,7 @@ describe('HTTP foundation', () => {
         error: {
           code: 'DEPENDENCIES_UNAVAILABLE',
           message: 'Dependencies are unavailable',
-          requestId: 'ready-123',
+          request_id: 'ready-123',
           details: {
             status: 'not_ready',
             dependencies: { postgres: 'up', redis: 'down', s3: 'up' },
@@ -223,7 +296,7 @@ describe('HTTP foundation', () => {
         error: {
           code: 'INTERNAL_SERVER_ERROR',
           message: 'Internal server error',
-          requestId: 'error-123',
+          request_id: 'error-123',
         },
       });
     expect(output).toContain('Unhandled HTTP error');
@@ -244,7 +317,7 @@ describe('HTTP foundation', () => {
         error: {
           code: 'BAD_REQUEST',
           message: 'Request could not be completed',
-          requestId: 'bad-json-123',
+          request_id: 'bad-json-123',
         },
       });
   });
@@ -257,7 +330,7 @@ describe('HTTP foundation', () => {
         error: {
           code: 'NOT_FOUND',
           message: 'Request could not be completed',
-          requestId: 'missing-123',
+          request_id: 'missing-123',
         },
       });
   });
@@ -271,7 +344,7 @@ describe('HTTP foundation', () => {
         error: {
           code: 'BAD_REQUEST',
           message: 'Invalid operation input',
-          requestId: 'invalid-operation',
+          request_id: 'invalid-operation',
         },
       });
     expect(output).not.toContain('private input');
@@ -293,7 +366,11 @@ describe('HTTP foundation', () => {
       .set('x-request-id', 'validation')
       .send(body)
       .expect(400, {
-        error: { code: 'BAD_REQUEST', message: 'Invalid operation input', requestId: 'validation' },
+        error: {
+          code: 'BAD_REQUEST',
+          message: 'Invalid operation input',
+          request_id: 'validation',
+        },
       });
     expect(createOperation).not.toHaveBeenCalled();
   });
@@ -305,7 +382,7 @@ describe('HTTP foundation', () => {
       .set('x-request-id', 'brand-missing')
       .send(echoBody)
       .expect(404, {
-        error: { code: 'NOT_FOUND', message: 'Brand not found', requestId: 'brand-missing' },
+        error: { code: 'NOT_FOUND', message: 'Brand not found', request_id: 'brand-missing' },
       });
     expect(insertSnapshot).not.toHaveBeenCalled();
   });
@@ -353,7 +430,7 @@ describe('HTTP foundation', () => {
         error: {
           code: 'REVISION_CONFLICT',
           message: 'The brand revision has changed',
-          requestId: 'revision-conflict',
+          request_id: 'revision-conflict',
         },
       });
     expect(insertSnapshot).not.toHaveBeenCalled();
@@ -366,7 +443,7 @@ describe('HTTP foundation', () => {
         error: {
           code: 'IDEMPOTENCY_CONFLICT',
           message: 'Request ID conflicts with an existing request',
-          requestId: 'idempotency-conflict',
+          request_id: 'idempotency-conflict',
         },
       });
   });
@@ -391,7 +468,7 @@ describe('HTTP foundation', () => {
         error: {
           code: 'NOT_FOUND',
           message: 'Operation not found',
-          requestId: 'operation-missing',
+          request_id: 'operation-missing',
         },
       };
       await request(app.getHttpServer())
@@ -416,7 +493,7 @@ describe('HTTP foundation', () => {
           error: {
             code: 'OPERATION_FINISHED',
             message: 'The operation has already finished',
-            requestId: 'finished-operation',
+            request_id: 'finished-operation',
           },
         });
     },

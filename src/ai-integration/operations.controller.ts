@@ -1,20 +1,9 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { validateOperationInput } from '@elcode-org/contracts';
 import type { SystemEchoInput } from '@elcode-org/contracts';
-import { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
 import { OperationsService } from './operations.service.js';
-
-const uuid = z.uuid().transform((id) => id.toLowerCase());
-const createBody = z.strictObject({
-  type: z.literal('system.echo'),
-  input: z
-    .unknown()
-    .refine((value) => typeof value === 'object' && value !== null && !Array.isArray(value)),
-  expected_revision: z.number().int().min(1).optional(),
-  request_id: uuid.optional(),
-});
-const operationPath = z.object({ brandId: uuid, operationId: uuid });
+import { createBody, operationPath, uuid } from './operations.schemas.js';
 
 function parseOperationPath(params: unknown) {
   const result = operationPath.safeParse(params);

@@ -18,20 +18,21 @@ If the planning repository is not next to this checkout, clone it as the parent 
 
 ## Commands
 
-| Command                          | What it does                                         |
-| -------------------------------- | ---------------------------------------------------- |
-| `pnpm install --frozen-lockfile` | Install the pinned dependencies                      |
-| `pnpm start:dev`                 | Build and watch the HTTP entry point; load `.env`    |
-| `pnpm start`                     | Run built HTTP entry point; load `.env`              |
-| `pnpm start:worker`              | Run built worker; load `.env`                        |
-| `pnpm start:mock-ai`             | Run built mock AI service (D-08); load `.env`        |
-| `pnpm lint`                      | ESLint and Prettier checks                           |
-| `pnpm format`                    | Apply Prettier formatting                            |
-| `pnpm typecheck`                 | Strict type check, including tests                   |
-| `pnpm test`                      | Build and run container-free unit/HTTP/process tests |
-| `pnpm test:int`                  | Real Postgres, Redis and S3 integration tests        |
-| `pnpm test:e2e`                  | Run the built HTTP API, worker and mock AI together  |
-| `pnpm build`                     | Build both entry points together                     |
+| Command                            | What it does                                         |
+| ---------------------------------- | ---------------------------------------------------- |
+| `pnpm install --frozen-lockfile`   | Install the pinned dependencies                      |
+| `pnpm start:dev`                   | Build and watch the HTTP entry point; load `.env`    |
+| `pnpm start`                       | Run built HTTP entry point; load `.env`              |
+| `pnpm start:worker`                | Run built worker; load `.env`                        |
+| `pnpm start:mock-ai`               | Run built mock AI service (D-08); load `.env`        |
+| `pnpm lint`                        | ESLint and Prettier checks                           |
+| `pnpm format`                      | Apply Prettier formatting                            |
+| `pnpm typecheck`                   | Strict type check, including tests                   |
+| `pnpm test`                        | Build and run container-free unit/HTTP/process tests |
+| `pnpm test:int`                    | Real Postgres, Redis and S3 integration tests        |
+| `pnpm test:e2e`                    | Run the built HTTP API, worker and mock AI together  |
+| `pnpm openapi:generate <out-path>` | Build and write the public OpenAPI description       |
+| `pnpm build`                       | Build both entry points together                     |
 
 ## Repository-specific rules
 
