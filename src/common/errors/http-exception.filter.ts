@@ -34,7 +34,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
               : status >= 500
                 ? 'Internal server error'
                 : 'Request could not be completed',
-        requestId: request.id,
+        request_id: request.id,
         ...(exception instanceof ReadinessUnavailableError ? { details: exception.report } : {}),
       },
     });

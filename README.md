@@ -67,6 +67,7 @@ Three optional integer environment variables control timing: `OPERATION_LEASE_MS
 | `pnpm test`                                               | Build, then unit, HTTP and process tests without containers           |
 | `pnpm test:int`                                           | Integration tests against the real configured dependencies            |
 | `pnpm test:e2e`                                           | End-to-end operation pipeline tests with the real dependencies        |
+| `pnpm openapi:generate <out-path>`                        | Build and write the public OpenAPI description                        |
 | `pnpm build`                                              | Compile API, worker and mock AI to `dist/` with one Nest build        |
 | `docker compose -f infra/docker-compose.yml up -d`        | Start local services with health checks                               |
 | `docker compose -f infra/docker-compose.yml wait s3-init` | Wait for bucket initialization to finish                              |
@@ -127,7 +128,7 @@ Failures return 503 with the dependency report in the shared HTTP error envelope
   "error": {
     "code": "DEPENDENCIES_UNAVAILABLE",
     "message": "Dependencies are unavailable",
-    "requestId": "request-123",
+    "request_id": "request-123",
     "details": {
       "status": "not_ready",
       "dependencies": { "postgres": "up", "redis": "down", "s3": "up" }
@@ -136,7 +137,7 @@ Failures return 503 with the dependency report in the shared HTTP error envelope
 }
 ```
 
-Other HTTP errors use the same `error.code`, `error.message` and `error.requestId` fields. Framework errors use HTTP status names such as `NOT_FOUND`. Operation conflicts use `REVISION_CONFLICT`, `IDEMPOTENCY_CONFLICT` or `OPERATION_FINISHED`. Unknown failures return `INTERNAL_SERVER_ERROR` with a generic message and a correlated server log.
+Other HTTP errors use the same `error.code`, `error.message` and `error.request_id` fields. Framework errors use HTTP status names such as `NOT_FOUND`. Operation conflicts use `REVISION_CONFLICT`, `IDEMPOTENCY_CONFLICT` or `OPERATION_FINISHED`. Unknown failures return `INTERNAL_SERVER_ERROR` with a generic message and a correlated server log.
 
 ## Verification and CI
 
@@ -238,3 +239,15 @@ pnpm db:seed
 Rollback is **forward-fix only**: fix a bad migration with a new migration. Never edit or delete an applied migration, and never use down migrations. Migrations run explicitly before deploying or starting the application; application startup does not migrate or seed.
 
 `pnpm test:int` builds first. Jest global setup creates a random `elcode_test_<random>` database using `DATABASE_URL`, applies the real migrations and seeds it. All integration suites, including readiness, use that database. Global teardown drops only that run's database, and setup cleans it up if migration or seeding fails. The configured Postgres user therefore needs permission to create and drop databases. Tests never reset the configured application database. CI also migrates and seeds the service database twice before running this isolated suite.
+
+## API description
+
+The public HTTP routes are described by the registry in `src/openapi/routes.ts`. Request shapes come from the same zod schemas the controller uses; responses reference JSON Schemas shipped by `@elcode-org/contracts`. The generator uses zod 4's input-mode JSON Schema conversion and overrides the free-form `input` node with the `system-echo-input` contract reference, matching the controller's second validation step. The public error envelope uses `request_id` for correlation.
+
+Regenerate the contracts artifact from this repository:
+
+```sh
+pnpm openapi:generate ../elcode-contracts/openapi/elcode-api.openapi.json
+```
+
+The file is excluded from Prettier in contracts, so the generator's output is committed as written. Never edit it by hand. `PUBLIC_API_VERSION` in `src/openapi/build-openapi.ts` is the document's `info.version`: bump it (semver) whenever a route, request or referenced response schema changes. Drift tests compare the generated document with the **installed** `@elcode-org/contracts/openapi/elcode-api.openapi.json`, compare the running app's route table with the registry, and validate HTTP responses against installed schemas. For a contract change, regenerate, open the contracts PR, release that version, then install the exact release in this API. Until contracts 0.2.0 is installed, the new document and response-schema checks fail because 0.1.0 does not contain them.
