@@ -539,7 +539,8 @@ describe('operation job lifecycle', () => {
       .mockRejectedValue(new Error('private DB error'));
     ai.status.mockResolvedValue({ ...identity, state: 'running' });
     await expect(processor.run(job)).resolves.toBeUndefined();
-    expect(Date.now()).toBeGreaterThanOrEqual(renewedUntil);
+    // Timers can fire about a millisecond early as Date.now() measures them.
+    expect(Date.now()).toBeGreaterThanOrEqual(renewedUntil - TIMER_SLACK_MS);
     expect(results.fail).not.toHaveBeenCalled();
     expect(results.accept).not.toHaveBeenCalled();
   });
