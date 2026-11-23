@@ -3,4 +3,4 @@ allowBuilds:
   esbuild: false
   msgpackr-extract: false
 minimumReleaseAgeExclude:
-  - '@elcode-org/contracts@0.2.0'
+  - '@elcode-org/contracts@0.2.1'
