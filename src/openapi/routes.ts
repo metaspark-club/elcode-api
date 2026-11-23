@@ -1,22 +1,15 @@
 import { z } from 'zod';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
 import { createBrandBody } from '../brands/brands.schemas.js';
-
-export type ApiSchemaName =
-  | 'api-brand'
-  | 'api-brand-list'
-  | 'api-operation-created'
-  | 'api-operation'
-  | 'api-error'
-  | 'api-health-live'
-  | 'api-health-ready';
+import { answerPath, answersPath, saveAnswerBody } from '../strategy/strategy.schemas.js';
+import type { ApiSchemaName } from './api-schemas.js';
 
 export interface ApiRoute {
-  method: 'get' | 'post';
+  method: 'get' | 'post' | 'put';
   path: string;
   operationId: string;
   summary: string;
-  tag: 'Brands' | 'Operations' | 'Health';
+  tag: 'Brands' | 'Strategy' | 'Operations' | 'Health';
   params?: z.ZodObject<Record<string, z.ZodType>>;
   body?: z.ZodType;
   responses: Readonly<Record<number, ApiSchemaName>>;
@@ -47,6 +40,33 @@ export const routes: readonly ApiRoute[] = [
     tag: 'Brands',
     body: createBrandBody,
     responses: { 201: 'api-brand', ...parserErrors, 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/strategy/questions',
+    operationId: 'getStrategyQuestions',
+    summary: 'List the strategy questions, section by section',
+    tag: 'Strategy',
+    responses: { 200: 'api-strategy-questions', ...parserErrors },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/strategy/answers',
+    operationId: 'listStrategyAnswers',
+    summary: "List a brand's current strategy answers",
+    tag: 'Strategy',
+    params: answersPath,
+    responses: { 200: 'api-strategy-answers', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'put',
+    path: '/brands/{brandId}/strategy/answers/{questionId}',
+    operationId: 'saveStrategyAnswer',
+    summary: 'Save a new revision of a strategy answer',
+    tag: 'Strategy',
+    params: answerPath,
+    body: saveAnswerBody,
+    responses: { 200: 'api-strategy-answer', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {
     method: 'post',
@@ -105,11 +125,4 @@ export const routes: readonly ApiRoute[] = [
     tag: 'Health',
     responses: { 200: 'api-health-ready', ...parserErrors, 503: 'api-error' },
   },
-];
-
-/** Registered routes not yet in the public description; MI-015 releases their contracts and moves them into `routes`. */
-export const pendingRoutes: readonly { method: 'get' | 'put'; path: string }[] = [
-  { method: 'get', path: '/strategy/questions' },
-  { method: 'get', path: '/brands/{brandId}/strategy/answers' },
-  { method: 'put', path: '/brands/{brandId}/strategy/answers/{questionId}' },
 ];

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-answers.json",
+  "x-schema-version": 1,
+  "title": "ApiStrategyAnswers",
+  "description": "Public HTTP API current answers of every strategy question of a brand, in catalog order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answers"],
+  "properties": {
+    "answers": {
+      "type": "array",
+      "items": {
+        "$ref": "api-strategy-answer.json"
+      }
+    }
+  }
+}

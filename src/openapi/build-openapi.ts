@@ -2,7 +2,15 @@ import { STATUS_CODES } from 'node:http';
 import { z } from 'zod';
 import { createBody } from '../ai-integration/operations.schemas.js';
 import { REQUEST_ID_PATTERN } from '../logging/request-id.js';
+import { referencedSchema, withoutIdentity } from './api-schemas.js';
+import type { JsonSchema } from './api-schemas.js';
 import { routes } from './routes.js';
+
+/** Prefix of every schema reference in the bundled description. */
+export const COMPONENT_REF = '#/components/schemas/';
+
+// Schema files reference each other by file name, e.g. `uuid.json` or `api-brand.json#/x`.
+const FILE_REF = /^([a-z0-9]+(?:-[a-z0-9]+)*)\.json(?:#(\/.*))?$/;
 
 function requestSchema(schema: z.ZodType) {
   const result = z.toJSONSchema(schema, {
@@ -12,7 +20,7 @@ function requestSchema(schema: z.ZodType) {
     // Replace that deliberately free-form zod node with the actual contract it uses.
     override: ({ zodSchema, jsonSchema }) => {
       if (zodSchema === createBody.shape.input) {
-        jsonSchema.$ref = '../schemas/system-echo-input.json';
+        jsonSchema.$ref = 'system-echo-input.json';
       }
     },
   });
@@ -20,9 +28,50 @@ function requestSchema(schema: z.ZodType) {
   return result;
 }
 
+/**
+ * Rewrites every file reference under `node` to a component reference, and copies each
+ * referenced schema (and what it references) into `components`. The result has no external
+ * reference, so the web app can generate its types from this one file (D-28).
+ */
+function bundle(node: unknown, components: Map<string, JsonSchema>): unknown {
+  if (Array.isArray(node)) return node.map((item) => bundle(item, components));
+  if (node === null || typeof node !== 'object') return node;
+  const result: JsonSchema = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === '$ref') {
+      if (typeof value !== 'string') throw new Error('A $ref must be a string');
+      if (value.startsWith(COMPONENT_REF)) {
+        result[key] = value;
+        continue;
+      }
+      const match = FILE_REF.exec(value);
+      if (!match?.[1]) throw new Error(`Unsupported schema reference: ${value}`);
+      const name = match[1];
+      if (!components.has(name)) {
+        // Reserve the name first: schemas may reference themselves or each other.
+        components.set(name, {});
+        components.set(
+          name,
+          bundle(withoutIdentity(referencedSchema(name)), components) as JsonSchema,
+        );
+      }
+      result[key] = `${COMPONENT_REF}${name}${match[2] ?? ''}`;
+    } else {
+      result[key] = bundle(value, components);
+    }
+  }
+  return result;
+}
+
 const requestIdSchema = { type: 'string', pattern: REQUEST_ID_PATTERN } as const;
 const requestIdDescription =
   'Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.';
+
+const pathParameterDescriptions: Readonly<Record<string, string>> = {
+  brandId: 'Brand workspace UUID.',
+  operationId: 'Operation UUID.',
+  questionId: 'Strategy question ID from the catalog, for example `B1` or `4.3`.',
+};
 
 interface DocumentOperation {
   operationId: string;
@@ -50,10 +99,10 @@ interface DocumentOperation {
 }
 
 /**
- * Version of the public HTTP API (semver), independent of both package versions.
+ * Version of the public HTTP API (semver), independent of the package version.
  * Bump it whenever a route, request or referenced response schema changes.
  */
-export const PUBLIC_API_VERSION = '0.2.0';
+export const PUBLIC_API_VERSION = '0.3.0';
 
 /** Pure, deterministic description of the public HTTP app, independent of Nest startup. */
 export function buildOpenApi() {
@@ -61,11 +110,13 @@ export function buildOpenApi() {
   for (const route of routes) {
     const parameters: DocumentOperation['parameters'] = [];
     for (const [name, schema] of Object.entries(route.params?.shape ?? {})) {
+      const description = pathParameterDescriptions[name];
+      if (description === undefined) throw new Error(`No description for path parameter ${name}`);
       parameters.push({
         name,
         in: 'path',
         required: true,
-        description: name === 'brandId' ? 'Brand workspace UUID.' : 'Operation UUID.',
+        description,
         schema: requestSchema(schema),
       });
     }
@@ -84,7 +135,7 @@ export function buildOpenApi() {
           headers: {
             'X-Request-Id': { description: requestIdDescription, schema: requestIdSchema },
           },
-          content: { 'application/json': { schema: { $ref: `../schemas/${name}.json` } } },
+          content: { 'application/json': { schema: { $ref: `${name}.json` } } },
         },
       ]),
     );
@@ -105,20 +156,26 @@ export function buildOpenApi() {
       responses,
     };
   }
+  const components = new Map<string, JsonSchema>();
+  const bundledPaths = bundle(paths, components) as typeof paths;
   return {
     openapi: '3.1.0',
     info: {
       title: 'ELCODE Marketing Intelligence public API',
       version: PUBLIC_API_VERSION,
       description:
-        'Public HTTP API called by the web app. Generated by elcode-api with pnpm openapi:generate; never edit this file by hand. Responses reference the shared contract schemas. Release 1 has no end-user authentication (D-04).',
+        'Public HTTP API called by the web app. Generated by elcode-api with pnpm openapi:generate; never edit this file by hand. Response schemas are the API’s own (openapi/schemas); the AI schemas they use come from the installed contracts package (D-28). Release 1 has no end-user authentication (D-04).',
     },
     tags: [
       { name: 'Brands', description: 'Brand workspaces: list and create (D-25).' },
+      { name: 'Strategy', description: 'Strategy questions and answers (D-26).' },
       { name: 'Operations', description: 'Background system.echo operations and proposals.' },
       { name: 'Health', description: 'Process liveness and dependency readiness.' },
     ],
     servers: [{ url: '/', description: 'API on the current origin (including local development)' }],
-    paths,
+    paths: bundledPaths,
+    components: {
+      schemas: Object.fromEntries([...components].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    },
   };
 }

@@ -1,0 +1,7 @@
+extends:
+  - recommended
+rules:
+  # This internal package is UNLICENSED; it does not grant a public license.
+  info-license: off
+  # Release 1 has no end-user authentication, per D-04.
+  security-defined: off

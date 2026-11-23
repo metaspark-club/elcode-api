@@ -1,0 +1,9 @@
+{
+  "key": "example",
+  "label": "Example",
+  "required": false,
+  "kind": "number",
+  "min": null,
+  "max": 100,
+  "integer": true
+}

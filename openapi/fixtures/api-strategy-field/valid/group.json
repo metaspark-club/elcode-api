@@ -1,0 +1,30 @@
+{
+  "key": "example",
+  "label": "Example",
+  "required": false,
+  "kind": "group",
+  "fields": [
+    {
+      "key": "example",
+      "label": "Example",
+      "required": false,
+      "kind": "text",
+      "max_length": 200,
+      "multiline": false,
+      "format": "plain"
+    },
+    {
+      "key": "example",
+      "label": "Example",
+      "required": false,
+      "kind": "choice",
+      "options": [
+        {
+          "value": "yes",
+          "label": "Yes"
+        }
+      ],
+      "default": null
+    }
+  ]
+}

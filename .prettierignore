@@ -3,3 +3,5 @@ node_modules/
 dist/
 coverage/
 drizzle/
+# Written by pnpm openapi:generate.
+openapi/elcode-api.openapi.json

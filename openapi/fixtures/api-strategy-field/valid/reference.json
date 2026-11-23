@@ -1,0 +1,11 @@
+{
+  "key": "example",
+  "label": "Example",
+  "required": false,
+  "kind": "reference",
+  "target": {
+    "question_id": "3.1",
+    "field_key": "s3.segments"
+  },
+  "multiple": true
+}

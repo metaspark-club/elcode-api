@@ -1,0 +1,12 @@
+{
+  "key": "example",
+  "label": "Example",
+  "required": false,
+  "kind": "multi_choice",
+  "options": [
+    {
+      "value": "yes",
+      "label": "Yes"
+    }
+  ]
+}
