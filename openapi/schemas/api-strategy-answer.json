@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-answer.json",
+  "x-schema-version": 1,
+  "title": "ApiStrategyAnswer",
+  "description": "Public HTTP API current answer to one strategy question. Revision 0 with an empty value means never saved.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["question_id", "state", "revision", "value", "updated_at"],
+  "properties": {
+    "question_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8
+    },
+    "state": {
+      "enum": ["empty", "answered", "decide_later", "suggested", "conflict"]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "value": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Keyed by the question's field keys; validated by the API against the catalog."
+    },
+    "updated_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    }
+  }
+}

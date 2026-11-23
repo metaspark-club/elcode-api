@@ -1,0 +1,122 @@
+{
+  "sections": [
+    {
+      "id": "basics",
+      "title": "Brand basics",
+      "questions": [
+        {
+          "id": "B1",
+          "prompt": "Example question?",
+          "help": null,
+          "per_group": false,
+          "fields": [
+            {
+              "key": "example",
+              "label": "Example",
+              "required": false,
+              "kind": "text",
+              "max_length": 200,
+              "multiline": false,
+              "format": "plain"
+            },
+            {
+              "key": "example",
+              "label": "Example",
+              "required": false,
+              "kind": "choice",
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes"
+                }
+              ],
+              "default": null
+            }
+          ]
+        },
+        {
+          "id": "B2",
+          "prompt": "Example question?",
+          "help": null,
+          "per_group": false,
+          "fields": [
+            {
+              "key": "example",
+              "label": "Example",
+              "required": false,
+              "kind": "text_list",
+              "min_items": 0,
+              "max_items": 10,
+              "item_max_length": 200
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "Target audience",
+      "questions": [
+        {
+          "id": "3.2",
+          "prompt": "Example question?",
+          "help": null,
+          "per_group": true,
+          "fields": [
+            {
+              "key": "example",
+              "label": "Example",
+              "required": false,
+              "kind": "list",
+              "min_items": 0,
+              "max_items": 5,
+              "count": "complete_rows",
+              "fields": [
+                {
+                  "key": "example",
+                  "label": "Example",
+                  "required": false,
+                  "kind": "text",
+                  "max_length": 200,
+                  "multiline": false,
+                  "format": "plain"
+                },
+                {
+                  "key": "nested",
+                  "label": "Example",
+                  "required": false,
+                  "kind": "list",
+                  "min_items": 0,
+                  "max_items": 5,
+                  "count": "complete_rows",
+                  "fields": [
+                    {
+                      "key": "example",
+                      "label": "Example",
+                      "required": false,
+                      "kind": "text",
+                      "max_length": 200,
+                      "multiline": false,
+                      "format": "plain"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "example",
+              "label": "Example",
+              "required": false,
+              "kind": "reference",
+              "target": {
+                "question_id": "3.1",
+                "field_key": "s3.segments"
+              },
+              "multiple": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

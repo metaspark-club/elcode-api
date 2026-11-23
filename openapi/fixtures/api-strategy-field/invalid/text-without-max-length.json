@@ -1,0 +1,8 @@
+{
+  "key": "example",
+  "label": "Example",
+  "required": false,
+  "kind": "text",
+  "multiline": false,
+  "format": "plain"
+}

@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { schemaNames, validate } from '@elcode-org/contracts';
 import type { Express, Request, Response, NextFunction } from 'express';
 import { routes } from '../src/openapi/routes.js';
+import { apiSchemaErrors } from './api-schema-validator.js';
 
 const routeTable = z.array(
   z
@@ -64,11 +64,12 @@ export function captureContractResponses(instance: Express) {
       // Test-only endpoints and intentionally missing routes are outside the registry.
       if (!route) continue;
       const name = route.responses[response.status];
-      expect(name).toBeDefined();
-      // Resolve against the installed names, keeping 0.1.0 type-checkable without casts.
-      const installed = schemaNames.find((candidate: string) => candidate === name);
-      if (!installed) throw new Error(`Installed contracts is missing schema ${name ?? ''}`);
-      expect(validate(installed, response.body)).toEqual({ valid: true });
+      if (!name)
+        throw new Error(`Undocumented ${String(response.status)} for ${route.operationId}`);
+      expect({ route: route.operationId, errors: apiSchemaErrors(name, response.body) }).toEqual({
+        route: route.operationId,
+        errors: [],
+      });
     }
   };
 }

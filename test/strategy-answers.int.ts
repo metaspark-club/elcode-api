@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Server } from 'node:http';
+import type { Express } from 'express';
 import request from 'supertest';
 import { z } from 'zod';
 import { createHttpApp } from '../src/bootstrap.js';
@@ -12,6 +13,7 @@ import type { Db } from '../src/db/db.js';
 import { strategyAnswerRevisions } from '../src/db/schema/strategy.js';
 import { strategyQuestions } from '../src/strategy/question-catalog.js';
 import { answerStates } from '../src/strategy/question-fields.js';
+import { captureContractResponses } from './openapi-http.js';
 
 const publicAnswer = z.strictObject({
   question_id: z.string(),
@@ -31,18 +33,22 @@ describe('strategy answers against the real database', () => {
   let app: INestApplication<Server>;
   let db: Db;
   let brands: BrandsRepository;
+  let validateResponses: () => void;
   const path = (brandId: string) => `/brands/${brandId}/strategy/answers`;
   const createBrand = () =>
     brands.create({ name: 'Sidebar name', slug: `strategy-${randomUUID()}` });
 
   beforeAll(async () => {
     app = await createHttpApp(parseConfig(process.env), { write: () => undefined });
+    // Every real response below must match the API's own response schemas (D-28).
+    validateResponses = captureContractResponses(app.getHttpAdapter().getInstance() as Express);
     await app.init();
     db = app.get<Db>(DATABASE);
     brands = app.get(BrandsRepository);
   });
   afterAll(async () => {
     await app.close();
+    validateResponses();
   });
 
   it('serves the catalog', async () => {

@@ -1,0 +1,10 @@
+{
+  "key": "example",
+  "label": "Example",
+  "required": false,
+  "kind": "text",
+  "max_length": 200,
+  "multiline": false,
+  "format": "plain",
+  "extra": true
+}

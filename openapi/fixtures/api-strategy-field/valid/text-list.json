@@ -1,0 +1,9 @@
+{
+  "key": "example",
+  "label": "Example",
+  "required": false,
+  "kind": "text_list",
+  "min_items": 0,
+  "max_items": 10,
+  "item_max_length": 200
+}

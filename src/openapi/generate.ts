@@ -1,14 +1,8 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { descriptionFile } from './api-schemas.js';
 import { buildOpenApi } from './build-openapi.js';
 
-const output = process.argv[2];
-if (!output) throw new Error('Usage: pnpm openapi:generate <out-path>');
-const path = resolve(output);
-mkdirSync(dirname(path), { recursive: true });
-writeFileSync(
-  path,
-  `${JSON.stringify(buildOpenApi(), null, 2)}
-`,
-  'utf8',
-);
+if (process.argv.length > 2) throw new Error('Usage: pnpm openapi:generate (takes no arguments)');
+writeFileSync(descriptionFile, `${JSON.stringify(buildOpenApi(), null, 2)}\n`, 'utf8');
+console.log(`Wrote ${fileURLToPath(descriptionFile)}`);

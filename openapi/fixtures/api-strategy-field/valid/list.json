@@ -1,0 +1,40 @@
+{
+  "key": "example",
+  "label": "Example",
+  "required": false,
+  "kind": "list",
+  "min_items": 0,
+  "max_items": 5,
+  "count": "complete_rows",
+  "fields": [
+    {
+      "key": "example",
+      "label": "Example",
+      "required": false,
+      "kind": "text",
+      "max_length": 200,
+      "multiline": false,
+      "format": "plain"
+    },
+    {
+      "key": "nested",
+      "label": "Example",
+      "required": false,
+      "kind": "list",
+      "min_items": 0,
+      "max_items": 5,
+      "count": "complete_rows",
+      "fields": [
+        {
+          "key": "example",
+          "label": "Example",
+          "required": false,
+          "kind": "text",
+          "max_length": 200,
+          "multiline": false,
+          "format": "plain"
+        }
+      ]
+    }
+  ]
+}

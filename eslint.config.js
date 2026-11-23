@@ -19,6 +19,7 @@ export default defineConfig(
             'jest.integration.config.js',
             'jest.e2e.config.js',
             'infra/init-s3.mjs',
+            'scripts/lint-openapi.mjs',
             'drizzle.config.ts',
           ],
         },

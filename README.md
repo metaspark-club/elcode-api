@@ -1,6 +1,6 @@
 # ELCODE Marketing Intelligence API
 
-NestJS HTTP API and background worker for ELCODE Marketing Intelligence. The HTTP API records `system.echo` operations and exposes their status and cancellation. The worker dispatches them through BullMQ and validates results from the independent mock AI service using `@elcode-org/contracts@0.1.0`.
+NestJS HTTP API and background worker for ELCODE Marketing Intelligence. The HTTP API records `system.echo` operations and exposes their status and cancellation. The worker dispatches them through BullMQ and validates results from the independent mock AI service against the AI schemas in the installed `@elcode-org/contracts`.
 
 `GET /brands` lists brand workspaces by name; `POST /brands` creates a brand from its name and derives its URL slug (D-25).
 
@@ -69,7 +69,8 @@ Three optional integer environment variables control timing: `OPERATION_LEASE_MS
 | `pnpm test`                                               | Build, then unit, HTTP and process tests without containers           |
 | `pnpm test:int`                                           | Integration tests against the real configured dependencies            |
 | `pnpm test:e2e`                                           | End-to-end operation pipeline tests with the real dependencies        |
-| `pnpm openapi:generate <out-path>`                        | Build and write the public OpenAPI description                        |
+| `pnpm openapi:generate`                                   | Build and write `openapi/elcode-api.openapi.json`                     |
+| `pnpm openapi:lint`                                       | Lint the committed description with Redocly                           |
 | `pnpm build`                                              | Compile API, worker and mock AI to `dist/` with one Nest build        |
 | `docker compose -f infra/docker-compose.yml up -d`        | Start local services with health checks                               |
 | `docker compose -f infra/docker-compose.yml wait s3-init` | Wait for bucket initialization to finish                              |
@@ -148,7 +149,7 @@ Other HTTP errors use the same `error.code`, `error.message` and `error.request_
 
 Run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`. Run `pnpm test:int` and `pnpm test:e2e` with local services up. Integration tests exercise real readiness, PostgreSQL persistence and concurrent outbox claims. The e2e suite drives the operation pipeline through HTTP.
 
-CI uses the sibling contracts repository's pinned Action SHAs, read-only contents and packages permissions, and checkout with persisted credentials disabled. Both install steps authenticate to GitHub Packages with the job's `GITHUB_TOKEN`. One job installs with the frozen lockfile, lints, type-checks, runs unit tests and builds. A separate integration job uses Postgres and Redis service containers, starts authenticated SeaweedFS with `docker run`, initializes the bucket, and runs `pnpm test:int`.
+CI uses the sibling contracts repository's pinned Action SHAs, read-only contents and packages permissions, and checkout with persisted credentials disabled. Both install steps authenticate to GitHub Packages with the job's `GITHUB_TOKEN`. One job installs with the frozen lockfile, lints, lints the API description, type-checks, runs unit tests and builds. A separate integration job uses Postgres and Redis service containers, starts authenticated SeaweedFS with `docker run`, initializes the bucket, and runs `pnpm test:int`.
 
 ## Mock AI service
 
@@ -247,12 +248,21 @@ Rollback is **forward-fix only**: fix a bad migration with a new migration. Neve
 
 ## API description
 
-The public HTTP routes are described by the registry in `src/openapi/routes.ts`. Request shapes come from the same zod schemas the controller uses; responses reference JSON Schemas shipped by `@elcode-org/contracts`. The generator uses zod 4's input-mode JSON Schema conversion and overrides the free-form `input` node with the `system-echo-input` contract reference, matching the controller's second validation step. The public error envelope uses `request_id` for correlation.
+This repository owns the description of its public HTTP API (D-28). The web app generates its client types from it.
 
-Regenerate the contracts artifact from this repository:
+| Path                                      | What it is                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| `src/openapi/routes.ts`                   | The route registry: method, path, request schemas and the response schema per status |
+| `openapi/schemas/api-*.json`              | Response schemas (JSON Schema 2020-12), registered in `src/openapi/api-schemas.ts`   |
+| `openapi/fixtures/api-*/{valid,invalid}/` | Examples each schema must accept or reject                                           |
+| `openapi/elcode-api.openapi.json`         | The generated, committed description. Never edit it by hand                          |
 
-```sh
-pnpm openapi:generate ../elcode-contracts/openapi/elcode-api.openapi.json
-```
+Request shapes come from the same zod schemas the controllers use. The generator uses zod 4's input-mode JSON Schema conversion and overrides the free-form `input` node with the `system-echo-input` contract reference, matching the controller's second validation step. The generated file is self-contained: every schema it references sits under `components.schemas`. The `api-*` schemas come from `openapi/schemas`; the AI schemas they use (`uuid`, `operation-state`, `provenance`, `system-echo-*` and so on) are copied from the installed `@elcode-org/contracts`, never written twice. The public error envelope uses `request_id` for correlation.
 
-The file is excluded from Prettier in contracts, so the generator's output is committed as written. Never edit it by hand. `PUBLIC_API_VERSION` in `src/openapi/build-openapi.ts` is the document's `info.version`: bump it (semver) whenever a route, request or referenced response schema changes. Drift tests compare the generated document with the **installed** `@elcode-org/contracts/openapi/elcode-api.openapi.json`, compare the running app's route table with the registry, and validate HTTP responses against installed schemas. For a contract change, regenerate, open the contracts PR, release that version, then install the exact release in this API. Until contracts 0.2.0 is installed, the new document and response-schema checks fail because 0.1.0 does not contain them.
+To add or change a route:
+
+1. Edit the registry and, if a response changes, the schema in `openapi/schemas/` with fixtures for it (a new schema is also added to `apiSchemaNames`).
+2. Bump `PUBLIC_API_VERSION` in `src/openapi/build-openapi.ts` (semver) whenever a route, request or referenced response schema changes.
+3. Run `pnpm openapi:generate` and `pnpm openapi:lint`, and commit the regenerated file with the change.
+
+No contracts release is needed unless an AI schema changes. Tests compare the generated document with the committed file, the running app's route table with the registry, every fixture with its schema, and real HTTP responses (unit and integration) with the response schemas. The `api-*` files in `@elcode-org/contracts` 0.3.0 and earlier are deprecated and not used.

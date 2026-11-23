@@ -34,6 +34,7 @@ jobs:
           registry-url: https://npm.pkg.github.com
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm openapi:lint
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

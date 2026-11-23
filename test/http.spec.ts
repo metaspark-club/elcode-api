@@ -10,7 +10,7 @@ import request from 'supertest';
 import { z } from 'zod';
 import type { Express } from 'express';
 import { captureContractResponses, registeredRoutes } from './openapi-http.js';
-import { pendingRoutes, routes } from '../src/openapi/routes.js';
+import { routes } from '../src/openapi/routes.js';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
@@ -21,7 +21,13 @@ import { ProposalsRepository } from '../src/ai-integration/proposals.repository.
 import { OperationsService } from '../src/ai-integration/operations.service.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import type { brands } from '../src/db/schema/brands.js';
-import { DuplicateRecordError } from '../src/common/errors/persistence.errors.js';
+import {
+  DuplicateRecordError,
+  RevisionConflictError,
+} from '../src/common/errors/persistence.errors.js';
+import { StrategyAnswersRepository } from '../src/strategy/strategy-answers.repository.js';
+import { strategyQuestions, strategySections } from '../src/strategy/question-catalog.js';
+import type { strategyAnswerRevisions } from '../src/db/schema/strategy.js';
 import { DATABASE } from '../src/db/db.js';
 import { EL_OS_BRAND_ID } from '../src/db/seed-data.js';
 import { AppModule } from '../src/app.module.js';
@@ -75,12 +81,47 @@ describe('HTTP foundation', () => {
     name: brand.name,
     created_at: brand.createdAt.toISOString(),
   };
+  const findBrand = jest.fn<
+    ReturnType<BrandsRepository['getById']>,
+    Parameters<BrandsRepository['getById']>
+  >();
+  const listAnswers = jest.fn<
+    ReturnType<StrategyAnswersRepository['listCurrent']>,
+    Parameters<StrategyAnswersRepository['listCurrent']>
+  >();
+  const appendAnswer = jest.fn<
+    ReturnType<StrategyAnswersRepository['append']>,
+    Parameters<StrategyAnswersRepository['append']>
+  >();
+  const savedAnswer: typeof strategyAnswerRevisions.$inferSelect = {
+    id: operationId,
+    brandId: EL_OS_BRAND_ID,
+    questionId: 'B1',
+    revision: 1,
+    state: 'answered',
+    value: { 'p.name.display': 'EL-OS' },
+    createdAt: brand.createdAt,
+  };
+  const publicAnswer = {
+    question_id: savedAnswer.questionId,
+    state: savedAnswer.state,
+    revision: savedAnswer.revision,
+    value: savedAnswer.value,
+    updated_at: savedAnswer.createdAt.toISOString(),
+  };
   let operation: AiOperation;
   let validateResponses: () => void;
 
   beforeEach(async () => {
     output = '';
     unavailable = false;
+    findBrand
+      .mockReset()
+      .mockImplementation((brandId, id) =>
+        Promise.resolve(brandId === brand.id && id === brand.id ? brand : undefined),
+      );
+    listAnswers.mockReset().mockResolvedValue([savedAnswer]);
+    appendAnswer.mockReset().mockResolvedValue(savedAnswer);
     listBrands.mockReset().mockResolvedValue([brand]);
     createBrand
       .mockReset()
@@ -126,10 +167,13 @@ describe('HTTP foundation', () => {
     })
       .overrideProvider(BrandsRepository)
       .useValue({
+        getById: findBrand,
         getRevisionForShare: readRevision,
         list: listBrands,
         create: createBrand,
       })
+      .overrideProvider(StrategyAnswersRepository)
+      .useValue({ listCurrent: listAnswers, append: appendAnswer })
       .overrideProvider(InputSnapshotsRepository)
       .useValue({ insert: insertSnapshot })
       .overrideProvider(OutboxRepository)
@@ -178,6 +222,74 @@ describe('HTTP foundation', () => {
       .expect(204);
     expect(response.headers['access-control-allow-origin']).toBe(corsOrigin);
     expect(response.headers['access-control-allow-methods']).toContain('POST');
+  });
+
+  it('serves the strategy question catalog in the questions schema', async () => {
+    await request(app.getHttpServer())
+      .get('/strategy/questions')
+      .expect(200, { sections: strategySections });
+  });
+
+  it('lists strategy answers in the answers schema', async () => {
+    await request(app.getHttpServer())
+      .get(`/brands/${EL_OS_BRAND_ID}/strategy/answers`)
+      .expect(200, {
+        answers: strategyQuestions.map((question) =>
+          question.id === 'B1'
+            ? publicAnswer
+            : {
+                question_id: question.id,
+                state: 'empty',
+                revision: 0,
+                value: {},
+                updated_at: null,
+              },
+        ),
+      });
+    expect(findBrand).toHaveBeenCalledWith(EL_OS_BRAND_ID, EL_OS_BRAND_ID);
+    expect(listAnswers).toHaveBeenCalledWith(EL_OS_BRAND_ID);
+  });
+
+  it('saves a strategy answer in the answer schema', async () => {
+    await request(app.getHttpServer())
+      .put(`/brands/${EL_OS_BRAND_ID}/strategy/answers/B1`)
+      .send({ expected_revision: 0, decide_later: false, value: savedAnswer.value })
+      .expect(200, publicAnswer);
+    expect(appendAnswer).toHaveBeenCalledWith(EL_OS_BRAND_ID, {
+      questionId: 'B1',
+      expectedRevision: 0,
+      state: 'answered',
+      value: savedAnswer.value,
+    });
+  });
+
+  it('returns 409 REVISION_CONFLICT for a stale strategy save', async () => {
+    appendAnswer.mockRejectedValueOnce(new RevisionConflictError());
+    await request(app.getHttpServer())
+      .put(`/brands/${EL_OS_BRAND_ID}/strategy/answers/B1`)
+      .set('x-request-id', 'stale-answer')
+      .send({ expected_revision: 0, decide_later: false, value: savedAnswer.value })
+      .expect(409, {
+        error: {
+          code: 'REVISION_CONFLICT',
+          message: 'The answer has changed since it was loaded.',
+          request_id: 'stale-answer',
+        },
+      });
+  });
+
+  it('returns 404 for strategy answers of an unknown brand', async () => {
+    await request(app.getHttpServer())
+      .get(`/brands/${operationId}/strategy/answers`)
+      .set('x-request-id', 'missing-strategy-brand')
+      .expect(404, {
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Brand not found',
+          request_id: 'missing-strategy-brand',
+        },
+      });
+    expect(listAnswers).not.toHaveBeenCalled();
   });
 
   it('allows PUT in a CORS preflight for saving strategy answers', async () => {
@@ -288,9 +400,7 @@ describe('HTTP foundation', () => {
     const actual = registeredRoutes(app.getHttpAdapter().getInstance()).filter(
       (route) => route !== 'get /test-error',
     );
-    const documented = [...routes, ...pendingRoutes]
-      .map(({ method, path }) => `${method} ${path}`)
-      .sort();
+    const documented = routes.map(({ method, path }) => `${method} ${path}`).sort();
     expect(actual).toEqual(documented);
   });
 

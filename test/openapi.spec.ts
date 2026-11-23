@@ -1,23 +1,22 @@
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { schemas } from '@elcode-org/contracts';
+import { apiSchema, descriptionFile, withoutIdentity } from '../src/openapi/api-schemas.js';
+import { COMPONENT_REF } from '../src/openapi/build-openapi.js';
 import { createBody } from '../src/ai-integration/operations.schemas.js';
 import { createBrandBody } from '../src/brands/brands.schemas.js';
 import { operationStates, proposalStates } from '../src/ai-integration/state-machines.js';
 import { buildOpenApi } from '../src/openapi/build-openapi.js';
 import { routes } from '../src/openapi/routes.js';
-
-const require = createRequire(import.meta.url);
+import { answerPath, answersPath, saveAnswerBody } from '../src/strategy/strategy.schemas.js';
 
 it('shares the exact create-brand schema with the controller', () => {
   const route = routes.find((entry) => entry.operationId === 'createBrand');
   expect(route?.body).toBe(createBrandBody);
 });
 
-it('matches the description shipped in the installed contracts package', () => {
-  const path = require.resolve('@elcode-org/contracts/openapi/elcode-api.openapi.json');
-  expect(buildOpenApi()).toEqual(JSON.parse(readFileSync(path, 'utf8')));
+it('matches the committed description (run pnpm openapi:generate after a route change)', () => {
+  expect(buildOpenApi()).toEqual(JSON.parse(readFileSync(descriptionFile, 'utf8')));
 });
 
 it('shares the exact create schema with the controller', () => {
@@ -25,28 +24,52 @@ it('shares the exact create schema with the controller', () => {
   expect(route?.body).toBe(createBody);
 });
 
-it('references contract responses and the echo input without copying their shapes', () => {
+function references(node: unknown): string[] {
+  if (Array.isArray(node)) return node.flatMap(references);
+  if (node === null || typeof node !== 'object') return [];
+  return Object.entries(node).flatMap(([key, value]) =>
+    key === '$ref' && typeof value === 'string' ? [value] : references(value),
+  );
+}
+
+it('is self-contained: every reference points at a bundled component', () => {
+  const document = buildOpenApi();
+  const refs = references(document);
+  expect(refs.length).toBeGreaterThan(0);
+  for (const ref of refs) {
+    expect(ref.startsWith(COMPONENT_REF)).toBe(true);
+    // A ref may point inside a component (`name/$defs/x`); the component is the first segment.
+    const [name = ''] = ref.slice(COMPONENT_REF.length).split('/');
+    expect(document.components.schemas).toHaveProperty([name]);
+  }
+  for (const schema of Object.values(document.components.schemas)) {
+    expect(schema).not.toHaveProperty('$id');
+    expect(schema).not.toHaveProperty('$schema');
+  }
+});
+
+it('references the API response schemas and the echo input without copying their shapes', () => {
   const document = buildOpenApi();
   for (const path of Object.values(document.paths)) {
     for (const operation of Object.values(path)) {
       for (const response of Object.values(operation.responses)) {
         const schema = response.content['application/json'].schema;
         expect(Object.keys(schema)).toEqual(['$ref']);
-        expect(schema.$ref).toMatch(/^\.\.\/schemas\/api-[a-z-]+\.json$/);
+        expect(schema.$ref).toMatch(/^#\/components\/schemas\/api-[a-z-]+$/);
       }
     }
   }
   const body = document.paths['/brands/{brandId}/operations']?.post?.requestBody;
   expect(body?.content['application/json'].schema.properties?.input).toEqual({
-    $ref: '../schemas/system-echo-input.json',
+    $ref: `${COMPONENT_REF}system-echo-input`,
   });
+  // AI schemas come from the installed contracts package, unchanged apart from their ids.
+  expect(document.components.schemas.uuid).toEqual(withoutIdentity(schemas.uuid));
   expect(buildOpenApi()).toEqual(document);
 });
 
 it('keeps API operation and proposal states aligned with the installed schemas', () => {
   expect(schemas['operation-state'].enum).toEqual(operationStates);
-  // Read through JSON at the package boundary: 0.1.0 intentionally has no api-operation.
-  const path = require.resolve('@elcode-org/contracts/schemas/api-operation.json');
   const operation = z
     .object({
       properties: z.object({
@@ -65,6 +88,26 @@ it('keeps API operation and proposal states aligned with the installed schemas',
         }),
       }),
     })
-    .parse(JSON.parse(readFileSync(path, 'utf8')));
+    .parse(apiSchema('api-operation'));
   expect(operation.properties.proposal.anyOf[0]?.properties?.state.enum).toEqual(proposalStates);
+});
+
+it('shares the exact strategy schemas with the controller', () => {
+  const save = routes.find((entry) => entry.operationId === 'saveStrategyAnswer');
+  expect(save?.body).toBe(saveAnswerBody);
+  expect(save?.params).toBe(answerPath);
+  expect(routes.find((entry) => entry.operationId === 'listStrategyAnswers')?.params).toBe(
+    answersPath,
+  );
+});
+
+it('describes every path parameter', () => {
+  const parameters = Object.values(buildOpenApi().paths).flatMap((path) =>
+    Object.values(path).flatMap((operation) =>
+      operation.parameters.filter((parameter) => parameter.in === 'path'),
+    ),
+  );
+  const names = new Set(parameters.map((parameter) => parameter.name));
+  expect([...names].sort()).toEqual(['brandId', 'operationId', 'questionId']);
+  for (const parameter of parameters) expect(parameter.description.trim()).not.toBe('');
 });

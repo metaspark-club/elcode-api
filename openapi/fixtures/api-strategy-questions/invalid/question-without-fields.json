@@ -1,0 +1,16 @@
+{
+  "sections": [
+    {
+      "id": "basics",
+      "title": "Brand basics",
+      "questions": [
+        {
+          "id": "B1",
+          "prompt": "Example question?",
+          "help": null,
+          "per_group": false
+        }
+      ]
+    }
+  ]
+}

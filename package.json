@@ -22,7 +22,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "pnpm build && node --env-file-if-exists=.env dist/db/migrate.js",
     "db:seed": "pnpm build && node --env-file-if-exists=.env dist/db/seed.js",
-    "openapi:generate": "pnpm build && node dist/openapi/generate.js"
+    "openapi:generate": "pnpm build && node dist/openapi/generate.js",
+    "openapi:lint": "node scripts/lint-openapi.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1171.0",
@@ -45,11 +46,13 @@
     "@eslint/js": "10.0.1",
     "@nestjs/cli": "12.0.13",
     "@nestjs/testing": "12.5.1",
+    "@redocly/cli": "2.76.0",
     "@types/express": "5.0.6",
     "@types/jest": "30.0.0",
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
+    "ajv": "8.20.0",
     "drizzle-kit": "0.31.11",
     "eslint": "10.15.0",
     "jest": "30.5.2",
