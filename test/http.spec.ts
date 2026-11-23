@@ -10,7 +10,7 @@ import request from 'supertest';
 import { z } from 'zod';
 import type { Express } from 'express';
 import { captureContractResponses, registeredRoutes } from './openapi-http.js';
-import { routes } from '../src/openapi/routes.js';
+import { pendingRoutes, routes } from '../src/openapi/routes.js';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
@@ -180,6 +180,16 @@ describe('HTTP foundation', () => {
     expect(response.headers['access-control-allow-methods']).toContain('POST');
   });
 
+  it('allows PUT in a CORS preflight for saving strategy answers', async () => {
+    const response = await request(app.getHttpServer())
+      .options(`/brands/${EL_OS_BRAND_ID}/strategy/answers/B1`)
+      .set('Origin', corsOrigin)
+      .set('Access-Control-Request-Method', 'PUT')
+      .expect(204);
+    expect(response.headers['access-control-allow-origin']).toBe(corsOrigin);
+    expect(response.headers['access-control-allow-methods']).toContain('PUT');
+  });
+
   it('lists brands in the brand-list contract', async () => {
     await request(app.getHttpServer())
       .get('/brands')
@@ -278,7 +288,9 @@ describe('HTTP foundation', () => {
     const actual = registeredRoutes(app.getHttpAdapter().getInstance()).filter(
       (route) => route !== 'get /test-error',
     );
-    const documented = routes.map(({ method, path }) => `${method} ${path}`).sort();
+    const documented = [...routes, ...pendingRoutes]
+      .map(({ method, path }) => `${method} ${path}`)
+      .sort();
     expect(actual).toEqual(documented);
   });
 

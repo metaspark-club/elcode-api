@@ -29,6 +29,13 @@
       "when": 1795140366757,
       "tag": "0003_operation-recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795451447580,
+      "tag": "0004_strategy-answers",
+      "breakpoints": true
     }
   ]
 }

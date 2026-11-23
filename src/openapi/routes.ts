@@ -106,3 +106,10 @@ export const routes: readonly ApiRoute[] = [
     responses: { 200: 'api-health-ready', ...parserErrors, 503: 'api-error' },
   },
 ];
+
+/** Registered routes not yet in the public description; MI-015 releases their contracts and moves them into `routes`. */
+export const pendingRoutes: readonly { method: 'get' | 'put'; path: string }[] = [
+  { method: 'get', path: '/strategy/questions' },
+  { method: 'get', path: '/brands/{brandId}/strategy/answers' },
+  { method: 'put', path: '/brands/{brandId}/strategy/answers/{questionId}' },
+];
