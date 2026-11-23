@@ -22,3 +22,9 @@ export class DuplicateRecordError extends Error {
     this.name = 'DuplicateRecordError';
   }
 }
+export class RevisionConflictError extends Error {
+  constructor() {
+    super('Revision has changed');
+    this.name = 'RevisionConflictError';
+  }
+}

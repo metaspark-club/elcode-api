@@ -24,7 +24,7 @@ export function configureHttpApp(
   if (config.CORS_ORIGINS.length > 0) {
     app.enableCors({
       origin: [...config.CORS_ORIGINS],
-      methods: ['GET', 'POST'],
+      methods: ['GET', 'POST', 'PUT'],
       allowedHeaders: ['Content-Type', 'X-Request-Id'],
       exposedHeaders: ['X-Request-Id'],
       maxAge: 600,
