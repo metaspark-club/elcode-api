@@ -20,6 +20,8 @@ import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
 import { ProposalsRepository } from '../src/ai-integration/proposals.repository.js';
 import { OperationsService } from '../src/ai-integration/operations.service.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
+import type { brands } from '../src/db/schema/brands.js';
+import { DuplicateRecordError } from '../src/common/errors/persistence.errors.js';
 import { DATABASE } from '../src/db/db.js';
 import { EL_OS_BRAND_ID } from '../src/db/seed-data.js';
 import { AppModule } from '../src/app.module.js';
@@ -51,12 +53,38 @@ describe('HTTP foundation', () => {
   const getByRequestId = jest.fn<Promise<AiOperation | undefined>, [string, string]>();
   const readRevision = jest.fn<Promise<number | undefined>, [string, string]>();
   const insertSnapshot = jest.fn();
+  const listBrands = jest.fn<
+    ReturnType<BrandsRepository['list']>,
+    Parameters<BrandsRepository['list']>
+  >();
+  const createBrand = jest.fn<
+    ReturnType<BrandsRepository['create']>,
+    Parameters<BrandsRepository['create']>
+  >();
+  const brand: typeof brands.$inferSelect = {
+    id: EL_OS_BRAND_ID,
+    slug: 'el-os',
+    name: 'EL-OS',
+    revision: 1,
+    createdAt: new Date('2026-11-23T00:00:00.000Z'),
+    updatedAt: new Date('2026-11-23T00:00:00.000Z'),
+  };
+  const publicBrand = {
+    id: brand.id,
+    slug: brand.slug,
+    name: brand.name,
+    created_at: brand.createdAt.toISOString(),
+  };
   let operation: AiOperation;
   let validateResponses: () => void;
 
   beforeEach(async () => {
     output = '';
     unavailable = false;
+    listBrands.mockReset().mockResolvedValue([brand]);
+    createBrand
+      .mockReset()
+      .mockResolvedValue({ ...brand, slug: 'el-os-sport', name: 'EL-OS Sport' });
     const timestamp = new Date('2026-11-20T00:00:00.000Z');
     operation = {
       id: operationId,
@@ -99,6 +127,8 @@ describe('HTTP foundation', () => {
       .overrideProvider(BrandsRepository)
       .useValue({
         getRevisionForShare: readRevision,
+        list: listBrands,
+        create: createBrand,
       })
       .overrideProvider(InputSnapshotsRepository)
       .useValue({ insert: insertSnapshot })
@@ -148,6 +178,64 @@ describe('HTTP foundation', () => {
       .expect(204);
     expect(response.headers['access-control-allow-origin']).toBe(corsOrigin);
     expect(response.headers['access-control-allow-methods']).toContain('POST');
+  });
+
+  it('lists brands in the brand-list contract', async () => {
+    await request(app.getHttpServer())
+      .get('/brands')
+      .expect(200, { brands: [publicBrand] });
+    expect(listBrands).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates a brand from a trimmed name and derives its slug', async () => {
+    await request(app.getHttpServer())
+      .post('/brands')
+      .send({ name: '  EL-OS Sport ' })
+      .expect(201, { ...publicBrand, slug: 'el-os-sport', name: 'EL-OS Sport' });
+    expect(createBrand).toHaveBeenCalledWith({ slug: 'el-os-sport', name: 'EL-OS Sport' });
+  });
+
+  it('returns 409 BRAND_EXISTS for a taken slug', async () => {
+    createBrand.mockRejectedValueOnce(new DuplicateRecordError());
+    await request(app.getHttpServer())
+      .post('/brands')
+      .set('x-request-id', 'duplicate-brand')
+      .send({ name: 'EL-OS Sport' })
+      .expect(409, {
+        error: {
+          code: 'BRAND_EXISTS',
+          message: 'A brand with this name, or one too similar to it, already exists.',
+          request_id: 'duplicate-brand',
+        },
+      });
+  });
+
+  it('rejects invalid brand names without echoing them', async () => {
+    for (const body of [
+      {},
+      { name: '' },
+      { name: '   ' },
+      { name: 'x'.repeat(81) },
+      { name: 'x', extra: 1 },
+      { name: '!!!' },
+    ]) {
+      const response = await request(app.getHttpServer())
+        .post('/brands')
+        .set('x-request-id', 'invalid-brand')
+        .send(body)
+        .expect(400, {
+          error: {
+            code: 'BAD_REQUEST',
+            message:
+              body.name === '!!!'
+                ? 'The brand name needs at least one letter or digit.'
+                : 'Invalid brand name',
+            request_id: 'invalid-brand',
+          },
+        });
+      if (body.name) expect(JSON.stringify(response.body)).not.toContain(body.name);
+    }
+    expect(createBrand).not.toHaveBeenCalled();
   });
 
   it('adds CORS headers to a GET for an allowed origin and exposes X-Request-Id', async () => {

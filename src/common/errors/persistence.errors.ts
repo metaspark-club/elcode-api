@@ -16,3 +16,9 @@ export class PersistenceNotFoundError extends Error {
     this.name = 'PersistenceNotFoundError';
   }
 }
+export class DuplicateRecordError extends Error {
+  constructor() {
+    super('Record already exists');
+    this.name = 'DuplicateRecordError';
+  }
+}

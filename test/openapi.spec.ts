@@ -3,11 +3,17 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { schemas } from '@elcode-org/contracts';
 import { createBody } from '../src/ai-integration/operations.schemas.js';
+import { createBrandBody } from '../src/brands/brands.schemas.js';
 import { operationStates, proposalStates } from '../src/ai-integration/state-machines.js';
 import { buildOpenApi } from '../src/openapi/build-openapi.js';
 import { routes } from '../src/openapi/routes.js';
 
 const require = createRequire(import.meta.url);
+
+it('shares the exact create-brand schema with the controller', () => {
+  const route = routes.find((entry) => entry.operationId === 'createBrand');
+  expect(route?.body).toBe(createBrandBody);
+});
 
 it('matches the description shipped in the installed contracts package', () => {
   const path = require.resolve('@elcode-org/contracts/openapi/elcode-api.openapi.json');

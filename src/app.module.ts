@@ -1,4 +1,5 @@
 import { OperationsHttpModule } from './ai-integration/operations-http.module.js';
+import { BrandsHttpModule } from './brands/brands-http.module.js';
 import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
@@ -19,6 +20,7 @@ export class AppModule {
         LoggingModule.register(stream),
         HealthModule,
         OperationsHttpModule,
+        BrandsHttpModule,
       ],
       providers: [{ provide: APP_FILTER, useClass: HttpExceptionFilter }],
     };

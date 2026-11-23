@@ -2,6 +2,8 @@
 
 NestJS HTTP API and background worker for ELCODE Marketing Intelligence. The HTTP API records `system.echo` operations and exposes their status and cancellation. The worker dispatches them through BullMQ and validates results from the independent mock AI service using `@elcode-org/contracts@0.1.0`.
 
+`GET /brands` lists brand workspaces by name; `POST /brands` creates a brand from its name and derives its URL slug (D-25).
+
 ## Prerequisites
 
 - Node 24 LTS and pnpm 11.23.0 (the exact package manager is declared in `package.json`).

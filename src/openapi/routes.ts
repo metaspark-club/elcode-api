@@ -1,15 +1,22 @@
 import { z } from 'zod';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
+import { createBrandBody } from '../brands/brands.schemas.js';
 
 export type ApiSchemaName =
-  'api-operation-created' | 'api-operation' | 'api-error' | 'api-health-live' | 'api-health-ready';
+  | 'api-brand'
+  | 'api-brand-list'
+  | 'api-operation-created'
+  | 'api-operation'
+  | 'api-error'
+  | 'api-health-live'
+  | 'api-health-ready';
 
 export interface ApiRoute {
   method: 'get' | 'post';
   path: string;
   operationId: string;
   summary: string;
-  tag: 'Operations' | 'Health';
+  tag: 'Brands' | 'Operations' | 'Health';
   params?: z.ZodObject<Record<string, z.ZodType>>;
   body?: z.ZodType;
   responses: Readonly<Record<number, ApiSchemaName>>;
@@ -24,6 +31,23 @@ const parserErrors = {
 } as const;
 
 export const routes: readonly ApiRoute[] = [
+  {
+    method: 'get',
+    path: '/brands',
+    operationId: 'listBrands',
+    summary: 'List every brand in the workspace',
+    tag: 'Brands',
+    responses: { 200: 'api-brand-list', ...parserErrors },
+  },
+  {
+    method: 'post',
+    path: '/brands',
+    operationId: 'createBrand',
+    summary: 'Create a brand from its name',
+    tag: 'Brands',
+    body: createBrandBody,
+    responses: { 201: 'api-brand', ...parserErrors, 409: 'api-error' },
+  },
   {
     method: 'post',
     path: '/brands/{brandId}/operations',
