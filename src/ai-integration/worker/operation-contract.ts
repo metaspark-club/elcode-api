@@ -10,12 +10,13 @@ interface SnapshotContents {
 }
 
 export function buildOperationRequest(
-  operation: Pick<AiOperation, 'requestId' | 'type' | 'snapshotId' | 'inputHash'>,
+  operation: Pick<AiOperation, 'brandId' | 'requestId' | 'type' | 'snapshotId' | 'inputHash'>,
   snapshot: SnapshotContents,
 ): OperationRequest | undefined {
   const request = {
-    schema_version: 1,
+    schema_version: 2,
     request_id: operation.requestId,
+    brand_id: operation.brandId,
     operation_type: operation.type,
     snapshot_id: operation.snapshotId,
     input_hash: `sha256:${operation.inputHash}`,
@@ -82,6 +83,7 @@ export function validateResult(
   const identity = {
     operation_id: aiOperationId,
     request_id: request.request_id,
+    brand_id: request.brand_id,
     snapshot_id: request.snapshot_id,
     input_hash: request.input_hash,
     operation_type: request.operation_type,

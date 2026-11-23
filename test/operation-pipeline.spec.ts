@@ -18,6 +18,7 @@ import { validEnv } from './fixtures.js';
 
 const { jest } = import.meta;
 const operation = {
+  brandId: '019a8f00-0000-7000-8000-000000000009',
   type: 'system.echo' as const,
   requestId: '019a8f00-0000-7000-8000-000000000001',
   snapshotId: '019a8f00-0000-7000-8000-000000000002',
@@ -34,9 +35,10 @@ const snapshot = {
   ],
 };
 const request: OperationRequest = {
-  schema_version: 1,
+  schema_version: 2,
   operation_type: operation.type,
   request_id: operation.requestId,
+  brand_id: operation.brandId,
   snapshot_id: operation.snapshotId,
   input_hash: `sha256:${operation.inputHash}`,
   depends_on: snapshot.dependsOn,
@@ -44,10 +46,11 @@ const request: OperationRequest = {
 };
 const aiOperationId = 'ai-test-id';
 const result: OperationResult = {
-  schema_version: 1,
+  schema_version: 2,
   operation_id: aiOperationId,
   operation_type: request.operation_type,
   request_id: request.request_id,
+  brand_id: request.brand_id,
   snapshot_id: request.snapshot_id,
   input_hash: request.input_hash,
   output: { message: snapshot.input.message },
@@ -99,6 +102,8 @@ describe('AI result validation order', () => {
   it.each([
     ['operation_id', 'other-operation'],
     ['request_id', '019a8f00-0000-7000-8000-000000000004'],
+    // Another brand's result is never stored, even with a valid output.
+    ['brand_id', '019a8f00-0000-7000-8000-000000000008'],
     ['snapshot_id', '019a8f00-0000-7000-8000-000000000005'],
     ['input_hash', `sha256:${'b'.repeat(64)}`],
   ])('checks %s identity before the output schema', (field, changed) => {
@@ -155,7 +160,7 @@ describe('AI result validation order', () => {
 describe('AI service client', () => {
   const client = new AiServiceClient(validEnv);
   const state = {
-    schema_version: 1,
+    schema_version: 2,
     operation_id: aiOperationId,
     request_id: request.request_id,
     state: 'running',
