@@ -27,9 +27,10 @@ const snapshotId = '019a8f00-0000-7000-8000-000000000004';
 const aiOperationId = 'ai-echo';
 const input = { message: 'exact echo' };
 const inputHash = 'a'.repeat(64);
-const identity = { schema_version: 1 as const, operation_id: aiOperationId, request_id: requestId };
+const identity = { schema_version: 2 as const, operation_id: aiOperationId, request_id: requestId };
 const result = validateResultEnvelope({
   ...identity,
+  brand_id: job.brandId,
   operation_type: 'system.echo',
   snapshot_id: snapshotId,
   input_hash: `sha256:${inputHash}`,

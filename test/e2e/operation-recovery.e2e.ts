@@ -109,7 +109,8 @@ it('recovers an unknown submit outcome using one request and one attempt', async
   const replay = await harness.mockRequest('', {
     method: 'POST',
     body: JSON.stringify({
-      schema_version: 1,
+      schema_version: 2,
+      brand_id: brandId,
       operation_type: operation.type,
       request_id: operation.requestId,
       snapshot_id: snapshot.id,

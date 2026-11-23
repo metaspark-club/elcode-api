@@ -105,6 +105,7 @@ export class MockAiService {
         : { message: scenario === 'fabricated_content' ? fabricated : message };
     return {
       ...this.identity(operation),
+      brand_id: request.brand_id,
       operation_type: request.operation_type,
       snapshot_id: request.snapshot_id,
       input_hash: request.input_hash,
@@ -127,7 +128,7 @@ export class MockAiService {
 
   private identity(operation: StoredOperation) {
     return {
-      schema_version: 1 as const,
+      schema_version: 2 as const,
       operation_id: operation.id,
       request_id: operation.request.request_id,
     };
