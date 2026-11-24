@@ -1,14 +1,12 @@
 import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-application-context-options.interface.js';
 import 'reflect-metadata';
 import { Controller, Get } from '@nestjs/common';
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { Server } from 'node:http';
 import { Writable } from 'node:stream';
 import { PinoLogger } from 'nestjs-pino';
 import request from 'supertest';
 import { z } from 'zod';
-import type { Express } from 'express';
 import { captureContractResponses, registeredRoutes } from './openapi-http.js';
 import { routes } from '../src/openapi/routes.js';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
@@ -52,7 +50,7 @@ class ErrorController {
 }
 
 describe('HTTP foundation', () => {
-  let app: INestApplication<Server>;
+  let app: NestExpressApplication;
   let output: string;
   let unavailable: boolean;
   let createOperation: jest.SpiedFunction<AiOperationsService['create']>;
@@ -198,10 +196,10 @@ describe('HTTP foundation', () => {
       })
       .compile();
     createOperation = jest.spyOn(module.get(AiOperationsService), 'create');
-    app = module.createNestApplication<INestApplication<Server>>(
+    app = module.createNestApplication<NestExpressApplication>(
       Object.assign(new NestApplicationContextOptions(), { bufferLogs: true }),
     );
-    validateResponses = captureContractResponses(app.getHttpAdapter().getInstance() as Express);
+    validateResponses = captureContractResponses(app.getHttpAdapter().getInstance());
     configureHttpApp(app, config);
     await app.init();
     app.flushLogs();
@@ -290,6 +288,21 @@ describe('HTTP foundation', () => {
         },
       });
     expect(listAnswers).not.toHaveBeenCalled();
+  });
+
+  it('accepts a JSON body above the old 100 kB limit', async () => {
+    await request(app.getHttpServer())
+      .put(`/brands/${EL_OS_BRAND_ID}/strategy/answers/B1`)
+      .set('x-request-id', 'large-answer')
+      .send({
+        expected_revision: 0,
+        decide_later: false,
+        value: { 'p.name.display': 'x'.repeat(300_000) },
+      })
+      .expect(400, {
+        error: { code: 'BAD_REQUEST', message: 'Invalid answer', request_id: 'large-answer' },
+      });
+    expect(appendAnswer).not.toHaveBeenCalled();
   });
 
   it('allows PUT in a CORS preflight for saving strategy answers', async () => {
@@ -382,7 +395,7 @@ describe('HTTP foundation', () => {
     const module = await Test.createTestingModule({
       imports: [AppModule.register(parseConfig(validEnv))],
     }).compile();
-    const isolated = module.createNestApplication<INestApplication<Server>>();
+    const isolated = module.createNestApplication<NestExpressApplication>();
     configureHttpApp(isolated, { CORS_ORIGINS: [] });
     try {
       await isolated.init();
@@ -446,7 +459,7 @@ describe('HTTP foundation', () => {
   it('describes oversized body errors from the HTTP parser', async () => {
     await request(app.getHttpServer())
       .post(operationPath)
-      .send({ type: 'system.echo', input: { message: 'x'.repeat(110_000) } })
+      .send({ type: 'system.echo', input: { message: 'x'.repeat(600_000) } })
       .expect(413);
   });
 
