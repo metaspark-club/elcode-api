@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { MockAiService } from './service.js';
-import { assertEchoRequest } from './validation.js';
+import { assertMockRequest } from './validation.js';
 
 @Controller('v1/operations')
 export class MockAiController {
@@ -9,7 +9,7 @@ export class MockAiController {
 
   @Post()
   submit(@Body() body: unknown, @Res({ passthrough: true }) response: Response) {
-    assertEchoRequest(body);
+    assertMockRequest(body);
     const { submission, dropConnection } = this.service.submit(body);
     if (dropConnection) {
       response.destroy();

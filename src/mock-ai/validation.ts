@@ -1,8 +1,9 @@
 import { validate, validateOperationInput } from '@elcode-org/contracts';
 import type { OperationRequest, SystemEchoInput } from '@elcode-org/contracts';
 import { MockAiError } from './errors.js';
+import { isIngestionOperation } from './ingestion.js';
 
-export type EchoRequest = OperationRequest & { input: SystemEchoInput };
+export type MockRequest = OperationRequest;
 
 function assertRequest(body: unknown): asserts body is OperationRequest {
   const result = validate('operation-request', body);
@@ -16,8 +17,16 @@ function assertRequest(body: unknown): asserts body is OperationRequest {
   }
 }
 
-export function assertEchoRequest(body: unknown): asserts body is EchoRequest {
+/** The mock answers `system.echo` and the ingestion operations; others are not built yet. */
+export function assertMockRequest(body: unknown): asserts body is MockRequest {
   assertRequest(body);
+  if (body.operation_type !== 'system.echo' && !isIngestionOperation(body.operation_type)) {
+    throw new MockAiError(400, {
+      code: 'unsupported_operation',
+      message: 'The mock does not answer this operation type',
+      retryable: false,
+    });
+  }
   const result = validateOperationInput(body.operation_type, body.input);
   if (!result.valid) {
     throw new MockAiError(400, {
@@ -27,4 +36,11 @@ export function assertEchoRequest(body: unknown): asserts body is EchoRequest {
       details: { errors: result.errors },
     });
   }
+}
+
+/** The test scenario marker; only `system.echo` inputs carry one. */
+export function echoScenario(request: MockRequest): SystemEchoInput['mock_scenario'] {
+  return request.operation_type === 'system.echo'
+    ? (request.input as SystemEchoInput).mock_scenario
+    : undefined;
 }

@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { EchoRequest } from './validation.js';
+import type { MockRequest } from './validation.js';
 
 export interface StoredOperation {
   readonly id: string;
-  readonly request: EchoRequest;
+  readonly request: MockRequest;
   readonly createdAt: number;
   cancelled: boolean;
 }
