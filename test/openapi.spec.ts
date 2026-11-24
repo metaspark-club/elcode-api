@@ -8,7 +8,15 @@ import { createBrandBody } from '../src/brands/brands.schemas.js';
 import { operationStates, proposalStates } from '../src/ai-integration/state-machines.js';
 import { buildOpenApi } from '../src/openapi/build-openapi.js';
 import { routes } from '../src/openapi/routes.js';
-import { answerPath, answersPath, saveAnswerBody } from '../src/strategy/strategy.schemas.js';
+import {
+  answerPath,
+  answersPath,
+  saveAnswerBody,
+  publishBody,
+  reviewBody,
+  sectionPath,
+  versionPath,
+} from '../src/strategy/strategy.schemas.js';
 
 it('shares the exact create-brand schema with the controller', () => {
   const route = routes.find((entry) => entry.operationId === 'createBrand');
@@ -93,6 +101,18 @@ it('keeps API operation and proposal states aligned with the installed schemas',
 });
 
 it('shares the exact strategy schemas with the controller', () => {
+  const review = routes.find((entry) => entry.operationId === 'reviewStrategySection');
+  expect(review?.params).toBe(sectionPath);
+  expect(review?.body).toBe(reviewBody);
+  const publish = routes.find((entry) => entry.operationId === 'publishStrategyVersion');
+  expect(publish?.params).toBe(answersPath);
+  expect(publish?.body).toBe(publishBody);
+  expect(routes.find((entry) => entry.operationId === 'getStrategyVersion')?.params).toBe(
+    versionPath,
+  );
+  for (const operationId of ['getStrategyPackage', 'listStrategyVersions']) {
+    expect(routes.find((entry) => entry.operationId === operationId)?.params).toBe(answersPath);
+  }
   const save = routes.find((entry) => entry.operationId === 'saveStrategyAnswer');
   expect(save?.body).toBe(saveAnswerBody);
   expect(save?.params).toBe(answerPath);
@@ -108,6 +128,12 @@ it('describes every path parameter', () => {
     ),
   );
   const names = new Set(parameters.map((parameter) => parameter.name));
-  expect([...names].sort()).toEqual(['brandId', 'operationId', 'questionId']);
+  expect([...names].sort()).toEqual([
+    'brandId',
+    'operationId',
+    'questionId',
+    'sectionId',
+    'versionNumber',
+  ]);
   for (const parameter of parameters) expect(parameter.description.trim()).not.toBe('');
 });

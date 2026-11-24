@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-version.json",
+  "x-schema-version": 1,
+  "title": "ApiStrategyVersion",
+  "description": "An immutable published strategy package with frozen answers, reviews and gaps.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "number", "published_at", "sections", "gaps"],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["section_id", "review", "questions"],
+        "properties": {
+          "section_id": {
+            "enum": ["basics", "s1", "s2", "s3", "s4", "s5", "s6", "s7"]
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["review_id", "reviewed_at", "with_gaps"],
+                "properties": {
+                  "review_id": {
+                    "$ref": "uuid.json"
+                  },
+                  "reviewed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "with_gaps": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["question_id", "revision", "state", "value"],
+              "properties": {
+                "question_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "state": {
+                  "$ref": "api-strategy-answer.json#/properties/state"
+                },
+                "value": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8
+      }
+    }
+  }
+}

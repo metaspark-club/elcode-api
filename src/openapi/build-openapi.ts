@@ -71,6 +71,8 @@ const pathParameterDescriptions: Readonly<Record<string, string>> = {
   brandId: 'Brand workspace UUID.',
   operationId: 'Operation UUID.',
   questionId: 'Strategy question ID from the catalog, for example `B1` or `4.3`.',
+  sectionId: 'Strategy section ID, `s1` to `s7`.',
+  versionNumber: 'Published package version number, starting at 1.',
 };
 
 interface DocumentOperation {
@@ -102,7 +104,7 @@ interface DocumentOperation {
  * Version of the public HTTP API (semver), independent of the package version.
  * Bump it whenever a route, request or referenced response schema changes.
  */
-export const PUBLIC_API_VERSION = '0.3.0';
+export const PUBLIC_API_VERSION = '0.4.0';
 
 /** Pure, deterministic description of the public HTTP app, independent of Nest startup. */
 export function buildOpenApi() {

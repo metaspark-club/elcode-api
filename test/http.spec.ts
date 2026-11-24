@@ -50,6 +50,14 @@ class ErrorController {
 }
 
 describe('HTTP foundation', () => {
+  it('returns 404 for the strategy package of an unknown brand', async () => {
+    await request(app.getHttpServer())
+      .get(`/brands/${operationId}/strategy/package`)
+      .set('x-request-id', 'package-missing')
+      .expect(404, {
+        error: { code: 'NOT_FOUND', message: 'Brand not found', request_id: 'package-missing' },
+      });
+  });
   let app: NestExpressApplication;
   let output: string;
   let unavailable: boolean;

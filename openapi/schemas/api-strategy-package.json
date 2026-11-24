@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-package.json",
+  "x-schema-version": 1,
+  "title": "ApiStrategyPackage",
+  "description": "Working draft section status and ordered blockers for publishing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sections",
+    "basics_complete",
+    "latest_version",
+    "draft_changed",
+    "can_publish",
+    "blockers"
+  ],
+  "properties": {
+    "sections": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["section_id", "status", "review_id", "reviewed_at"],
+            "properties": {
+              "section_id": {
+                "enum": ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]
+              },
+              "status": {
+                "enum": ["not_ready", "ready"]
+              },
+              "review_id": {
+                "type": "null"
+              },
+              "reviewed_at": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["section_id", "status", "review_id", "reviewed_at"],
+            "properties": {
+              "section_id": {
+                "enum": ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]
+              },
+              "status": {
+                "enum": ["reviewed", "reviewed_with_gaps"]
+              },
+              "review_id": {
+                "$ref": "uuid.json"
+              },
+              "reviewed_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "basics_complete": {
+      "type": "boolean"
+    },
+    "latest_version": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "number", "published_at"],
+          "properties": {
+            "id": {
+              "$ref": "uuid.json"
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "published_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "draft_changed": {
+      "type": "boolean"
+    },
+    "can_publish": {
+      "type": "boolean"
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "question_id"],
+            "properties": {
+              "code": {
+                "const": "BASICS_INCOMPLETE"
+              },
+              "question_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "section_id"],
+            "properties": {
+              "code": {
+                "const": "SECTION_NOT_REVIEWED"
+              },
+              "section_id": {
+                "enum": ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "NO_CHANGES"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

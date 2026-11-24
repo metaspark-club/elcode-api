@@ -1,0 +1,51 @@
+{
+  "sections": [
+    {
+      "section_id": "s1",
+      "status": "reviewed_with_gaps",
+      "review_id": "019a8f00-0000-7000-8000-000000000001",
+      "reviewed_at": "2026-11-24T00:00:00.000Z"
+    },
+    {
+      "section_id": "s2",
+      "status": "reviewed_with_gaps",
+      "review_id": "019a8f00-0000-7000-8000-000000000001",
+      "reviewed_at": "2026-11-24T00:00:00.000Z"
+    },
+    {
+      "section_id": "s3",
+      "status": "reviewed_with_gaps",
+      "review_id": "019a8f00-0000-7000-8000-000000000001",
+      "reviewed_at": "2026-11-24T00:00:00.000Z"
+    },
+    {
+      "section_id": "s4",
+      "status": "reviewed_with_gaps",
+      "review_id": "019a8f00-0000-7000-8000-000000000001",
+      "reviewed_at": "2026-11-24T00:00:00.000Z"
+    },
+    {
+      "section_id": "s5",
+      "status": "reviewed_with_gaps",
+      "review_id": "019a8f00-0000-7000-8000-000000000001",
+      "reviewed_at": "2026-11-24T00:00:00.000Z"
+    },
+    {
+      "section_id": "s6",
+      "status": "reviewed_with_gaps",
+      "review_id": "019a8f00-0000-7000-8000-000000000001",
+      "reviewed_at": "2026-11-24T00:00:00.000Z"
+    },
+    {
+      "section_id": "s7",
+      "status": "reviewed_with_gaps",
+      "review_id": "019a8f00-0000-7000-8000-000000000001",
+      "reviewed_at": "2026-11-24T00:00:00.000Z"
+    }
+  ],
+  "basics_complete": true,
+  "latest_version": null,
+  "draft_changed": true,
+  "can_publish": true,
+  "blockers": []
+}

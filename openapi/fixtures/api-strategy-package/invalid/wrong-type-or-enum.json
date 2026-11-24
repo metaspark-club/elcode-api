@@ -1,0 +1,92 @@
+{
+  "sections": [
+    {
+      "section_id": "s1",
+      "status": "published",
+      "review_id": null,
+      "reviewed_at": null
+    },
+    {
+      "section_id": "s2",
+      "status": "not_ready",
+      "review_id": null,
+      "reviewed_at": null
+    },
+    {
+      "section_id": "s3",
+      "status": "not_ready",
+      "review_id": null,
+      "reviewed_at": null
+    },
+    {
+      "section_id": "s4",
+      "status": "not_ready",
+      "review_id": null,
+      "reviewed_at": null
+    },
+    {
+      "section_id": "s5",
+      "status": "not_ready",
+      "review_id": null,
+      "reviewed_at": null
+    },
+    {
+      "section_id": "s6",
+      "status": "not_ready",
+      "review_id": null,
+      "reviewed_at": null
+    },
+    {
+      "section_id": "s7",
+      "status": "not_ready",
+      "review_id": null,
+      "reviewed_at": null
+    }
+  ],
+  "basics_complete": false,
+  "latest_version": null,
+  "draft_changed": true,
+  "can_publish": false,
+  "blockers": [
+    {
+      "code": "BASICS_INCOMPLETE",
+      "question_id": "B1"
+    },
+    {
+      "code": "BASICS_INCOMPLETE",
+      "question_id": "B2"
+    },
+    {
+      "code": "BASICS_INCOMPLETE",
+      "question_id": "B3"
+    },
+    {
+      "code": "SECTION_NOT_REVIEWED",
+      "section_id": "s1"
+    },
+    {
+      "code": "SECTION_NOT_REVIEWED",
+      "section_id": "s2"
+    },
+    {
+      "code": "SECTION_NOT_REVIEWED",
+      "section_id": "s3"
+    },
+    {
+      "code": "SECTION_NOT_REVIEWED",
+      "section_id": "s4"
+    },
+    {
+      "code": "SECTION_NOT_REVIEWED",
+      "section_id": "s5"
+    },
+    {
+      "code": "SECTION_NOT_REVIEWED",
+      "section_id": "s6"
+    },
+    {
+      "code": "SECTION_NOT_REVIEWED",
+      "section_id": "s7"
+    }
+  ]
+}

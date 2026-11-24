@@ -1,0 +1,11 @@
+{
+  "review_id": "019a8f00-0000-7000-8000-000000000001",
+  "section_id": "s1",
+  "status": "reviewed_with_gaps",
+  "answer_revisions": {
+    "1.1": 1,
+    "1.2": 1,
+    "1.3": 1
+  },
+  "reviewed_at": "2026-11-24T00:00:00.000Z"
+}
