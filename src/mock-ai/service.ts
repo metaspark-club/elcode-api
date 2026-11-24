@@ -1,19 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type {
+  OperationRequest,
   OperationResult,
   OperationStatus,
   OperationSubmission,
   Provenance,
+  SystemEchoInput,
 } from '@elcode-org/contracts';
 import { MOCK_CLOCK } from './clock.js';
 import type { Clock } from './clock.js';
 import { MOCK_CONFIG } from './config.js';
 import type { MockAiConfig } from './config.js';
 import { MockAiError } from './errors.js';
+import { buildIngestionOutput, ingestionFileError, isIngestionOperation } from './ingestion.js';
 import { MockAiStore } from './store.js';
 import type { StoredOperation } from './store.js';
-import type { EchoRequest } from './validation.js';
+import { echoScenario } from './validation.js';
+import type { MockRequest } from './validation.js';
 
 // Based on the contracts package's no-model provenance fixture.
 const provenance: Provenance = {
@@ -21,6 +25,15 @@ const provenance: Provenance = {
   model: 'mock-ai',
   pipeline_version: 'mock-0.1.0',
 };
+
+function echoOutput(request: OperationRequest): object {
+  const { message, mock_scenario: scenario } = request.input as SystemEchoInput;
+  // Keep fabricated output schema-valid even for a 1000-character input.
+  const fabricated =
+    message === 'Mock invented claim.' ? 'Another invented claim.' : 'Mock invented claim.';
+  if (scenario === 'invalid_output') return { echo: message };
+  return { message: scenario === 'fabricated_content' ? fabricated : message };
+}
 
 @Injectable()
 export class MockAiService {
@@ -30,7 +43,7 @@ export class MockAiService {
     @Inject(MOCK_CLOCK) private readonly clock: Clock,
   ) {}
 
-  submit(request: EchoRequest): { submission: OperationSubmission; dropConnection: boolean } {
+  submit(request: MockRequest): { submission: OperationSubmission; dropConnection: boolean } {
     const existing = this.store.findByRequestId(request.request_id);
     if (existing) {
       if (existing.request.input_hash !== request.input_hash) {
@@ -50,7 +63,7 @@ export class MockAiService {
       };
     }
     if (
-      request.input.mock_scenario === 'transient_error' &&
+      echoScenario(request) === 'transient_error' &&
       this.store.firstTransientAttempt(request.request_id)
     ) {
       throw new MockAiError(503, {
@@ -69,7 +82,7 @@ export class MockAiService {
     this.store.add(operation);
     return {
       submission: { ...this.identity(operation), created: true, state: 'queued' },
-      dropConnection: request.input.mock_scenario === 'submit_timeout',
+      dropConnection: echoScenario(request) === 'submit_timeout',
     };
   }
 
@@ -95,14 +108,9 @@ export class MockAiService {
       });
     }
     const { request } = operation;
-    const { message, mock_scenario: scenario } = request.input;
-    // Keep fabricated output schema-valid even for a 1000-character input.
-    const fabricated =
-      message === 'Mock invented claim.' ? 'Another invented claim.' : 'Mock invented claim.';
-    const output =
-      scenario === 'invalid_output'
-        ? { echo: message }
-        : { message: scenario === 'fabricated_content' ? fabricated : message };
+    const output = isIngestionOperation(request.operation_type)
+      ? buildIngestionOutput(request.operation_type, request.input)
+      : echoOutput(request);
     return {
       ...this.identity(operation),
       brand_id: request.brand_id,
@@ -138,7 +146,7 @@ export class MockAiService {
     const identity = this.identity(operation);
     if (operation.cancelled) return { ...identity, state: 'cancelled' };
     const delay =
-      operation.request.input.mock_scenario === 'slow'
+      echoScenario(operation.request) === 'slow'
         ? this.config.MOCK_AI_SLOW_DELAY_MS
         : this.config.MOCK_AI_SUCCESS_DELAY_MS;
     const elapsed = Math.max(0, this.clock.now() - operation.createdAt);
@@ -149,7 +157,10 @@ export class MockAiService {
         progress_percent: Math.min(99, Math.floor((elapsed / delay) * 100)),
       };
     }
-    if (operation.request.input.mock_scenario === 'permanent_failure') {
+    const { request } = operation;
+    const fileError = ingestionFileError(request.operation_type, request.input);
+    if (fileError) return { ...identity, state: 'failed', error: fileError };
+    if (echoScenario(request) === 'permanent_failure') {
       return {
         ...identity,
         state: 'failed',

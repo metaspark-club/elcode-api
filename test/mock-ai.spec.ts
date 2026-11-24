@@ -5,11 +5,13 @@ import { Test } from '@nestjs/testing';
 import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-application-context-options.interface.js';
 import {
   fixtures,
+  operationSchemas,
   validate,
   validateOperationOutput,
   type ErrorInfo,
   type OperationRequest,
   type OperationResult,
+  type OperationType,
   type OperationStatus,
   type OperationSubmission,
   type SystemEchoInput,
@@ -408,6 +410,72 @@ describe('mock AI HTTP contract', () => {
         JSON.parse(line);
       }).not.toThrow();
     }
+  });
+
+  function ingestionRequest(type: OperationType, fixtureName?: string): OperationRequest {
+    // Without a name, the first valid input fixture (parse_document has no happy-path one).
+    const valid = fixtures[operationSchemas[type].input]?.valid ?? {};
+    const fixture = fixtureName === undefined ? Object.values(valid)[0] : valid[fixtureName];
+    if (typeof fixture !== 'object' || fixture === null) throw new Error(`Missing ${type} input`);
+    return {
+      ...echoRequest(),
+      operation_type: type,
+      input: structuredClone(fixture),
+    };
+  }
+
+  it.each(
+    Object.keys(operationSchemas).filter((type): type is OperationType =>
+      type.startsWith('ingestion.'),
+    ),
+  )('answers %s with a contract result built from its input', async (type) => {
+    const body = ingestionRequest(type);
+    const created = contractBody(await submit(body).expect(201), 'operation-submission');
+    now += 300;
+    expect(await status(created.operation_id)).toMatchObject({ state: 'succeeded' });
+    const completed = await result(created.operation_id);
+    expect(completed).toMatchObject({
+      request_id: body.request_id,
+      brand_id: body.brand_id,
+      operation_type: type,
+      input_hash: body.input_hash,
+    });
+    expect(validateOperationOutput(type, completed.output)).toEqual({ valid: true });
+  });
+
+  it.each(['file_unreadable', 'no_text_layer', 'unsupported_file_type', 'file_too_large'])(
+    'fails parse_document and describe_photo with the %s file error after the delay',
+    async (code) => {
+      const requests = [
+        ingestionRequest('ingestion.parse_document', 'signed-file'),
+        ingestionRequest('ingestion.describe_photo'),
+      ];
+      for (const body of requests) {
+        body.input = { ...body.input, file_name: `mock-${code}.file` };
+        const created = contractBody(await submit(body).expect(201), 'operation-submission');
+        expect(await status(created.operation_id)).toMatchObject({ state: 'running' });
+        now += 300;
+        expect(await status(created.operation_id)).toMatchObject({
+          state: 'failed',
+          error: { code, retryable: false },
+        });
+        error(
+          await get(`/v1/operations/${created.operation_id}/result`).expect(409),
+          'not_ready',
+          false,
+        );
+      }
+    },
+  );
+
+  it('rejects an operation type the mock does not answer yet', async () => {
+    const body = {
+      ...echoRequest(),
+      operation_type: 'content.clarify',
+      input: fixtures['content-clarify-input']?.valid['happy-path'],
+    };
+    const rejected = error(await submit(body).expect(400), 'unsupported_operation', false);
+    expect(rejected.details).toBeUndefined();
   });
 });
 
