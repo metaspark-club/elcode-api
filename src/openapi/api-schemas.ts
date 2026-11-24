@@ -15,6 +15,10 @@ export const apiSchemaNames = [
   'api-strategy-answers',
   'api-strategy-field',
   'api-strategy-questions',
+  'api-strategy-package',
+  'api-strategy-section-review',
+  'api-strategy-version',
+  'api-strategy-version-list',
 ] as const;
 
 export type ApiSchemaName = (typeof apiSchemaNames)[number];

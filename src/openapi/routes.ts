@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
 import { createBrandBody } from '../brands/brands.schemas.js';
-import { answerPath, answersPath, saveAnswerBody } from '../strategy/strategy.schemas.js';
+import {
+  answerPath,
+  answersPath,
+  saveAnswerBody,
+  publishBody,
+  reviewBody,
+  sectionPath,
+  versionPath,
+} from '../strategy/strategy.schemas.js';
 import type { ApiSchemaName } from './api-schemas.js';
 
 export interface ApiRoute {
@@ -24,6 +32,58 @@ const parserErrors = {
 } as const;
 
 export const routes: readonly ApiRoute[] = [
+  {
+    method: 'get',
+    path: '/brands/{brandId}/strategy/package',
+    operationId: 'getStrategyPackage',
+    summary: 'Read section reviews and publish blockers for the working draft',
+    tag: 'Strategy',
+    params: answersPath,
+    responses: { 200: 'api-strategy-package', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/strategy/sections/{sectionId}/review',
+    operationId: 'reviewStrategySection',
+    summary: 'Review a section at exact answer revisions',
+    tag: 'Strategy',
+    params: sectionPath,
+    body: reviewBody,
+    responses: {
+      200: 'api-strategy-section-review',
+      ...parserErrors,
+      404: 'api-error',
+      409: 'api-error',
+    },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/strategy/versions',
+    operationId: 'publishStrategyVersion',
+    summary: 'Publish a fixed strategy package version',
+    tag: 'Strategy',
+    params: answersPath,
+    body: publishBody,
+    responses: { 201: 'api-strategy-version', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/strategy/versions',
+    operationId: 'listStrategyVersions',
+    summary: 'List published strategy package versions, newest first',
+    tag: 'Strategy',
+    params: answersPath,
+    responses: { 200: 'api-strategy-version-list', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/strategy/versions/{versionNumber}',
+    operationId: 'getStrategyVersion',
+    summary: 'Read a fixed strategy package version',
+    tag: 'Strategy',
+    params: versionPath,
+    responses: { 200: 'api-strategy-version', ...parserErrors, 404: 'api-error' },
+  },
   {
     method: 'get',
     path: '/brands',

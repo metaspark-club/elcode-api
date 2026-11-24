@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-section-review.json",
+  "x-schema-version": 1,
+  "title": "ApiStrategySectionReview",
+  "description": "A section review pinned to exact answer revisions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["review_id", "section_id", "status", "answer_revisions", "reviewed_at"],
+  "properties": {
+    "review_id": {
+      "$ref": "uuid.json"
+    },
+    "section_id": {
+      "enum": ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]
+    },
+    "status": {
+      "enum": ["reviewed", "reviewed_with_gaps"]
+    },
+    "answer_revisions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8
+      }
+    },
+    "reviewed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
