@@ -108,6 +108,33 @@ describe('strategy answers against the real database', () => {
     const current = await request(app.getHttpServer()).get(path(brand.id)).expect(200);
     expect(answerList.parse(current.body).answers[0]).toEqual(publicAnswer.parse(second.body));
   });
+  it('saves a maximal competitors answer written in multi-byte characters', async () => {
+    const brand = await createBrand();
+    const value = {
+      's1.competitors': Array.from({ length: 10 }, () => ({
+        id: randomUUID(),
+        type: 'direct',
+        name: '\u20ac'.repeat(200),
+        website: '\u20ac'.repeat(200),
+        offer: '\u20ac'.repeat(2_000),
+        strengths: '\u20ac'.repeat(2_000),
+        weaknesses: '\u20ac'.repeat(2_000),
+      })),
+    };
+    const body = { expected_revision: 0, decide_later: false, value };
+    expect(Buffer.byteLength(JSON.stringify(body))).toBeGreaterThan(102_400);
+    const response = await request(app.getHttpServer())
+      .put(`${path(brand.id)}/1.2`)
+      .send(body)
+      .expect(200);
+    expect(publicAnswer.parse(response.body)).toMatchObject({
+      question_id: '1.2',
+      state: 'answered',
+      revision: 1,
+      value,
+    });
+  });
+
   it('allows one of two simultaneous saves', async () => {
     const brand = await createBrand();
     await request(app.getHttpServer())

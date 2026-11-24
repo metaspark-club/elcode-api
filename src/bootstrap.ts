@@ -1,7 +1,6 @@
 import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-application-context-options.interface.js';
-import type { INestApplication } from '@nestjs/common';
-import type { Server } from 'node:http';
-import type { Express, Request, Response, NextFunction } from 'express';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Request, Response, NextFunction } from 'express';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from 'nestjs-pino';
@@ -10,17 +9,20 @@ import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/config.js';
 import { requestId } from './logging/request-id.js';
 
+export const JSON_BODY_LIMIT = '512kb';
+
 export function configureHttpApp(
-  app: INestApplication<Server>,
+  app: NestExpressApplication,
   config: Pick<AppConfig, 'CORS_ORIGINS'>,
 ): void {
   app.useLogger(app.get(Logger));
-  (app.getHttpAdapter().getInstance() as Express).disable('x-powered-by');
+  app.getHttpAdapter().getInstance().disable('x-powered-by');
   // Registered before Nest installs its body parser, including malformed requests.
   app.use((req: Request, res: Response, next: NextFunction) => {
     req.id = requestId(req, res);
     next();
   });
+  app.useBodyParser('json', { limit: JSON_BODY_LIMIT });
   if (config.CORS_ORIGINS.length > 0) {
     app.enableCors({
       origin: [...config.CORS_ORIGINS],
@@ -33,7 +35,7 @@ export function configureHttpApp(
 }
 
 export async function createHttpApp(config: AppConfig, stream?: DestinationStream) {
-  const app = await NestFactory.create<INestApplication<Server>>(
+  const app = await NestFactory.create<NestExpressApplication>(
     AppModule.register(config, stream),
     Object.assign(new NestApplicationContextOptions(), {
       bufferLogs: true,
