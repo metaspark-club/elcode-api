@@ -43,6 +43,97 @@
       "when": 1795488630654,
       "tag": "0005_strategy-review-publish",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795555696518,
+      "tag": "0006_facts",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795558639278,
+      "tag": "0007_source-files",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795559615160,
+      "tag": "0008_source-usage-decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795561484084,
+      "tag": "0009_ingestion",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795562933226,
+      "tag": "0010_evidence-extraction",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795565693121,
+      "tag": "0011_evidence-review",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795566473909,
+      "tag": "0012_abandoned-uploads",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795566473910,
+      "tag": "0013_ingestion-parse-warning",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795566473911,
+      "tag": "0014_photo-descriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795566473912,
+      "tag": "0015_fact-conflicts",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795566473913,
+      "tag": "0016_follow-up-questions",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795567277484,
+      "tag": "0017_strategy-ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795596736226,
+      "tag": "0018_fix_03_review",
+      "breakpoints": true
     }
   ]
 }
