@@ -12,13 +12,22 @@ import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import { OperationRecoveryRepository } from '../src/ai-integration/worker/operation-recovery.repository.js';
 import { OperationRecoveryService } from '../src/ai-integration/worker/operation-recovery.service.js';
 import { OperationReaper } from '../src/ai-integration/worker/operation-reaper.js';
+import { StrategyAiResultsService } from '../src/strategy/strategy-ai-results.service.js';
+import { StrategyAiRepository } from '../src/strategy/strategy-ai.repository.js';
+import { StrategyAnswersRepository } from '../src/strategy/strategy-answers.repository.js';
+import { StrategyEvidenceRepository } from '../src/strategy/strategy-evidence.repository.js';
 import { OperationResultsService } from '../src/ai-integration/worker/operation-results.service.js';
+import { followUpGeneration } from './follow-up-generation.js';
 import { InvalidStateTransitionError } from '../src/common/errors/persistence.errors.js';
 import { parseConfig } from '../src/config/config.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import { aiOperations, aiOperationDiagnostics } from '../src/db/schema/ai-integration.js';
 import { EL_OS_BRAND_ID as brandA } from '../src/db/seed-data.js';
 import { validEnv } from './fixtures.js';
+import { IngestionRepository } from '../src/ingestion/ingestion.repository.js';
+import { ConflictsRepository } from '../src/knowledge/conflicts.repository.js';
+import { ConflictsService } from '../src/knowledge/conflicts.service.js';
+import { IngestionProgressService } from '../src/ingestion/ingestion-progress.service.js';
 
 const { jest } = import.meta;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -29,14 +38,26 @@ const outbox = new OutboxRepository(db);
 const claims = new OperationRecoveryRepository();
 const proposals = new ProposalsRepository(db);
 const brands = new BrandsRepository(db);
-const recovery = new OperationRecoveryService(db, operations, outbox);
+const ingestion = new IngestionRepository(db);
+const recovery = new OperationRecoveryService(db, operations, outbox, ingestion);
 const creator = new AiOperationsService(db, new InputSnapshotsRepository(db), operations, outbox);
 const results = new OperationResultsService(
   db,
   operations,
   proposals,
   new OperationDiagnosticsRepository(),
-  new FreshnessChecker(brands),
+  new FreshnessChecker(brands, ingestion, new ConflictsRepository(db)),
+  ingestion,
+  new IngestionProgressService(ingestion, creator, new OperationDiagnosticsRepository(), config),
+  config,
+  new ConflictsService(db, config, brands, new ConflictsRepository(db), creator),
+  followUpGeneration(db, config, creator, ingestion),
+  new StrategyAiResultsService(
+    brands,
+    new StrategyAnswersRepository(db),
+    new StrategyAiRepository(db),
+    new StrategyEvidenceRepository(db),
+  ),
 );
 const brandB = randomUUID();
 const accepted = {

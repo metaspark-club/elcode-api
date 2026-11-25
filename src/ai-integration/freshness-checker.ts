@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { BrandsRepository } from '../db/brands.repository.js';
 import type { Transaction } from '../db/db.js';
+import { IngestionRepository } from '../ingestion/ingestion.repository.js';
+import { ConflictsRepository } from '../knowledge/conflicts.repository.js';
 import type { Dependency } from './input-hash.js';
 
 type RevisionResolver = (
@@ -13,8 +15,17 @@ type RevisionResolver = (
 export class FreshnessChecker {
   private readonly resolvers: ReadonlyMap<string, RevisionResolver>;
 
-  constructor(brands: BrandsRepository) {
-    this.resolvers = new Map([['brand', brands.getRevisionForShare.bind(brands)]]);
+  constructor(
+    brands: BrandsRepository,
+    ingestion: IngestionRepository,
+    conflicts: ConflictsRepository,
+  ) {
+    this.resolvers = new Map([
+      ['brand', brands.getRevisionForShare.bind(brands)],
+      ['source_revision', ingestion.currentRevisionForShare.bind(ingestion)],
+      ['fact', conflicts.factRevision.bind(conflicts)],
+      ['evidence', conflicts.evidenceRevision.bind(conflicts)],
+    ]);
   }
 
   async isFresh(brandId: string, dependencies: readonly Dependency[], tx: Transaction) {

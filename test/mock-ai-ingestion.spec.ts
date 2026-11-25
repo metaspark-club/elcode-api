@@ -289,6 +289,11 @@ describe('mock ingestion builders', () => {
       evidence,
     });
     expect(long.suggestions[0]?.answer).toBe('Evidence text');
+    const noOptions = build('ingestion.suggest_answers', {
+      questions: [{ field_key: 'p.a', question: 'Pick', answer_type: 'choice', options: [' '] }],
+      evidence,
+    });
+    expect(noOptions).toMatchObject({ suggestions: [], unanswerable: ['p.a'] });
   });
 
   describe('file errors', () => {

@@ -14,7 +14,7 @@ import type { OperationState, OperationStep } from './state-machines.js';
 export type AiOperation = typeof aiOperations.$inferSelect;
 export type OperationInsert = Pick<
   typeof aiOperations.$inferInsert,
-  'type' | 'requestId' | 'snapshotId' | 'inputHash' | 'deadlineAt'
+  'type' | 'requestId' | 'snapshotId' | 'inputHash' | 'deadlineAt' | 'nextAttemptAt'
 >;
 export interface TransitionDetails {
   expectedAttempts?: number;

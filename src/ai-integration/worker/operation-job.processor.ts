@@ -4,6 +4,11 @@ import { PinoLogger } from 'nestjs-pino';
 import { InvalidStateTransitionError } from '../../common/errors/persistence.errors.js';
 import { APP_CONFIG } from '../../config/config.js';
 import type { AppConfig } from '../../config/config.js';
+import {
+  describePhoto,
+  isProcessingOperation,
+  parseDocument,
+} from '../../ingestion/ingestion.rules.js';
 import { AiOperationsRepository } from '../ai-operations.repository.js';
 import type { AiOperation } from '../ai-operations.repository.js';
 import { InputSnapshotsRepository } from '../input-snapshots.repository.js';
@@ -218,6 +223,8 @@ export class OperationJobProcessor {
       );
     }
     signal.throwIfAborted();
+    if (operation.type === parseDocument || operation.type === describePhoto)
+      await this.results.markAnalysing(operation);
     await this.operations.saveRunningStep(brandId, id, { step: 'checking' }, attempts);
     if (!(await this.checkStatus(run, run.aiOperationId))) return;
 
@@ -234,7 +241,13 @@ export class OperationJobProcessor {
       await this.results.fail(operation, result);
       return;
     }
-    await this.operations.saveRunningStep(brandId, id, { step: 'accepting' }, attempts);
+    try {
+      await this.operations.saveRunningStep(brandId, id, { step: 'accepting' }, attempts);
+    } catch (error) {
+      // An ingestion result already fetched at cancellation is still recorded as stale by accept.
+      if (!(error instanceof InvalidStateTransitionError) || !isProcessingOperation(operation.type))
+        throw error;
+    }
     signal.throwIfAborted();
     await this.results.accept(operation, snapshot.dependsOn, result);
   }

@@ -4,7 +4,12 @@ export const outboxStates = ['pending', 'dispatched'] as const;
 export const proposalStates = ['available', 'applied', 'rejected', 'stale'] as const;
 // The worker's last saved step while an operation is running (MI-006); MI-007 resumes from it.
 export const operationSteps = ['submitted', 'checking', 'accepting'] as const;
-export const diagnosticKinds = ['ai_failed', 'invalid_output', 'invalid_content'] as const;
+export const diagnosticKinds = [
+  'ai_failed',
+  'invalid_output',
+  'invalid_content',
+  'dropped_evidence',
+] as const;
 export type OperationState = (typeof operationStates)[number];
 export type OutboxState = (typeof outboxStates)[number];
 export type ProposalState = (typeof proposalStates)[number];

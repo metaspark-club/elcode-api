@@ -5,6 +5,7 @@ import { ApiError } from '../common/errors/api.error.js';
 import { IdempotencyConflictError } from '../common/errors/persistence.errors.js';
 import { BrandsRepository } from '../db/brands.repository.js';
 import { DATABASE } from '../db/db.js';
+import { isProcessingOperation } from '../ingestion/ingestion.rules.js';
 import { APP_CONFIG } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import type { Db } from '../db/db.js';
@@ -106,14 +107,16 @@ export class OperationsService {
     if (!operation) throw operationNotFound();
     // Succeeded is terminal and the proposal was committed with the state change.
     const [proposal] =
-      operation.state === 'succeeded' ? await this.proposals.listForOperation(brandId, id) : [];
+      operation.state === 'succeeded' && !isProcessingOperation(operation.type)
+        ? await this.proposals.listForOperation(brandId, id)
+        : [];
     return serialize(operation, proposal);
   }
 
   cancel(brandId: string, id: string) {
     return this.db.transaction(async (tx) => {
       const operation = await this.operations.getForUpdate(brandId, id, tx);
-      if (!operation) throw operationNotFound();
+      if (!operation || isProcessingOperation(operation.type)) throw operationNotFound();
       if (operation.state === 'cancelled') return serialize(operation);
       if (operation.state === 'succeeded' || operation.state === 'failed') {
         throw new ApiError(409, 'OPERATION_FINISHED', 'The operation has already finished');

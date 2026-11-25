@@ -1,7 +1,17 @@
 import { z } from 'zod';
-// Architecture section 7; the final contract list will be agreed with the AI team.
 export const operationTypes = [
   'system.echo',
+  'ingestion.parse_document',
+  'ingestion.screen_passages',
+  'ingestion.classify_source',
+  'ingestion.extract_evidence',
+  'ingestion.describe_photo',
+  'ingestion.embed_texts',
+  'ingestion.detect_conflicts',
+  'ingestion.generate_questions',
+  'ingestion.analyse_answers',
+  'ingestion.suggest_answers',
+  // Retain compatibility with records written using the originally registered names.
   'parse_document',
   'screen_passages',
   'classify_source',
