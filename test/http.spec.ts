@@ -24,6 +24,7 @@ import {
   DuplicateRecordError,
   RevisionConflictError,
 } from '../src/common/errors/persistence.errors.js';
+import { StrategyAiRepository } from '../src/strategy/strategy-ai.repository.js';
 import { StrategyAnswersRepository } from '../src/strategy/strategy-answers.repository.js';
 import { strategyQuestions, strategySections } from '../src/strategy/question-catalog.js';
 import type { strategyAnswerRevisions } from '../src/db/schema/strategy.js';
@@ -33,6 +34,7 @@ import { AppModule } from '../src/app.module.js';
 import { configureHttpApp } from '../src/bootstrap.js';
 import { parseConfig } from '../src/config/config.js';
 import { HEALTH_CHECKS } from '../src/health/health.service.js';
+import { FollowUpQuestionsRepository } from '../src/knowledge/follow-up-questions.repository.js';
 import { validEnv } from './fixtures.js';
 
 const operationId = '019a8f00-0000-7000-8000-000000000002';
@@ -40,6 +42,7 @@ const operationPath = `/brands/${EL_OS_BRAND_ID}/operations`;
 const echoBody = { type: 'system.echo', input: { message: 'hello' } };
 const corsOrigin = 'http://127.0.0.1:4173';
 const config = parseConfig({ ...validEnv, CORS_ORIGINS: corsOrigin });
+const transaction = {};
 const { jest } = import.meta;
 
 @Controller('test-error')
@@ -159,7 +162,7 @@ describe('HTTP foundation', () => {
     readRevision.mockImplementation((brand, id) =>
       Promise.resolve(brand === EL_OS_BRAND_ID && id === brand ? 2 : undefined),
     );
-    insertSnapshot.mockResolvedValue({ id: operation.snapshotId });
+    insertSnapshot.mockReset().mockResolvedValue({ id: operation.snapshotId });
     const find = (brand: string, id: string) =>
       Promise.resolve(brand === operation.brandId && id === operation.id ? operation : undefined);
     const stream = new Writable({
@@ -176,14 +179,23 @@ describe('HTTP foundation', () => {
       .useValue({
         getById: findBrand,
         getRevisionForShare: readRevision,
+        lockForStrategy: (brandId: string) => findBrand(brandId, brandId),
         list: listBrands,
         create: createBrand,
       })
       .overrideProvider(StrategyAnswersRepository)
-      .useValue({ listCurrent: listAnswers, append: appendAnswer })
+      .useValue({
+        listCurrent: listAnswers,
+        append: appendAnswer,
+        getCurrent: () => Promise.resolve(undefined),
+      })
+      .overrideProvider(StrategyAiRepository)
+      .useValue({ listSuggestions: () => Promise.resolve([]) })
+      .overrideProvider(FollowUpQuestionsRepository)
+      .useValue({ openForStrategyQuestion: () => Promise.resolve([]) })
       .overrideProvider(FactsRepository)
       .useValue({
-        listCurrent: () => Promise.resolve([]),
+        list: () => Promise.resolve([]),
         existingIds: () => Promise.resolve(new Set()),
       })
       .overrideProvider(InputSnapshotsRepository)
@@ -201,7 +213,10 @@ describe('HTTP foundation', () => {
       .overrideProvider(ProposalsRepository)
       .useValue({ listForOperation: () => Promise.resolve([]) })
       .overrideProvider(DATABASE)
-      .useValue({ transaction: (callback: () => Promise<unknown>) => callback() })
+      .useValue({
+        transaction: (callback: (tx: typeof transaction) => Promise<unknown>) =>
+          callback(transaction),
+      })
       .overrideProvider(HEALTH_CHECKS)
       .useValue({
         postgres: () => Promise.resolve(),
@@ -258,8 +273,8 @@ describe('HTTP foundation', () => {
               },
         ),
       });
-    expect(findBrand).toHaveBeenCalledWith(EL_OS_BRAND_ID, EL_OS_BRAND_ID);
-    expect(listAnswers).toHaveBeenCalledWith(EL_OS_BRAND_ID);
+    expect(findBrand).toHaveBeenCalledWith(EL_OS_BRAND_ID, EL_OS_BRAND_ID, {});
+    expect(listAnswers).toHaveBeenCalledWith(EL_OS_BRAND_ID, {});
   });
 
   it('saves a strategy answer in the answer schema', async () => {
@@ -267,12 +282,11 @@ describe('HTTP foundation', () => {
       .put(`/brands/${EL_OS_BRAND_ID}/strategy/answers/B1`)
       .send({ expected_revision: 0, decide_later: false, value: savedAnswer.value })
       .expect(200, publicAnswer);
-    expect(appendAnswer).toHaveBeenCalledWith(EL_OS_BRAND_ID, {
-      questionId: 'B1',
-      expectedRevision: 0,
-      state: 'answered',
-      value: savedAnswer.value,
-    });
+    expect(appendAnswer).toHaveBeenCalledWith(
+      EL_OS_BRAND_ID,
+      { questionId: 'B1', expectedRevision: 0, state: 'answered', value: savedAnswer.value },
+      transaction,
+    );
   });
 
   it('returns 409 REVISION_CONFLICT for a stale strategy save', async () => {
@@ -393,7 +407,9 @@ describe('HTTP foundation', () => {
       .set('Origin', corsOrigin)
       .expect(200);
     expect(response.headers['access-control-allow-origin']).toBe(corsOrigin);
-    expect(response.headers['access-control-expose-headers']).toBe('X-Request-Id');
+    expect(response.headers['access-control-expose-headers']).toBe(
+      'X-Request-Id,Content-Disposition',
+    );
     expect(response.headers['x-request-id']).toBeDefined();
   });
 

@@ -1,6 +1,8 @@
 import { strategySections } from './question-catalog.js';
 import { factReferences } from './question-fields.js';
-import type { FactState, FactSource } from '../knowledge/fact.rules.js';
+import type { CurrentFact } from '../db/schema/facts.js';
+import { factSource } from '../knowledge/facts.response.js';
+import type { PublicFactSource } from '../knowledge/facts.response.js';
 import type { AnswerState, AnswerValue, Section } from './question-fields.js';
 
 export const reviewableSectionIds = ['s1', 's2', 's3', 's4', 's5', 's6', 's7'] as const;
@@ -43,12 +45,15 @@ export interface FrozenFact {
   fact_id: string;
   revision: number;
   statement: string;
-  type: FactState['type'];
-  source: FactSource;
-  public_use: FactState['publicUse'];
+  type: CurrentFact['type'];
+  source: PublicFactSource;
+  public_use: CurrentFact['publicUse'];
   condition: string | null;
   valid_from: string | null;
   valid_to: string | null;
+  support_level: CurrentFact['supportLevel'];
+  evidence_id: string | null;
+  needs_recheck: boolean;
 }
 export interface PackageContent {
   schema_version: 2;
@@ -69,27 +74,30 @@ export function readPackageContent(stored: StoredPackageContent): VersionContent
     facts: stored.schema_version === 1 ? [] : stored.facts,
   };
 }
-export function freezeFacts(facts: readonly (FactState & { source: FactSource })[]): FrozenFact[] {
+export function freezeFacts(facts: readonly CurrentFact[]): FrozenFact[] {
   return facts
     .filter((fact) => fact.status === 'confirmed')
-    .toSorted((a, b) => (a.factId < b.factId ? -1 : a.factId > b.factId ? 1 : 0))
+    .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((fact) => ({
-      fact_id: fact.factId,
+      fact_id: fact.id,
       revision: fact.revision,
       statement: fact.statement,
       type: fact.type,
-      source: fact.source,
+      source: factSource(fact),
       public_use: fact.publicUse,
       condition: fact.condition,
       valid_from: fact.validFrom,
       valid_to: fact.validTo,
+      support_level: fact.supportLevel,
+      evidence_id: fact.evidenceId,
+      needs_recheck: fact.needsRecheck,
     }));
 }
 export function confirmedFactRevisions(
-  facts: ReadonlyMap<string, FactState>,
+  facts: ReadonlyMap<string, CurrentFact>,
 ): Record<string, number> {
   return Object.fromEntries(
-    [...facts.values()].filter((f) => f.status === 'confirmed').map((f) => [f.factId, f.revision]),
+    [...facts.values()].filter((f) => f.status === 'confirmed').map((f) => [f.id, f.revision]),
   );
 }
 export function versionFactRevisions(content: VersionContent): Record<string, number> {
@@ -97,7 +105,7 @@ export function versionFactRevisions(content: VersionContent): Record<string, nu
 }
 export function unsupportedClaims(
   answers: ReadonlyMap<string, CurrentAnswer>,
-  facts: ReadonlyMap<string, FactState>,
+  facts: ReadonlyMap<string, CurrentFact>,
 ): Array<{ question_id: string; fact_id: string }> {
   return strategySections.flatMap((section) =>
     section.questions.flatMap((question) => {
@@ -112,7 +120,7 @@ export function unsupportedClaims(
 }
 export function draftChanged(
   answers: ReadonlyMap<string, CurrentAnswer>,
-  facts: ReadonlyMap<string, FactState>,
+  facts: ReadonlyMap<string, CurrentFact>,
   latest: VersionContent | null,
 ): boolean {
   return (
@@ -203,7 +211,7 @@ export function versionRevisions(content: VersionContent): AnswerRevisions {
 export function publishBlockers(
   answers: ReadonlyMap<string, CurrentAnswer>,
   reviews: ReadonlyMap<string, ReviewRecord>,
-  facts: ReadonlyMap<string, FactState>,
+  facts: ReadonlyMap<string, CurrentFact>,
   latest: VersionContent | null,
 ): PublishBlocker[] {
   const blockers: PublishBlocker[] = [];
@@ -230,23 +238,34 @@ export function publishBlockers(
 export function buildPackageContent(
   answers: ReadonlyMap<string, CurrentAnswer>,
   reviews: ReadonlyMap<string, ReviewRecord>,
-  facts: ReadonlyMap<string, FactState & { source: FactSource }>,
+  facts: ReadonlyMap<string, CurrentFact>,
+): PackageContent {
+  for (const section of strategySections) {
+    if (section.id !== 'basics' && !isReviewCurrent(section, answers, reviews.get(section.id)))
+      throw new Error('Section has no current review');
+  }
+  return buildDraftPackageContent(answers, reviews, facts);
+}
+
+/** The package as it would be published now; sections without a current review get none. */
+export function buildDraftPackageContent(
+  answers: ReadonlyMap<string, CurrentAnswer>,
+  reviews: ReadonlyMap<string, ReviewRecord>,
+  facts: ReadonlyMap<string, CurrentFact>,
 ): PackageContent {
   const gaps: string[] = [];
   const sections = strategySections.map((section) => {
     const review = reviews.get(section.id);
-    if (section.id !== 'basics' && !isReviewCurrent(section, answers, review))
-      throw new Error('Section has no current review');
     return {
       section_id: section.id,
       review:
-        section.id === 'basics' || !review
-          ? null
-          : {
+        section.id !== 'basics' && review && isReviewCurrent(section, answers, review)
+          ? {
               review_id: review.id,
               reviewed_at: review.createdAt.toISOString(),
               with_gaps: review.withGaps,
-            },
+            }
+          : null,
       questions: section.questions.map((q) => {
         const answer = answers.get(q.id);
         if (!answer) throw new Error('Missing current answer');

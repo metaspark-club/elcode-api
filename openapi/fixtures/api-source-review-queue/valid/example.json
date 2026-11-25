@@ -1,0 +1,15 @@
+{
+  "files": [
+    {
+      "id": "019ab0fa-bcde-7000-8000-000000000011",
+      "brand_id": "019ab0fa-bcde-7000-8000-000000000010",
+      "name": "Team photo",
+      "kind": "photo",
+      "archived": false,
+      "current_revision": 1,
+      "created_at": "2026-11-24T20:00:00.000Z",
+      "updated_at": "2026-11-24T20:00:00.000Z",
+      "ai_people_present": true
+    }
+  ]
+}

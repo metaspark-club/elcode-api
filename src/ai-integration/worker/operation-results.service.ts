@@ -1,14 +1,31 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Provenance, ValidationIssue } from '@elcode-org/contracts';
+import type {
+  IngestionGenerateQuestionsOutput,
+  Provenance,
+  ValidationIssue,
+} from '@elcode-org/contracts';
 import { InvalidStateTransitionError } from '../../common/errors/persistence.errors.js';
+import { APP_CONFIG } from '../../config/config.js';
+import type { AppConfig } from '../../config/config.js';
 import { DATABASE } from '../../db/db.js';
-import type { Db } from '../../db/db.js';
+import type { Db, Transaction } from '../../db/db.js';
+import { IngestionProgressService } from '../../ingestion/ingestion-progress.service.js';
+import { IngestionRepository } from '../../ingestion/ingestion.repository.js';
+import { isProcessingOperation, processingFailure } from '../../ingestion/ingestion.rules.js';
+import { detectConflicts } from '../../knowledge/conflict-detection.rules.js';
+import { ConflictsService } from '../../knowledge/conflicts.service.js';
+import { FollowUpGenerationService } from '../../knowledge/follow-up-generation.service.js';
+import { generateQuestions } from '../../knowledge/follow-up-question.rules.js';
 import { AiOperationsRepository } from '../ai-operations.repository.js';
 import type { AiOperation } from '../ai-operations.repository.js';
 import { FreshnessChecker } from '../freshness-checker.js';
 import type { Dependency, Json } from '../input-hash.js';
 import { OperationDiagnosticsRepository } from '../operation-diagnostics.repository.js';
 import { ProposalsRepository } from '../proposals.repository.js';
+import { StrategyAiResultsService } from '../../strategy/strategy-ai-results.service.js';
+import type { StrategyAiResult } from '../../strategy/strategy-ai-results.service.js';
+import { isStrategyAiOperation } from '../../strategy/strategy-ai.rules.js';
+import type { ConflictResult, IngestionResult } from './operation-contract.js';
 
 const invalidResultReason = 'The AI service returned a result that failed validation.';
 export const failureReasons = {
@@ -35,34 +52,112 @@ export class OperationResultsService {
     private readonly proposals: ProposalsRepository,
     private readonly diagnostics: OperationDiagnosticsRepository,
     private readonly freshness: FreshnessChecker,
+    private readonly ingestion: IngestionRepository,
+    private readonly progress: IngestionProgressService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly conflicts: ConflictsService,
+    private readonly followUps: FollowUpGenerationService,
+    private readonly strategy: StrategyAiResultsService,
   ) {}
+
+  markAnalysing(operation: AiOperation) {
+    return this.ingestion.markAnalysing(operation.brandId, operation.id);
+  }
 
   async accept(
     { brandId, id, attempts }: Pick<AiOperation, 'brandId' | 'id' | 'attempts'>,
     dependencies: Dependency[],
-    { output, provenance }: { output: Json; provenance: Provenance },
+    {
+      output,
+      provenance,
+      ingestionResult,
+      conflictResult,
+      followUpResult,
+      strategyResult,
+    }: {
+      output: Json;
+      provenance: Provenance;
+      ingestionResult?: IngestionResult;
+      conflictResult?: ConflictResult;
+      followUpResult?: IngestionGenerateQuestionsOutput;
+      strategyResult?: StrategyAiResult;
+    },
   ) {
     try {
       await this.db.transaction(async (tx) => {
+        // Source writes lock the file before cancelling the operation. Acquire the same locks in order.
+        const ingestionFresh =
+          (ingestionResult || conflictResult) &&
+          (await this.freshness.isFresh(brandId, dependencies, tx));
+        // Strategy answer saves cancel older analysis operations under the same brand lock.
+        if (strategyResult) await this.strategy.lock(brandId, tx);
         const operation = await this.operations.getForUpdate(brandId, id, tx);
-        if (operation?.state === 'cancelled') return;
+        if (operation?.state === 'cancelled') {
+          if (operation.type === ingestionResult?.type && operation.attempts === attempts)
+            await this.storeProposal(brandId, id, output, provenance, false, tx);
+          return;
+        }
+        if (
+          operation?.state === 'succeeded' &&
+          (isProcessingOperation(operation.type) ||
+            operation.type === detectConflicts ||
+            operation.type === generateQuestions ||
+            isStrategyAiOperation(operation.type))
+        )
+          return;
         if (operation?.state !== 'running' || operation.attempts !== attempts)
           throw new InvalidStateTransitionError();
-        const fresh = await this.freshness.isFresh(brandId, dependencies, tx);
-        const proposal = await this.proposals.insert(
-          brandId,
-          {
-            operationId: id,
-            output,
-            provenance: {
-              promptVersion: provenance.prompt_version,
-              modelVersion: provenance.model,
-              pipelineVersion: provenance.pipeline_version,
-            },
-          },
-          tx,
-        );
-        if (!fresh) await this.proposals.transition(brandId, proposal.id, 'available', 'stale', tx);
+        if (isProcessingOperation(operation.type)) {
+          if (ingestionResult?.type !== operation.type)
+            throw new Error('Ingestion result was not validated');
+          const pin = dependencies.find(({ record_type }) => record_type === 'source_revision');
+          const job =
+            ingestionFresh && pin && (await this.ingestion.jobForResult(brandId, id, pin, tx));
+          if (job) await this.progress.apply(job, pin, ingestionResult, provenance, tx);
+          else {
+            await this.storeProposal(brandId, id, output, provenance, false, tx);
+            await this.ingestion.finish(
+              brandId,
+              id,
+              processingFailure(operation.type, failureReasons.internal),
+              tx,
+            );
+          }
+        } else if (operation.type === detectConflicts) {
+          if (!conflictResult) throw new Error('Conflict result was not validated');
+          await this.storeProposal(brandId, id, output, provenance, ingestionFresh === true, tx);
+          if (ingestionFresh)
+            await this.conflicts.applyDetection(
+              brandId,
+              id,
+              conflictResult.input,
+              conflictResult.output,
+              dependencies,
+              tx,
+            );
+        } else if (operation.type === generateQuestions) {
+          if (!followUpResult) throw new Error('Follow-up result was not validated');
+          const selected = await this.followUps.accept(brandId, id, followUpResult, tx);
+          const available = selected && {
+            questions: selected.questions.map((question) => ({ ...question })),
+          };
+          await this.storeProposal(
+            brandId,
+            id,
+            available ?? output,
+            provenance,
+            Boolean(available),
+            tx,
+          );
+        } else if (isStrategyAiOperation(operation.type)) {
+          if (strategyResult?.type !== operation.type)
+            throw new Error('Strategy result was not validated');
+          const fresh = await this.strategy.apply(brandId, id, dependencies, strategyResult, tx);
+          await this.storeProposal(brandId, id, output, provenance, fresh, tx);
+        } else {
+          const fresh = await this.freshness.isFresh(brandId, dependencies, tx);
+          await this.storeProposal(brandId, id, output, provenance, fresh, tx);
+        }
         await this.operations.transition(
           brandId,
           id,
@@ -78,8 +173,32 @@ export class OperationResultsService {
     }
   }
 
+  private storeProposal(
+    brandId: string,
+    operationId: string,
+    output: Json,
+    provenance: Provenance,
+    fresh: boolean,
+    tx: Transaction,
+  ) {
+    return this.proposals.insert(
+      brandId,
+      {
+        operationId,
+        output,
+        state: fresh ? 'available' : 'stale',
+        provenance: {
+          promptVersion: provenance.prompt_version,
+          modelVersion: provenance.model,
+          pipelineVersion: provenance.pipeline_version,
+        },
+      },
+      tx,
+    );
+  }
+
   fail(
-    { brandId, id, attempts }: Pick<AiOperation, 'brandId' | 'id' | 'attempts'>,
+    { brandId, id, attempts, type }: Pick<AiOperation, 'brandId' | 'id' | 'attempts' | 'type'>,
     failure: Failure,
   ) {
     return this.db.transaction(async (tx) => {
@@ -95,6 +214,20 @@ export class OperationResultsService {
         },
         tx,
       );
+      if (isProcessingOperation(type)) {
+        await this.ingestion.finish(
+          brandId,
+          id,
+          processingFailure(
+            type,
+            failureReasons[failure.code],
+            failure.code === 'ai_failed'
+              ? { code: failure.details.code, maxPages: this.config.INGESTION_MAX_PAGES }
+              : undefined,
+          ),
+          tx,
+        );
+      }
       if ('details' in failure) {
         // Materialize the diagnostic as JSON using only the allowed fields.
         const details =

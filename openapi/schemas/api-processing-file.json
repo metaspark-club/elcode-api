@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-processing-file.json",
+  "x-schema-version": 1,
+  "title": "ApiProcessingFile",
+  "description": "Processing state of a file's current stored revision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "file_id",
+    "file_name",
+    "revision",
+    "state",
+    "step",
+    "error_reason",
+    "page_count",
+    "text_coverage",
+    "warning"
+  ],
+  "properties": {
+    "file_id": {
+      "$ref": "uuid.json"
+    },
+    "file_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "state": {
+      "enum": [
+        "stored",
+        "analysing",
+        "ready_for_review",
+        "needs_english_text",
+        "needs_replacement_text",
+        "failed"
+      ]
+    },
+    "step": {
+      "enum": [
+        "parse_document",
+        "screen_passages",
+        "classify_source",
+        "extract_evidence",
+        "describe_photo",
+        null
+      ]
+    },
+    "error_reason": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "page_count": {
+      "description": "Pages reported by the parser, when available.",
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "text_coverage": {
+      "description": "Fraction of the document with readable text, when reported by the parser.",
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "warning": {
+      "description": "A non-blocking warning about partial text coverage, when applicable.",
+      "type": ["string", "null"],
+      "minLength": 1
+    }
+  }
+}

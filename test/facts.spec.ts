@@ -5,13 +5,13 @@ import {
   isFactEligible,
   isValidFactContent,
   utcToday,
-} from '../src/knowledge/fact.rules.js';
+} from '../src/knowledge/facts.rules.js';
 import type {
   FactContent,
   FactState,
   FactStatus,
   FactAction,
-} from '../src/knowledge/fact.rules.js';
+} from '../src/knowledge/facts.rules.js';
 
 const content: FactContent = {
   statement: 'Made locally',
@@ -21,7 +21,13 @@ const content: FactContent = {
   validFrom: null,
   validTo: null,
 };
-const confirmed: FactState = { ...content, factId: 'fact', revision: 2, status: 'confirmed' };
+const confirmed = {
+  ...content,
+  factId: 'fact',
+  revision: 2,
+  status: 'confirmed',
+  needsRecheck: false,
+} as const satisfies FactState & { needsRecheck: boolean };
 
 it.each([
   ['yes', null, true],

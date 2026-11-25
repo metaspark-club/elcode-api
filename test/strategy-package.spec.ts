@@ -14,7 +14,7 @@ import {
   draftChanged,
   readPackageContent,
 } from '../src/strategy/strategy-package.rules.js';
-import type { FactState, FactSource } from '../src/knowledge/fact.rules.js';
+import type { CurrentFact } from '../src/db/schema/facts.js';
 import type { CurrentAnswer, ReviewRecord } from '../src/strategy/strategy-package.rules.js';
 
 const section = findReviewableSection('s1');
@@ -157,22 +157,26 @@ it('buildPackageContent throws if a section has no current review', () => {
 
 const factA = '019a8f00-0000-7000-8000-000000000010';
 const factB = '019a8f00-0000-7000-8000-000000000011';
-function fact(
-  factId: string,
-  status: FactState['status'] = 'confirmed',
-  revision = 2,
-): FactState & { source: FactSource } {
+function fact(id: string, status: CurrentFact['status'] = 'confirmed', revision = 2): CurrentFact {
   return {
-    factId,
+    id,
+    brandId: '019a8f00-0000-7000-8000-000000000008',
+    evidenceId: null,
     status,
     revision,
     statement: 'Made locally',
     type: 'proof',
     source: 'user_statement',
+    sourceLocator: null,
     publicUse: 'yes',
     condition: null,
     validFrom: null,
     validTo: null,
+    supportLevel: 'stated',
+    linkedFields: [],
+    needsRecheck: false,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
   };
 }
 it('freezes only confirmed facts, sorted by id with their revisions', () => {
@@ -190,7 +194,7 @@ it('freezes only confirmed facts, sorted by id with their revisions', () => {
   expect(content.schema_version).toBe(2);
   expect(content.facts).toEqual(
     [fact(factA), fact(factB, 'confirmed', 4)].map((f) => ({
-      fact_id: f.factId,
+      fact_id: f.id,
       revision: f.revision,
       statement: f.statement,
       type: f.type,
@@ -199,6 +203,9 @@ it('freezes only confirmed facts, sorted by id with their revisions', () => {
       condition: f.condition,
       valid_from: f.validFrom,
       valid_to: f.validTo,
+      support_level: f.supportLevel,
+      evidence_id: null,
+      needs_recheck: false,
     })),
   );
 });

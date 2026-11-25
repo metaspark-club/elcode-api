@@ -1,5 +1,10 @@
 import { validate, validateOperationInput } from '@elcode-org/contracts';
 import type { OperationRequest, SystemEchoInput } from '@elcode-org/contracts';
+import {
+  describePhoto,
+  parseDocument,
+  signedFileInputForSchema,
+} from '../ingestion/ingestion.rules.js';
 import { MockAiError } from './errors.js';
 import { isIngestionOperation } from './ingestion.js';
 
@@ -17,6 +22,11 @@ function assertRequest(body: unknown): asserts body is OperationRequest {
   }
 }
 
+function inputForSchema(request: OperationRequest) {
+  const { input, operation_type: type } = request;
+  return type === parseDocument || type === describePhoto ? signedFileInputForSchema(input) : input;
+}
+
 /** The mock answers `system.echo` and the ingestion operations; others are not built yet. */
 export function assertMockRequest(body: unknown): asserts body is MockRequest {
   assertRequest(body);
@@ -27,7 +37,7 @@ export function assertMockRequest(body: unknown): asserts body is MockRequest {
       retryable: false,
     });
   }
-  const result = validateOperationInput(body.operation_type, body.input);
+  const result = validateOperationInput(body.operation_type, inputForSchema(body));
   if (!result.valid) {
     throw new MockAiError(400, {
       code: 'invalid_request',

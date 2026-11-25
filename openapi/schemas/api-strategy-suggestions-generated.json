@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-suggestions-generated.json",
+  "x-schema-version": 1,
+  "title": "ApiStrategySuggestionsGenerated",
+  "description": "Poll these operations for generation progress, then fetch strategy suggestions. IDs can refer to existing operations when a field has an open current suggestion, generation in progress, or a recently finished operation. An empty list means all fields in scope already have content or are deferred.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_ids"],
+  "properties": {
+    "operation_ids": {
+      "type": "array",
+      "items": {
+        "$ref": "uuid.json"
+      },
+      "uniqueItems": true
+    }
+  }
+}

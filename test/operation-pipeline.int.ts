@@ -1,5 +1,6 @@
 import { parseConfig } from '../src/config/config.js';
 import { validEnv } from './fixtures.js';
+import { followUpGeneration } from './follow-up-generation.js';
 import { operationJobId } from '../src/ai-integration/worker/recovery-policy.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
@@ -13,6 +14,10 @@ import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.
 import { OperationDiagnosticsRepository } from '../src/ai-integration/operation-diagnostics.repository.js';
 import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
 import { ProposalsRepository } from '../src/ai-integration/proposals.repository.js';
+import { StrategyAiResultsService } from '../src/strategy/strategy-ai-results.service.js';
+import { StrategyAiRepository } from '../src/strategy/strategy-ai.repository.js';
+import { StrategyAnswersRepository } from '../src/strategy/strategy-answers.repository.js';
+import { StrategyEvidenceRepository } from '../src/strategy/strategy-evidence.repository.js';
 import { OperationResultsService } from '../src/ai-integration/worker/operation-results.service.js';
 import { OutboxDispatcher } from '../src/ai-integration/worker/outbox-dispatcher.js';
 import type { DispatchQueue } from '../src/ai-integration/worker/outbox-dispatcher.js';
@@ -21,6 +26,10 @@ import { BrandsRepository } from '../src/db/brands.repository.js';
 import { aiOperationDiagnostics } from '../src/db/schema/ai-integration.js';
 import { brands } from '../src/db/schema/brands.js';
 import { EL_OS_BRAND_ID as brandA } from '../src/db/seed-data.js';
+import { IngestionRepository } from '../src/ingestion/ingestion.repository.js';
+import { ConflictsRepository } from '../src/knowledge/conflicts.repository.js';
+import { ConflictsService } from '../src/knowledge/conflicts.service.js';
+import { IngestionProgressService } from '../src/ingestion/ingestion-progress.service.js';
 
 const { jest } = import.meta;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -31,12 +40,30 @@ const outbox = new OutboxRepository(db);
 const proposals = new ProposalsRepository(db);
 const diagnostics = new OperationDiagnosticsRepository();
 const creator = new AiOperationsService(db, new InputSnapshotsRepository(db), operations, outbox);
+const ingestion = new IngestionRepository(db);
 const results = new OperationResultsService(
   db,
   operations,
   proposals,
   diagnostics,
-  new FreshnessChecker(brandsRepository),
+  new FreshnessChecker(brandsRepository, ingestion, new ConflictsRepository(db)),
+  ingestion,
+  new IngestionProgressService(ingestion, creator, diagnostics, parseConfig(validEnv)),
+  parseConfig(validEnv),
+  new ConflictsService(
+    db,
+    parseConfig(validEnv),
+    brandsRepository,
+    new ConflictsRepository(db),
+    creator,
+  ),
+  followUpGeneration(db, parseConfig(validEnv), creator, ingestion),
+  new StrategyAiResultsService(
+    brandsRepository,
+    new StrategyAnswersRepository(db),
+    new StrategyAiRepository(db),
+    new StrategyEvidenceRepository(db),
+  ),
 );
 const brandB = randomUUID();
 const message = 'pipeline integration';

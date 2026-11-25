@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-file-detail.json",
+  "x-schema-version": 1,
+  "title": "ApiSourceFileDetail",
+  "description": "A source file and all its revisions, newest first.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["file", "revisions"],
+  "properties": {
+    "file": {
+      "$ref": "api-source-file.json"
+    },
+    "revisions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "api-source-revision.json"
+      }
+    }
+  }
+}

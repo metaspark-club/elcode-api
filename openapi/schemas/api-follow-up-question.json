@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-follow-up-question.json",
+  "x-schema-version": 1,
+  "title": "ApiFollowUpQuestion",
+  "description": "A follow-up that targets one strategy question. An answered follow-up links to its saved strategy answer by question_id and answer_revision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "question_id",
+    "field_keys",
+    "text",
+    "status",
+    "revision",
+    "answer_revision",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "question_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "field_keys": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "ingestion-field-key.json"
+      }
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": ["open", "answered", "dismissed"]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "answer_revision": {
+      "type": ["integer", "null"],
+      "minimum": 1
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "answered"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "answer_revision": {
+            "type": "integer"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "answer_revision": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-suggestions.json",
+  "x-schema-version": 1,
+  "title": "ApiStrategySuggestions",
+  "description": "Brand strategy suggestions, including their decision history.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["suggestions"],
+  "properties": {
+    "suggestions": {
+      "type": "array",
+      "items": {
+        "$ref": "api-strategy-suggestion.json"
+      }
+    }
+  }
+}

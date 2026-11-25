@@ -1,0 +1,11 @@
+{
+  "file_id": "019a8f00-0000-7000-8000-000000000001",
+  "file_name": "Brand overview",
+  "revision": 1,
+  "state": "ready_for_review",
+  "step": "extract_evidence",
+  "error_reason": null,
+  "page_count": 12,
+  "text_coverage": 0.15,
+  "warning": "parts of this file have no text layer"
+}

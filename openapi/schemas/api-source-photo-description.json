@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-photo-description.json",
+  "x-schema-version": 1,
+  "title": "ApiSourcePhotoDescription",
+  "description": "Proposed description of an exact file revision. Null until a description has been saved.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["photo_description"],
+  "properties": {
+    "photo_description": {
+      "anyOf": [
+        {
+          "$ref": "ingestion-describe-photo-output.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

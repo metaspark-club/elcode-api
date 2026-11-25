@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-analysis.json",
+  "x-schema-version": 1,
+  "title": "ApiStrategyAnalysis",
+  "description": "Advisory notes for the current answer revision. Analysis is null for an unsaved answer or if the current revision has no completed analysis.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["question_id", "answer_revision", "analysis"],
+  "properties": {
+    "question_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "answer_revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "analysis": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["answer_id", "statements", "claims", "gaps", "created_at"],
+          "properties": {
+            "answer_id": {
+              "$ref": "uuid.json"
+            },
+            "statements": {
+              "type": "array",
+              "items": {
+                "$ref": "ingestion-analyse-answers-statement.json"
+              }
+            },
+            "claims": {
+              "type": "array",
+              "items": {
+                "$ref": "ingestion-analyse-answers-claim.json"
+              }
+            },
+            "gaps": {
+              "type": "array",
+              "items": {
+                "$ref": "ingestion-analyse-answers-gap.json"
+              }
+            },
+            "created_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

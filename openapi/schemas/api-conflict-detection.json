@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-conflict-detection.json",
+  "x-schema-version": 1,
+  "title": "ApiConflictDetection",
+  "description": "A queued detection operation. A null operation_id means the brand has no related statements to compare.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id"],
+  "properties": {
+    "operation_id": {
+      "anyOf": [
+        {
+          "$ref": "uuid.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

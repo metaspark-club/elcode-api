@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-usage.json",
+  "x-schema-version": 1,
+  "title": "ApiSourceUsage",
+  "description": "Usage decision for the requested file revision. A null usage value means it has no decision yet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["usage", "ai_people_present"],
+  "properties": {
+    "usage": {
+      "anyOf": [
+        {
+          "$ref": "api-source-usage-decision.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ai_people_present": {
+      "type": ["boolean", "null"],
+      "description": "AI observation from the photo description. Null when no description is available."
+    }
+  }
+}

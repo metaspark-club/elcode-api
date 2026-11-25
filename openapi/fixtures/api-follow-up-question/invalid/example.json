@@ -1,0 +1,11 @@
+{
+  "id": "019ac009-0000-7000-8000-000000000001",
+  "question_id": "B1",
+  "field_keys": ["p.name.display"],
+  "text": "What is your brand called?",
+  "status": "answered",
+  "revision": 1,
+  "answer_revision": null,
+  "created_at": "2026-11-25T00:00:00.000Z",
+  "updated_at": "2026-11-25T00:00:00.000Z"
+}

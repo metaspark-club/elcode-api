@@ -57,12 +57,12 @@ const versionSchema = z.object({
   published_at: z.string(),
   gaps: z.array(z.string()),
   facts: z.array(
-    z.object({
+    z.looseObject({
       fact_id: z.uuid(),
       revision: z.number(),
       statement: z.string(),
       type: z.string(),
-      source: z.string(),
+      source: z.union([z.literal('user_statement'), z.object({ source_revision_id: z.uuid() })]),
       public_use: z.string(),
       condition: z.string().nullable(),
       valid_from: z.string().nullable(),
@@ -288,6 +288,9 @@ describe('A1 strategy package end to end against the real database', () => {
         condition: null,
         valid_from: null,
         valid_to: null,
+        support_level: 'stated',
+        evidence_id: null,
+        needs_recheck: false,
       },
     ]);
     expect(v1.sections.map((s) => s.section_id)).toEqual(strategySections.map((s) => s.id));

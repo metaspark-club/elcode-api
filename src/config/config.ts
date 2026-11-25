@@ -39,6 +39,19 @@ const configSchema = z.object({
   OPERATION_LEASE_MS: z.coerce.number().int().min(1000).default(60_000),
   REAPER_INTERVAL_MS: z.coerce.number().int().min(100).default(15_000),
   OPERATION_DEADLINE_MS: z.coerce.number().int().min(1000).default(600_000),
+  INGESTION_CLASSIFY_MAX_PASSAGES: z.coerce.number().int().min(1).max(100).default(30),
+  // A UTF-16 code unit takes at most six JSON bytes, including escaping. Leave room
+  // below the ingestion service's 5 MB limit for the envelope and item metadata.
+  INGESTION_CLASSIFY_MAX_CHARACTERS: z.coerce.number().int().min(4).max(600_000).default(120_000),
+  UPLOAD_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(100).max(3_600_000).default(60_000),
+  INGESTION_MAX_PAGES: z.coerce.number().int().min(1).default(200),
+  INGESTION_MIN_TEXT_COVERAGE: z
+    .string()
+    .trim()
+    .min(1)
+    .pipe(z.coerce.number<string>().min(0).max(1))
+    .default(0.2),
+  INGESTION_BATCH_QUIET_MS: z.coerce.number().int().min(100).max(60_000).default(2_000),
   S3_ENDPOINT: url(['http:', 'https:']),
   S3_BUCKET: z
     .string()

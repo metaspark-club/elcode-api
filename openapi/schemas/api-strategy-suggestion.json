@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-strategy-suggestion.json",
+  "x-schema-version": 2,
+  "title": "ApiStrategySuggestion",
+  "description": "A stored proposal and the sources it cited. A stale suggestion cannot be applied.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "question_id",
+    "field_key",
+    "answer_revision",
+    "text",
+    "sources",
+    "status",
+    "stale",
+    "created_at"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "question_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "field_key": {
+      "$ref": "ingestion-field-key.json"
+    },
+    "answer_revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidence_id",
+          "kind",
+          "review_status",
+          "fact_revision",
+          "source_revision_id",
+          "file_id",
+          "revision",
+          "file_name",
+          "quote"
+        ],
+        "properties": {
+          "evidence_id": {
+            "$ref": "uuid.json"
+          },
+          "kind": {
+            "enum": ["evidence", "fact"],
+            "type": "string"
+          },
+          "review_status": {
+            "enum": ["confirmed", "proposed"],
+            "type": "string",
+            "description": "Current review status of the pinned evidence when available, or its recorded status for an unavailable citation."
+          },
+          "fact_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_revision_id": {
+            "$ref": "uuid.json"
+          },
+          "file_id": {
+            "$ref": "uuid.json"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "file_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quote": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": ["open", "accepted", "dismissed"]
+    },
+    "stale": {
+      "type": "boolean"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

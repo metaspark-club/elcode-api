@@ -4,12 +4,16 @@ import { ApiError } from '../common/errors/api.error.js';
 import { DuplicateRecordError } from '../common/errors/persistence.errors.js';
 import { BrandsRepository } from '../db/brands.repository.js';
 import { FactsRepository } from '../knowledge/facts.repository.js';
+import { SourcesRepository } from '../sources/sources.repository.js';
+import { hasStrategyAnswers, renderBrandStrategy } from './strategy-export.markdown.js';
+import type { ExportFactSource } from './strategy-export.markdown.js';
 import type { strategyPackageVersions } from '../db/schema/strategy.js';
 import { StrategyAnswersRepository } from './strategy-answers.repository.js';
 import { StrategyPackageRepository } from './strategy-package.repository.js';
 import {
   draftChanged,
   readPackageContent,
+  buildDraftPackageContent,
   buildPackageContent,
   currentAnswers,
   findReviewableSection,
@@ -28,6 +32,7 @@ import type {
   PublishBlocker,
   ReviewRecord,
   SectionStatus,
+  VersionContent,
 } from './strategy-package.rules.js';
 import type { publishBody, reviewBody } from './strategy.schemas.js';
 
@@ -73,6 +78,7 @@ export class StrategyPackageService {
     private readonly answers: StrategyAnswersRepository,
     private readonly repository: StrategyPackageRepository,
     private readonly facts: FactsRepository,
+    private readonly sources: SourcesRepository,
   ) {}
 
   async packageStatus(brandId: string): Promise<PublicPackageStatus> {
@@ -84,7 +90,7 @@ export class StrategyPackageService {
         answers: currentAnswers(await this.answers.listCurrent(brandId, tx)),
         reviews: await this.repository.latestReviews(brandId, tx),
         latest: await this.repository.latestVersion(brandId, tx),
-        facts: new Map((await this.facts.listCurrent(brandId, tx)).map((row) => [row.factId, row])),
+        facts: new Map((await this.facts.list(brandId, undefined, tx)).map((row) => [row.id, row])),
       }),
     );
     const content = latest ? readPackageContent(latest.content) : null;
@@ -110,6 +116,88 @@ export class StrategyPackageService {
       can_publish: blockers.length === 0,
       blockers,
     };
+  }
+  /**
+   * `brand-strategy.md` for the latest published version, or for the current draft when
+   * nothing is published yet. Facts come from the version's frozen snapshot; whether each
+   * one now needs a re-check or lost its source's permission is looked up live.
+   */
+  async exportMarkdown(brandId: string): Promise<string> {
+    const input = await this.repository.repeatableRead(async (tx) => {
+      const brand = await this.brands.getById(brandId, brandId, tx);
+      if (!brand) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      const version = await this.repository.latestVersion(brandId, tx);
+      let content: VersionContent;
+      if (version) {
+        content = readPackageContent(version.content);
+      } else {
+        const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
+        const reviews = await this.repository.latestReviews(brandId, tx);
+        const facts = new Map(
+          (await this.facts.list(brandId, 'confirmed', tx)).map((row) => [row.id, row]),
+        );
+        content = buildDraftPackageContent(answers, reviews, facts);
+        if (!hasStrategyAnswers(content))
+          throw new ApiError(409, 'NOTHING_TO_EXPORT', 'Add a strategy answer before exporting.');
+      }
+      const locators = content.facts.flatMap((fact) =>
+        fact.source === 'user_statement' ? [] : [[fact.fact_id, fact.source] as const],
+      );
+      const sources = new Map<string, ExportFactSource>();
+      const sourceRestricted = new Set<string>();
+      if (locators.length) {
+        const ids = [...new Set(locators.map(([, locator]) => locator.source_revision_id))];
+        const revisions = await this.sources.findEvidenceRevisions(brandId, ids, tx);
+        const byId = new Map(revisions.map((revision) => [revision.id, revision]));
+        for (const [id, locator] of locators) {
+          const source = byId.get(locator.source_revision_id.toLowerCase());
+          if (!source?.allowsPostFacts) sourceRestricted.add(id);
+          if (!source) continue;
+          sources.set(id, {
+            file: source.originalFilename ?? source.fileName,
+            version: source.revision,
+            passageLabel: locator.passage_label,
+            page: locator.page,
+            heading: locator.heading,
+            quote: locator.quote,
+          });
+        }
+      }
+      const live = new Map(
+        (
+          await this.facts.recheckForFacts(
+            brandId,
+            content.facts.map((fact) => fact.fact_id),
+            tx,
+          )
+        ).map((fact) => [fact.id, fact.needsRecheck]),
+      );
+      return {
+        brandName: brand.name,
+        content: {
+          sections: content.sections,
+          gaps: content.gaps,
+          facts: content.facts.map((fact) => ({
+            id: fact.fact_id,
+            status: 'confirmed' as const,
+            statement: fact.statement,
+            type: fact.type,
+            public_use: fact.public_use,
+            condition: fact.condition,
+            valid_from: fact.valid_from,
+            valid_to: fact.valid_to,
+            support_level: fact.support_level,
+            // Replacing the file flags the fact; re-confirming it clears the flag.
+            needs_recheck: live.get(fact.fact_id) ?? fact.needs_recheck,
+          })),
+        },
+        version: version ?? null,
+        sourceRestricted,
+        sources,
+        generatedAt: new Date(),
+      };
+    });
+    return renderBrandStrategy(input);
   }
   async review(
     brandId: string,
@@ -158,7 +246,7 @@ export class StrategyPackageService {
         const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
         const reviews = await this.repository.latestReviews(brandId, tx);
         const facts = new Map(
-          (await this.facts.listCurrent(brandId, tx)).map((row) => [row.factId, row]),
+          (await this.facts.list(brandId, undefined, tx)).map((row) => [row.id, row]),
         );
         const blockers = publishBlockers(
           answers,

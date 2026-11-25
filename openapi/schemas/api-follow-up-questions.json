@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-follow-up-questions.json",
+  "x-schema-version": 1,
+  "title": "ApiFollowUpQuestions",
+  "description": "The brand’s follow-up questions, oldest first, including answered and dismissed history.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["questions"],
+  "properties": {
+    "questions": {
+      "type": "array",
+      "items": {
+        "$ref": "api-follow-up-question.json"
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "evidence": {
+    "id": "018f47ba-1bcd-7a33-9e9a-8f5dca10e441",
+    "status": "confirmed",
+    "passage_id": "018f47ba-1bcd-7a33-9e9a-8f5dca10e442",
+    "passage": 1,
+    "location": {
+      "page": 2,
+      "heading_path": ["Returns"],
+      "paragraph": 1
+    },
+    "statement": "Unopened bars can be returned within 30 days.",
+    "quote": "We accept returns within 30 days for unopened bars.",
+    "type": "policy",
+    "support_level": "documented",
+    "condition": "Unopened bars only",
+    "valid_from": null,
+    "valid_to": null,
+    "entities": [],
+    "field_hints": [
+      {
+        "key": "p.constraints.legal",
+        "confidence": 0.92
+      }
+    ],
+    "sensitivity": "public",
+    "confidence": 0.96,
+    "file_id": "019a8f00-0000-7000-8000-000000000004",
+    "source_revision_id": "019a8f00-0000-7000-8000-000000000005",
+    "source_revision": 1,
+    "revision": 1,
+    "reviewed_by": "Pilot reviewer",
+    "reviewed_at": "2026-11-25T08:30:00.000Z",
+    "archived": false,
+    "default_public_use": "internal"
+  },
+  "fact": {
+    "id": "019a8f00-0000-7000-8000-000000000007",
+    "brand_id": "019a8f00-0000-7000-8000-000000000008",
+    "revision": 2,
+    "status": "confirmed",
+    "statement": "Unopened bars can be returned within 30 days.",
+    "type": "offer",
+    "source": {
+      "source_revision_id": "019a8f00-0000-7000-8000-000000000005",
+      "passage_label": "P1",
+      "page": 2,
+      "heading": null,
+      "quote": "We accept returns within 30 days for unopened bars."
+    },
+    "public_use": "conditional",
+    "condition": "Available during staffed hours.",
+    "valid_from": "2026-11-01",
+    "valid_to": "2026-12-31",
+    "support_level": "stated",
+    "linked_fields": ["s4.key_messages"],
+    "evidence_id": "018f47ba-1bcd-7a33-9e9a-8f5dca10e441",
+    "needs_recheck": false,
+    "eligible_now": true,
+    "in_conflict": false,
+    "created_at": "2026-11-24T09:00:00.000Z",
+    "updated_at": "2026-11-24T10:00:00.000Z"
+  }
+}

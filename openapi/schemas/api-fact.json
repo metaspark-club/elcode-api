@@ -3,11 +3,12 @@
   "$id": "api-fact.json",
   "x-schema-version": 1,
   "title": "ApiFact",
-  "description": "A team statement at its current revision, with public-use rules and UTC eligibility (D-13).",
+  "description": "A brand fact at its current revision, with public-use rules (D-13), its source (spec 13) and UTC eligibility.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "id",
+    "brand_id",
     "revision",
     "status",
     "statement",
@@ -17,11 +18,20 @@
     "condition",
     "valid_from",
     "valid_to",
+    "support_level",
+    "linked_fields",
+    "evidence_id",
+    "needs_recheck",
     "eligible_now",
+    "in_conflict",
+    "created_at",
     "updated_at"
   ],
   "properties": {
     "id": {
+      "$ref": "uuid.json"
+    },
+    "brand_id": {
       "$ref": "uuid.json"
     },
     "revision": {
@@ -34,7 +44,8 @@
     "statement": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 300
+      "maxLength": 300,
+      "pattern": "\\S"
     },
     "type": {
       "enum": [
@@ -50,7 +61,51 @@
       ]
     },
     "source": {
-      "const": "user_statement"
+      "anyOf": [
+        {
+          "const": "user_statement"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source_revision_id", "passage_label", "page", "heading", "quote"],
+          "properties": {
+            "source_revision_id": {
+              "$ref": "uuid.json"
+            },
+            "passage_label": {
+              "type": "string",
+              "pattern": "^P[1-9][0-9]*$"
+            },
+            "page": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "heading": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "quote": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        }
+      ]
     },
     "public_use": {
       "enum": ["yes", "internal", "conditional"]
@@ -60,7 +115,8 @@
         {
           "type": "string",
           "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "pattern": "\\S"
         },
         {
           "type": "null"
@@ -89,36 +145,96 @@
         }
       ]
     },
+    "support_level": {
+      "enum": ["documented", "stated", "aspirational"]
+    },
+    "linked_fields": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
+      }
+    },
+    "evidence_id": {
+      "anyOf": [
+        {
+          "$ref": "uuid.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "needs_recheck": {
+      "type": "boolean",
+      "description": "A source change invalidated the fact for public use until someone re-confirms it."
+    },
     "eligible_now": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "Usable in posts today: confirmed, not internal, within its inclusive UTC dates, not waiting for a re-check and, when source-backed, from the current revision of an unarchived file marked use_in_posts. Any condition is for the content flow to evaluate."
+    },
+    "in_conflict": {
+      "type": "boolean",
+      "description": "True when the fact belongs to an open conflict. This flag leaves eligibility unchanged."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
     },
     "updated_at": {
       "type": "string",
-      "format": "date-time"
+      "format": "date-time",
+      "description": "When the current revision was saved."
     }
   },
-  "if": {
-    "properties": {
-      "public_use": {
-        "const": "conditional"
+  "allOf": [
+    {
+      "if": {
+        "required": ["public_use"],
+        "properties": {
+          "public_use": {
+            "const": "conditional"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "condition": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "condition": {
+            "type": "null"
+          }
+        }
       }
     },
-    "required": ["public_use"]
-  },
-  "then": {
-    "properties": {
-      "condition": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 200
+    {
+      "if": {
+        "required": ["source"],
+        "properties": {
+          "source": {
+            "const": "user_statement"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_id": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "evidence_id": {
+            "type": "string"
+          }
+        }
       }
     }
-  },
-  "else": {
-    "properties": {
-      "condition": {
-        "type": "null"
-      }
-    }
-  }
+  ]
 }

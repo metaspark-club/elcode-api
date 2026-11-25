@@ -1,6 +1,6 @@
 # ELCODE Marketing Intelligence API
 
-NestJS HTTP API and background worker for ELCODE Marketing Intelligence. The HTTP API records `system.echo` operations and exposes their status and cancellation. The worker dispatches them through BullMQ and validates results from the independent mock AI service against the AI schemas in the installed `@elcode-org/contracts`.
+NestJS HTTP API and background worker for ELCODE Marketing Intelligence. The worker dispatches system checks and document parsing through BullMQ and validates AI results against the schemas in the installed `@elcode-org/contracts`.
 
 `GET /brands` lists brand workspaces by name; `POST /brands` creates a brand from its name and derives its URL slug (D-25).
 
@@ -53,6 +53,71 @@ Each running operation holds a lease, renewed every quarter of its duration. The
 Transport errors retry within the current run with 1-second exponential backoff capped at 30 seconds, until the deadline. Retryable HTTP errors requeue with 2-second exponential backoff capped at 60 seconds. Those requeues and crash recovery share a cap of five runs; reported AI failures are final. Overdue operations fail with `timeout` and the worker or reaper cancels the AI operation best-effort. Queue IDs use `<operation ID>-<next attempt>` so completed jobs retained in Redis cannot suppress a new run.
 
 Three optional integer environment variables control timing: `OPERATION_LEASE_MS` (default 60000, minimum 1000), `REAPER_INTERVAL_MS` (default 15000, minimum 100), and `OPERATION_DEADLINE_MS` (default 600000, minimum 1000). The API saves the deadline when creating an operation; the worker uses that persisted deadline. The recovery e2e suite uses short timings and restarts processes to exercise crashes and outages without changing the mock's behavior.
+
+## Document ingestion
+
+Completing the current document upload or creating a pasted note queues parsing. After a readable English parse, the worker screens each passage, classifies the document and extracts evidence from the passages that passed screening. The worker saves each result before queuing the next operation. `GET /brands/{brandId}/processing` reports the current step and marks the revision `ready_for_review` after the final extraction batch.
+
+Classification uses the first screened-clean passages and an outline of distinct headings that appear in screened-clean text. `INGESTION_CLASSIFY_MAX_PASSAGES` defaults to 30 and may be set from 1 to 100. `INGESTION_CLASSIFY_MAX_CHARACTERS` defaults to 120,000 UTF-16 code units and may be set from 4 to 600,000. The character limit covers the passage text and outline together. The worker reserves a quarter of that budget when an outline is available and gives it any space left from the passages. The maximum leaves room for JSON escaping and the request envelope under the ingestion service's 5 MB limit. Extraction still processes every clean passage.
+
+The processing response includes `page_count`, `text_coverage` (a fraction from 0 to 1) and `warning`. These fields are null when the information is unavailable. PDF and DOCX files are sent to the parser with their detected MIME types. Two optional worker settings control page limits and warnings.
+
+- `INGESTION_MAX_PAGES` is a positive integer and defaults to 200. A larger page count or a parser `file_too_large` error puts the revision in `needs_replacement_text`. The ingestion service enforces its own cap on fetched files, so coordinate settings on both sides when raising the limit.
+- `INGESTION_MIN_TEXT_COVERAGE` is a fraction from 0 to 1 and defaults to 0.2. A parse below this threshold with passages reports `parts of this file have no text layer` and continues through the usual processing steps. A parse with zero passages requests replacement text.
+
+The passages endpoint serves saved text and locations. `GET /brands/{brandId}/files/{fileId}/revisions/{revision}/evidence` serves proposed statements, verified quotes and their locations when a revision is ready for review. Rejected candidates are recorded in private operation diagnostics. Photo processing and evidence review are tracked separately.
+
+Evidence from archived files is absent from the brand's proposed review list. The source revision's evidence endpoint still returns it with `archived: true`. Reviewing that evidence returns `409 SOURCE_ARCHIVED` until the file is restored.
+
+When evidence has a detected condition, confirming for public use as `yes` or leaving the condition blank requires `condition_decision`. Use `keep` to retain the detected condition or supply an edited one. A `yes` choice then becomes `conditional`. Use `dismiss` to clear the condition. A missing decision returns `400 CONDITION_DECISION_REQUIRED`. The review audit records the choice, the confirmed condition, and who reviewed it and when.
+
+`GET /brands/{brandId}/facts?eligible=true` applies the fact's own public-use, date, and re-check rules. A fact with a source locator also requires the current stored revision of an unarchived file with a `use_in_posts` decision. Hand-typed facts without a locator use their own rules. The `brand-strategy.md` export uses live source restrictions even for a published strategy snapshot and groups affected facts under **Source restricted**.
+
+Use `POST /brands/{brandId}/files/{fileId}/revisions/{revision}/replacement-text` with `{"text":"..."}` to supply readable English text for the current revision. The job keeps it alongside the original source. Repeating the same text returns the current processing state. Changed text or a completed newer revision supersedes the old run and discards its passages, classification and evidence. Use `POST` to the same revision's `retry` endpoint to start a new run after a failure.
+
+Photo revisions reject replacement text with `409 NOT_APPLICABLE_FOR_PHOTOS`. A retry is available after a photo description fails and starts a new photo description run.
+
+The worker resends the same request ID, revision pin and signed S3 URL during automatic recovery. The signed URL covers the operation deadline, subject to the S3 signing limit. A manual retry creates a new request ID and, for file input, a new URL.
+
+### Fact conflicts
+
+After the last active ingestion job finishes, the worker waits for `INGESTION_BATCH_QUIET_MS` of inactivity. The default is 2000 ms and the supported range is 100?60000 ms. A pending batch survives worker restarts and supplies the stable AI request ID. A brand can also trigger detection immediately with `POST /brands/{brandId}/conflicts/detect`. The response has an operation ID to poll, or a null ID when there are no related statements to compare.
+
+Detection compares confirmed facts and proposed evidence from current, unarchived sources. It skips sources marked Do not use. A cluster shares one fact type and an exact linked field or field hint. Detection sends at most 10 distinct windows of 2–8 statements per request. Windows overlap by one statement within a large cluster, so every statement appears in a window. Statements in separate windows are compared only if they share a window. A per-brand cursor advances on each queued run and wraps after the final window. Detection excludes price-like statements and preserves prior decisions when the same statement revisions recur.
+
+Failed settled-batch callbacks roll back and retry after 5, 10, 20, and 30 seconds. The worker records retry state in Postgres and logs the final failure on the fifth attempt. New ingestion activity starts a fresh retry budget.
+
+`GET /brands/{brandId}/conflicts` lists open conflicts first and includes the statement snapshots used for detection. Resolve a conflict with `expected_revision` and `kept_statement_ids`, adding a `note` when keeping multiple statements. Dismissing a conflict requires `expected_revision`. The API records decisions as `local_user` during the single-user pilot. Decisions apply to the conflict record. On live fact responses, `in_conflict` is true while the fact belongs to an open conflict. Fact eligibility still follows the public-use and validity rules.
+
+### Follow-up questions
+
+The same settled batch schedules follow-up generation. The worker waits for conflict detection to finish, then includes up to ten open conflicts for that brand alongside its strategy gaps. Manual generation uses the open conflicts available when requested. On completion, the worker discards proposed questions with newly answered targets and keeps proposals for unanswered fields, subject to the existing duplicate checks and three-open-question limit.
+
+### Opt-in check with the real ingestion service
+
+For the PDF and DOCX cases, set `S3_ENDPOINT` to an HTTPS endpoint that the API, test runner and ingestion service can reach and trust. Include its hostname in the ingestion service's `INGESTION_FILE_ALLOWED_HOSTS`. The real service's input contract requires HTTPS file links. The mock accepts signed HTTP links from loopback for local and CI runs.
+
+Set `AI_SHARED_SECRET` in the shell or `.env` to the real service's secret. Run from the API checkout with local Postgres, Redis and S3 available. The harness starts its own API and worker and uses the existing ingestion service.
+
+```powershell
+$env:INGESTION_REAL_E2E = '1'
+$env:AI_SERVICE_URL = 'http://127.0.0.1:8001'
+corepack pnpm test:e2e ingestion-real
+```
+
+The check uses a private database and exercises a two-page PDF, a DOCX fixture and pasted replacement text. It verifies parsed passages and proposed evidence after screening, classification and extraction. CI skips the real-service check by default.
+
+## Prices in facts and evidence
+
+Facts use a shared English-language heuristic that detects currency amounts, explicit price wording and numeric rates. Fact writes return `400 PRICE_NOT_A_FACT` when the statement or condition matches. Evidence checks also scan the quote and drop matching items. Eligibility and the Markdown facts section filter matching legacy facts.
+
+## Abandoned uploads
+
+The worker sweeps up to 20 pending uploads per cycle after the five-minute PUT link and an additional five-minute grace period. It marks each revision abandoned, then deletes its staging object. If the deletion fails, a later sweep retries it. `UPLOAD_CLEANUP_INTERVAL_MS` controls the sweep interval and defaults to 60,000 milliseconds.
+
+The library shows files with a stored revision. File details omit abandoned revisions, and completion returns `409 UPLOAD_ABANDONED` for an abandoned revision. The next upload gets a new revision number.
+
+To check photo description against the same running service, set `PHOTO_DESCRIPTION_REAL_E2E=1` and run `corepack pnpm test:e2e photo-description-real`. The test uploads a synthetic PNG, waits for the proposal, and checks that the service reports no people. It is skipped by default.
 
 ## Commands
 
@@ -153,7 +218,7 @@ CI uses the sibling contracts repository's pinned Action SHAs, read-only content
 
 ## Mock AI service
 
-The mock implements the AI service HTTP operation contract so the pipeline can be developed before the real AI service exists (D-08). It supports only `system.echo`, uses in-memory state, and imports no API modules or API configuration. It proves plumbing and failure handling. All state, including request IDs and first-attempt scenario tracking, is lost on restart.
+The mock implements the AI service HTTP operation contract for `system.echo` and the ingestion operations (D-08, D-27). It uses in-memory state and imports no API modules or API configuration. All state, including request IDs and first-attempt scenario tracking, is lost on restart.
 
 After copying `.env.example` to `.env`, start it on the host:
 
@@ -266,3 +331,64 @@ To add or change a route:
 3. Run `pnpm openapi:generate` and `pnpm openapi:lint`, and commit the regenerated file with the change.
 
 No contracts release is needed unless an AI schema changes. Tests compare the generated document with the committed file, the running app's route table with the registry, every fixture with its schema, and real HTTP responses (unit and integration) with the response schemas. The `api-*` files in `@elcode-org/contracts` 0.3.0 and earlier are deprecated and not used.
+
+### Strategy suggestions and answer analysis
+
+`POST /brands/{brandId}/strategy/suggestions/generate` accepts an optional
+`section_id` (`basics` or `s1`–`s7`). Poll the returned `operation_ids`
+through the operations endpoint, then fetch `GET .../strategy/suggestions`.
+Generation targets unfilled fields in incomplete, non-deferred answers.
+An open current suggestion or active generation reuses its operation ID for
+that field. Finished generations are reused for 30 seconds before the same
+field can be sent again.
+Deferred field keys for the whole brand are sent as known gaps.
+The three audience questions use distinct child keys under `s3.segments[]`.
+
+Each field gets up to 40 evidence items. Selection fills the list with usable
+confirmed items first, then fills any remaining slots with proposed items.
+Within each review status, matching extraction hints and linked fact fields
+come first, then the newest extraction or fact update, then evidence UUID.
+A parent audience hint also matches its child keys. Fields with identical
+ranked evidence share an operation of up to five fields. Sources must belong to
+the brand's current stored, unarchived revisions. Proposed evidence can come
+from undecided and reference-only sources.
+Do-not-use, rejected, expired, instruction-like, and price evidence is excluded.
+Confirmed facts must be public or conditional, date-valid, clear of re-checks,
+and carry a verifiable source revision marked `use_in_posts` and a quote. Stated conditions travel with the evidence. A brand without
+usable evidence gets `409 NO_EVIDENCE`. When available evidence does not
+support a particular field, the field stays empty and appears in the operation
+proposal's `unanswerable` list alongside any known gaps.
+
+Suggestions keep their source references and base answer revision. An open,
+current suggestion makes an empty question appear suggested without creating an
+answer revision. An edit, dismissal, or loss of source eligibility clears that
+state when no other current suggestion remains. A section with a suggested
+answer requires an answer or deferral before review.
+
+Use `POST .../suggestions/{id}/accept` with `expected_revision` to copy a
+suggestion into a blank plain-text field when all citations are confirmed.
+Each citation has a `review_status` of `confirmed` or `proposed`. A proposed
+citation returns `409 REVIEW_EVIDENCE_FIRST` for direct plain-text acceptance.
+Confirmation can unlock an existing citation when the statement is preserved
+and the fact still matches the condition recorded at confirmation. An explicit
+keep or dismiss decision can change that recorded condition. Correcting the
+statement or rejecting the evidence makes the suggestion stale.
+Structured fields return `409 EDIT_REQUIRED`. To use the suggestion in an
+edited answer, send the edited value with the same expected revision and
+`suggestion_id` on the answer PUT, including when a citation is proposed.
+The save and decision are atomic. Dismissal is available through
+`POST .../suggestions/{id}/dismiss`.
+
+Nonblank answers schedule analysis a second after saving, including answers
+accepted from a suggestion or saved through a follow-up. A new save cancels
+any unfinished analysis for the previous revision. Single text fields keep
+their original text. Structured fields become labelled text with internal
+IDs omitted. `GET .../strategy/answers/{questionId}/analysis` shows statements,
+claims and gaps for the current revision, or `analysis: null` while no result
+is available. The real-service check is opt-in through
+`STRATEGY_AI_REAL_E2E=1` with `STRATEGY_AI_REAL_URL` defaulting to
+`http://127.0.0.1:8001`.
+
+Open contract question for Abdelrahman and Mina: should a future ingestion
+contract accept a `fact` revision pin for confirmed hand-entered facts?
+Contracts 0.3.0 requires a `source_revision` pin per suggestion evidence item.

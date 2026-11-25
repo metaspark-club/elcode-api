@@ -53,6 +53,30 @@ describe('startup configuration', () => {
       }
     },
   );
+
+  it('defaults and parses the ingestion limits', () => {
+    expect(parseConfig(validEnv)).toMatchObject({
+      INGESTION_MAX_PAGES: 200,
+      INGESTION_MIN_TEXT_COVERAGE: 0.2,
+    });
+    expect(
+      parseConfig({
+        ...validEnv,
+        INGESTION_MAX_PAGES: '12',
+        INGESTION_MIN_TEXT_COVERAGE: '0',
+      }),
+    ).toMatchObject({ INGESTION_MAX_PAGES: 12, INGESTION_MIN_TEXT_COVERAGE: 0 });
+  });
+
+  it.each([
+    ['INGESTION_MAX_PAGES', ['0', '-1', '1.5', '']],
+    ['INGESTION_MIN_TEXT_COVERAGE', ['-0.1', '1.1', '', ' ', 'Infinity']],
+  ] as const)('rejects invalid values for %s', (name, values) => {
+    for (const value of values) {
+      expect(() => parseConfig({ ...validEnv, [name]: value })).toThrow(name);
+    }
+  });
+
   it('validates every configured value and defaults the HTTP port', () => {
     expect(parseConfig(validEnv).PORT).toBe(3000);
     expect(parseConfig(validEnv).QUEUE_PREFIX).toBe('elcode');

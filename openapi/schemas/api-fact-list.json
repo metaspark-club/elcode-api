@@ -3,7 +3,7 @@
   "$id": "api-fact-list.json",
   "x-schema-version": 1,
   "title": "ApiFactList",
-  "description": "The brand's current facts, ordered by fact id.",
+  "description": "Facts belonging to the requested brand, ordered by fact ID.",
   "type": "object",
   "additionalProperties": false,
   "required": ["facts"],

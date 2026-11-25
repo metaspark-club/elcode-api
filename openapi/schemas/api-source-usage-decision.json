@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-usage-decision.json",
+  "x-schema-version": 1,
+  "title": "ApiSourceUsageDecision",
+  "description": "The current usage decision for one file revision. The decision revision starts at 1 and increments with each successful save.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "brand_id",
+    "file_id",
+    "source_revision",
+    "revision",
+    "decision",
+    "rights_confirmed",
+    "people_present",
+    "people_consent",
+    "reuse",
+    "avoid",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "brand_id": { "$ref": "uuid.json" },
+    "file_id": { "$ref": "uuid.json" },
+    "source_revision": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "revision": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "decision": { "enum": ["use_in_posts", "reference_only", "do_not_use"] },
+    "rights_confirmed": { "type": "boolean" },
+    "people_present": { "type": ["boolean", "null"] },
+    "people_consent": { "enum": ["yes", "no", "unknown", null] },
+    "reuse": { "type": ["string", "null"], "minLength": 1 },
+    "avoid": { "type": ["string", "null"], "minLength": 1 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" }
+  },
+  "if": {
+    "properties": { "decision": { "const": "use_in_posts" } }
+  },
+  "then": {
+    "properties": {
+      "rights_confirmed": { "const": true },
+      "people_consent": { "not": { "const": "unknown" } }
+    },
+    "if": {
+      "properties": { "people_present": { "const": true } }
+    },
+    "then": {
+      "properties": { "people_consent": { "const": "yes" } }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-evidence-list.json",
+  "x-schema-version": 1,
+  "title": "ApiEvidenceList",
+  "description": "A page of current evidence in ascending ID order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items", "next_cursor"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "api-evidence-item.json"
+      }
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "$ref": "uuid.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

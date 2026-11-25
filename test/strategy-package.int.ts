@@ -10,6 +10,8 @@ import { parseConfig } from '../src/config/config.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import { DATABASE } from '../src/db/db.js';
 import type { Db } from '../src/db/db.js';
+import { insertFacts, reviseFact } from './fact-fixtures.js';
+import { sourceFiles, sourceRevisions } from '../src/db/schema/sources.js';
 import {
   strategyAnswerRevisions,
   strategyPackageVersions,
@@ -31,7 +33,7 @@ const versionSchema = z.object({
       revision: z.number(),
       statement: z.string(),
       type: z.string(),
-      source: z.string(),
+      source: z.union([z.literal('user_statement'), z.object({ source_revision_id: z.uuid() })]),
       public_use: z.string(),
       condition: z.string().nullable(),
       valid_from: z.string().nullable(),
@@ -87,6 +89,7 @@ describe('strategy review and publishing against the real database', () => {
   let brands: BrandsRepository;
   let validateResponses: () => void;
   const path = (id: string) => `/brands/${id}/strategy`;
+  const download = (id: string) => request(app.getHttpServer()).get(`${path(id)}/export.md`);
   const createBrand = () =>
     brands.create({ name: 'Review brand', slug: `package-${randomUUID()}` });
   const review = (id: string, sectionId = 's1', revisions = pins(section(sectionId))) =>
@@ -643,6 +646,162 @@ describe('strategy review and publishing against the real database', () => {
     }
     expect(await db.select().from(strategyPackageVersions).where(scope)).toHaveLength(1);
   });
+  it('downloads the draft with current reviews and rejects empty or unknown brands', async () => {
+    const { id } = await createBrand();
+    for (const unknown of [randomUUID(), 'bad']) {
+      const response = await download(unknown).expect(404);
+      expect(response.body).toMatchObject({ error: { code: 'NOT_FOUND' } });
+      expect(response.headers['content-disposition']).toBeUndefined();
+    }
+    const empty = await download(id).expect(409);
+    expect(empty.body).toMatchObject({ error: { code: 'NOTHING_TO_EXPORT' } });
+    expect(empty.headers['content-disposition']).toBeUndefined();
+    await save(id, 'B3', 0, { 'p.offer.items': [{ id: 'blank', name: '  ' }] });
+    await download(id).expect(409);
+    await fillSection(id, section('s1'));
+    await review(id).expect(200);
+    const draft = await download(id)
+      .expect(200)
+      .expect('Content-Type', 'text/markdown; charset=utf-8')
+      .expect('Content-Disposition', 'attachment; filename="brand-strategy.md"');
+    expect(draft.text).toContain('> **Draft, not published**');
+    expect(draft.text).toContain('**Review:** Reviewed with gaps');
+    expect(draft.text).toContain('**Category:** Fitness');
+    await save(id, '1.1', 1, { 's1.category.name': 'New category' }, false);
+    const edited = await download(id).expect(200);
+    expect(edited.text).toContain(
+      '## 1. Market and competitor research\n\n**Review:** Not reviewed',
+    );
+    expect(edited.text).toContain('New category');
+  });
+
+  it('exports the latest publication and excludes later draft and other-brand content', async () => {
+    const { id } = await createBrand();
+    const { id: other } = await createBrand();
+    await prepare(id);
+    const first = versionSchema.parse((await publish(id).expect(201)).body);
+    await save(id, '1.1', 1, { 's1.category.name': 'Second version category' }, false);
+    await review(id, 's1', { ...pins(section('s1')), '1.1': 2 }).expect(200);
+    const second = versionSchema.parse((await publish(id, first.number).expect(201)).body);
+    await save(id, '1.1', 2, { 's1.category.name': 'Unpublished category' }, false);
+    await save(other, 'B1', 0, { 'p.name.display': 'Other workspace name' }, false);
+    const exported = await download(id).expect(200);
+    expect(exported.text).toContain('**Version:** 2');
+    expect(exported.text).toContain(`**Published:** ${second.published_at}`);
+    expect(exported.text).toContain('Second version category');
+    expect(exported.text).not.toMatch(
+      /Draft, not published|Unpublished category|Other workspace name/,
+    );
+    const otherDraft = await download(other).expect(200);
+    expect(otherDraft.text).toContain('Other workspace name');
+    expect(otherDraft.text).not.toContain('Second version category');
+  });
+
+  it('uses frozen fact locators and resolves only same-brand source revisions', async () => {
+    const { id } = await createBrand();
+    const { id: other } = await createBrand();
+    await prepare(id);
+    const addSource = async (brandId: string, filename: string) => {
+      const fileId = randomUUID();
+      const revisionId = randomUUID();
+      await db.insert(sourceFiles).values({
+        id: fileId,
+        brandId,
+        name: filename,
+        kind: 'document',
+        currentRevision: 1,
+      });
+      await db.insert(sourceRevisions).values([
+        {
+          id: revisionId,
+          brandId,
+          fileId,
+          revision: 1,
+          originalFilename: filename,
+          sizeBytes: 42,
+          mimeType: 'application/pdf',
+          sha256: 'a'.repeat(64),
+          uploadKey: 'private-upload-' + fileId,
+          s3Key: 'private-s3-' + fileId,
+          processingState: 'stored',
+        },
+        {
+          brandId,
+          fileId,
+          revision: 2,
+          originalFilename: 'new-' + filename,
+          sizeBytes: 42,
+          mimeType: 'application/pdf',
+          sha256: 'b'.repeat(64),
+          uploadKey: 'private-new-upload-' + fileId,
+          s3Key: 'private-new-s3-' + fileId,
+          processingState: 'stored',
+        },
+      ]);
+      return { fileId, revisionId };
+    };
+    const source = await addSource(id, 'programme.pdf');
+    const otherSource = await addSource(other, 'other-programme.pdf');
+    const [confirmed] = await insertFacts(db, [
+      {
+        brandId: id,
+        statement: 'Weekly coaching is available.',
+        type: 'offer',
+        status: 'confirmed',
+        publicUse: 'yes',
+        sourceLocator: {
+          source_revision_id: source.revisionId,
+          page: 2,
+          quote: 'We offer weekly coaching.',
+        },
+      },
+      {
+        brandId: id,
+        statement: 'Teams can book a consultation.',
+        type: 'offer',
+        status: 'confirmed',
+        publicUse: 'internal',
+        sourceLocator: {
+          source_revision_id: otherSource.revisionId,
+          page: 3,
+          quote: 'Other programme quote.',
+        },
+      },
+      { brandId: other, statement: 'Other workspace fact.', type: 'offer', status: 'confirmed' },
+      { brandId: id, statement: 'Unconfirmed claim.', type: 'offer' },
+    ]);
+    if (!confirmed) throw new Error('Missing fact fixture');
+    const verifyFactAndSource = (output: string) => {
+      expect(output).toContain('Weekly coaching is available.');
+      expect(output).toContain(confirmed.id);
+      expect(output).toContain('**Source:** programme.pdf, version 1');
+      expect(output).toContain('**Page:** 2');
+      expect(output).toContain('> We offer weekly coaching.');
+      expect(output).not.toMatch(
+        /Other programme quote|other-programme|private-s3|Other workspace fact|Unconfirmed claim/,
+      );
+      expect(output).not.toContain(source.revisionId);
+    };
+    const draft = await download(id).expect(200);
+    verifyFactAndSource(draft.text);
+    expect(draft.text).not.toContain('Needs re-check');
+    await publish(id).expect(201);
+    // Replacing the file flags the fact (see FactsRepository.flagThroughSourceRevision).
+    await reviseFact(db, id, confirmed.id, {
+      statement: 'New private wording',
+      sourceLocator: null,
+      needsRecheck: true,
+    });
+    await db
+      .update(sourceFiles)
+      .set({ currentRevision: 2 })
+      .where(and(eq(sourceFiles.id, source.fileId), eq(sourceFiles.brandId, id)));
+    const exported = await download(id).expect(200);
+    verifyFactAndSource(exported.text);
+    expect(exported.text).toContain('**Needs re-check.**');
+    expect(exported.text).not.toMatch(/New private wording|new-programme/);
+  });
+
   it('never shows or changes another brand reviews or versions', async () => {
     const a = await createBrand();
     const b = await createBrand();

@@ -16,6 +16,7 @@ export interface CreateOperation {
   input: Json;
   dependsOn: Dependency[];
   deadlineAt: Date;
+  nextAttemptAt?: Date;
 }
 function isRequestIdConflict(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
@@ -60,23 +61,7 @@ export class AiOperationsService {
           await verify(tx);
           verification.inProgress = false;
         }
-        const snapshot = await this.snapshots.insert(
-          brandId,
-          { input: data.input, dependsOn: data.dependsOn, inputHash },
-          tx,
-        );
-        const operation = await this.operations.insert(
-          brandId,
-          {
-            type: data.type,
-            requestId: data.requestId,
-            snapshotId: snapshot.id,
-            inputHash,
-            deadlineAt: data.deadlineAt,
-          },
-          tx,
-        );
-        await this.outbox.insert(brandId, { operationId: operation.id }, tx);
+        const operation = await this.persist(brandId, data, inputHash, tx);
         return { operation, created: true };
       });
     } catch (error) {
@@ -89,5 +74,38 @@ export class AiOperationsService {
       }
       throw error;
     }
+  }
+
+  // Callers holding the parent record's lock can create a new operation as part of their write.
+  createInTransaction(brandId: string, data: CreateOperation, tx: Transaction) {
+    operationTypeSchema.parse(data.type);
+    return this.persist(brandId, data, hashInput(data.input, data.dependsOn), tx);
+  }
+
+  private async persist(
+    brandId: string,
+    data: CreateOperation,
+    inputHash: string,
+    tx: Transaction,
+  ) {
+    const snapshot = await this.snapshots.insert(
+      brandId,
+      { input: data.input, dependsOn: data.dependsOn, inputHash },
+      tx,
+    );
+    const operation = await this.operations.insert(
+      brandId,
+      {
+        type: data.type,
+        requestId: data.requestId,
+        snapshotId: snapshot.id,
+        inputHash,
+        deadlineAt: data.deadlineAt,
+        nextAttemptAt: data.nextAttemptAt,
+      },
+      tx,
+    );
+    await this.outbox.insert(brandId, { operationId: operation.id }, tx);
+    return operation;
   }
 }

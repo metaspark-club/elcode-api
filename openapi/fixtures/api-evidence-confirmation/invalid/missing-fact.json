@@ -1,0 +1,37 @@
+{
+  "evidence": {
+    "id": "018f47ba-1bcd-7a33-9e9a-8f5dca10e441",
+    "status": "confirmed",
+    "passage_id": "018f47ba-1bcd-7a33-9e9a-8f5dca10e442",
+    "passage": 1,
+    "location": {
+      "page": 2,
+      "heading_path": ["Returns"],
+      "paragraph": 1
+    },
+    "statement": "Unopened bars can be returned within 30 days.",
+    "quote": "We accept returns within 30 days for unopened bars.",
+    "type": "policy",
+    "support_level": "documented",
+    "condition": "Unopened bars only",
+    "valid_from": null,
+    "valid_to": null,
+    "entities": [],
+    "field_hints": [
+      {
+        "key": "p.constraints.legal",
+        "confidence": 0.92
+      }
+    ],
+    "sensitivity": "public",
+    "confidence": 0.96,
+    "file_id": "019a8f00-0000-7000-8000-000000000004",
+    "source_revision_id": "019a8f00-0000-7000-8000-000000000005",
+    "source_revision": 1,
+    "revision": 2,
+    "reviewed_by": "Pilot reviewer",
+    "reviewed_at": "2026-11-25T08:30:00.000Z",
+    "archived": false,
+    "default_public_use": "internal"
+  }
+}

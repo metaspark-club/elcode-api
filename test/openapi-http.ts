@@ -59,13 +59,16 @@ export function captureContractResponses(instance: Express) {
       const route = routes.find(
         (entry) =>
           entry.method === response.method &&
-          new RegExp(`^${entry.path.replace(/\{[^}]+\}/g, '[^/]+')}/?$`).test(response.path),
+          new RegExp(
+            `^${entry.path.replaceAll('.', '\\.').replace(/\{[^}]+\}/g, '[^/]+')}/?$`,
+          ).test(response.path),
       );
       // Test-only endpoints and intentionally missing routes are outside the registry.
       if (!route) continue;
       const name = route.responses[response.status];
       if (!name)
         throw new Error(`Undocumented ${String(response.status)} for ${route.operationId}`);
+      if (typeof name !== 'string') throw new Error(`Unexpected JSON for ${route.operationId}`);
       expect({ route: route.operationId, errors: apiSchemaErrors(name, response.body) }).toEqual({
         route: route.operationId,
         errors: [],

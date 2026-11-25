@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-passages.json",
+  "x-schema-version": 1,
+  "title": "ApiSourcePassages",
+  "description": "Saved passages in source order. An empty list means there are no current passages for this revision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["passages"],
+  "properties": {
+    "passages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "text", "location", "language", "parser", "text_coverage"],
+        "properties": {
+          "id": {
+            "$ref": "uuid.json"
+          },
+          "label": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "location": {
+            "$ref": "ingestion-document-locator.json"
+          },
+          "language": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parser": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text_coverage": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    }
+  }
+}

@@ -93,7 +93,7 @@ jobs:
           docker run -d --name elcode-s3 -p 127.0.0.1:8333:8333 -v elcode-ci-s3:/data \
             -v "$PWD/infra/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro" \
             chrislusf/seaweedfs:4.54 server -s3 -s3.config=/etc/seaweedfs/s3.json \
-            -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=100 -volume.max=5
+            -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=100 -volume.max=40
       - name: Create local bucket and wait for signed readiness
         run: node infra/init-s3.mjs
       - run: pnpm db:migrate
@@ -162,7 +162,7 @@ jobs:
           docker run -d --name elcode-s3 -p 127.0.0.1:8333:8333 -v elcode-ci-s3:/data \
             -v "$PWD/infra/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro" \
             chrislusf/seaweedfs:4.54 server -s3 -s3.config=/etc/seaweedfs/s3.json \
-            -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=100 -volume.max=5
+            -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=100 -volume.max=40
       - name: Create local bucket and wait for signed readiness
         run: node infra/init-s3.mjs
       - run: pnpm test:e2e

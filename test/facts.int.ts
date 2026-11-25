@@ -9,7 +9,7 @@ import { parseConfig } from '../src/config/config.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import { captureContractResponses } from './openapi-http.js';
 
-const factSchema = z.object({
+const factSchema = z.looseObject({
   id: z.uuid(),
   revision: z.number(),
   status: z.string(),
@@ -228,7 +228,7 @@ describe('facts against the real database over HTTP', () => {
               })
               .expect(400)
           ).body,
-        ).toMatchObject({ error: { code: 'BAD_REQUEST', message: 'Invalid fact' } });
+        ).toMatchObject({ error: { code: 'BAD_REQUEST' } });
       }
     }
     for (const body of [

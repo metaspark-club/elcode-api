@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE } from '../../db/db.js';
 import type { Db, Transaction } from '../../db/db.js';
+import { IngestionRepository } from '../../ingestion/ingestion.repository.js';
+import { isProcessingOperation, processingFailure } from '../../ingestion/ingestion.rules.js';
 import { AiOperationsRepository } from '../ai-operations.repository.js';
 import type { AiOperation } from '../ai-operations.repository.js';
 import { OutboxRepository } from '../outbox.repository.js';
@@ -13,6 +15,7 @@ export class OperationRecoveryService {
     @Inject(DATABASE) private readonly db: Db,
     private readonly operations: AiOperationsRepository,
     private readonly outbox: OutboxRepository,
+    private readonly ingestion: IngestionRepository,
   ) {}
 
   requeue(
@@ -24,16 +27,9 @@ export class OperationRecoveryService {
       const { brandId, id } = operation;
       const { expectedAttempts, delayMs } = options;
       if (expectedAttempts >= MAX_OPERATION_ATTEMPTS) {
-        await this.operations.transition(
-          brandId,
-          id,
-          'running',
-          'failed',
-          {
-            expectedAttempts,
-            failureCode: 'retries_exhausted',
-            failureReason: failureReasons.retries_exhausted,
-          },
+        await this.fail(
+          { ...operation, state: 'running', attempts: expectedAttempts },
+          'retries_exhausted',
           transaction,
         );
         return 'retries_exhausted' as const;
@@ -56,17 +52,35 @@ export class OperationRecoveryService {
   }
 
   timeout(operation: AiOperation, tx?: Transaction) {
-    return this.operations.transition(
+    return tx
+      ? this.fail(operation, 'timeout', tx)
+      : this.db.transaction((transaction) => this.fail(operation, 'timeout', transaction));
+  }
+
+  private async fail(
+    operation: AiOperation,
+    code: 'timeout' | 'retries_exhausted',
+    tx: Transaction,
+  ) {
+    const updated = await this.operations.transition(
       operation.brandId,
       operation.id,
       operation.state,
       'failed',
       {
         expectedAttempts: operation.attempts,
-        failureCode: 'timeout',
-        failureReason: failureReasons.timeout,
+        failureCode: code,
+        failureReason: failureReasons[code],
       },
       tx,
     );
+    if (isProcessingOperation(operation.type))
+      await this.ingestion.finish(
+        operation.brandId,
+        operation.id,
+        processingFailure(operation.type, failureReasons[code]),
+        tx,
+      );
+    return updated;
   }
 }

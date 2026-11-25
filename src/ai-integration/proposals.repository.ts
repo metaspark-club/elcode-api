@@ -14,7 +14,7 @@ export class ProposalsRepository {
   constructor(@Inject(DATABASE) private readonly db: Db) {}
   async insert(
     brandId: string,
-    data: Pick<typeof aiProposals.$inferInsert, 'operationId' | 'output' | 'provenance'>,
+    data: Pick<typeof aiProposals.$inferInsert, 'operationId' | 'output' | 'provenance' | 'state'>,
     db: DbExecutor = this.db,
   ) {
     const [row] = await db

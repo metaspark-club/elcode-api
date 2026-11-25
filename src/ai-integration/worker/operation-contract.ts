@@ -1,6 +1,52 @@
-import { validate, validateOperationOutput } from '@elcode-org/contracts';
-import type { OperationRequest, OperationResult, ValidationIssue } from '@elcode-org/contracts';
+import { validate, validateOperationInput, validateOperationOutput } from '@elcode-org/contracts';
+import type {
+  IngestionClassifySourceOutput,
+  IngestionDescribePhotoOutput,
+  IngestionDetectConflictsInput,
+  IngestionDetectConflictsOutput,
+  IngestionAnalyseAnswersInput,
+  IngestionAnalyseAnswersOutput,
+  IngestionSuggestAnswersInput,
+  IngestionSuggestAnswersOutput,
+  IngestionExtractEvidenceInput,
+  IngestionExtractEvidenceItem,
+  IngestionExtractEvidenceOutput,
+  IngestionGenerateQuestionsInput,
+  IngestionGenerateQuestionsOutput,
+  IngestionParseDocumentOutput,
+  IngestionScreenPassagesInput,
+  IngestionScreenPassagesOutput,
+  OperationRequest,
+  OperationResult,
+  ValidationIssue,
+} from '@elcode-org/contracts';
 import { z } from 'zod';
+import { checkScreening } from '../../ingestion/evidence.rules.js';
+import {
+  checkParseOutput,
+  classifySource,
+  describePhoto,
+  extractEvidence,
+  isProcessingOperation,
+  parseDocument,
+  screenPassages,
+  signedFileInputForSchema,
+} from '../../ingestion/ingestion.rules.js';
+import { checkPhotoDescription } from '../../ingestion/photo-description.rules.js';
+import { checkConflictResults, detectConflicts } from '../../knowledge/conflict-detection.rules.js';
+import {
+  checkFollowUpOutput,
+  generateQuestions,
+} from '../../knowledge/follow-up-question.rules.js';
+import {
+  analyseAnswers,
+  checkAnalysis,
+  checkSuggestions,
+  completeUnanswerable,
+  isStrategyAiOperation,
+  suggestAnswers,
+} from '../../strategy/strategy-ai.rules.js';
+import type { StrategyAiResult } from '../../strategy/strategy-ai-results.service.js';
 import type { AiOperation } from '../ai-operations.repository.js';
 import type { Dependency, Json } from '../input-hash.js';
 
@@ -23,7 +69,48 @@ export function buildOperationRequest(
     depends_on: snapshot.dependsOn,
     input: snapshot.input,
   };
-  return validate('operation-request', request).valid ? (request as OperationRequest) : undefined;
+  if (!validate('operation-request', request).valid) return;
+  if (operation.type === detectConflicts) {
+    if (!validateOperationInput(detectConflicts, snapshot.input).valid) return;
+    const validatedInput: unknown = snapshot.input;
+    const input = validatedInput as IngestionDetectConflictsInput;
+    const statementIds = new Set(
+      snapshot.dependsOn
+        .filter(({ record_type }) => record_type === 'fact' || record_type === 'evidence')
+        .map(({ record_id }) => record_id),
+    );
+    if (input.clusters.some(({ statements }) => statements.some(({ id }) => !statementIds.has(id))))
+      return;
+  }
+  if (
+    operation.type === generateQuestions &&
+    !validateOperationInput(generateQuestions, snapshot.input).valid
+  )
+    return;
+  if (isProcessingOperation(operation.type)) {
+    const pins = snapshot.dependsOn.filter(({ record_type }) => record_type === 'source_revision');
+    if (pins.length !== 1) return;
+    if (operation.type === parseDocument) {
+      if (pins[0]?.record_id !== property(snapshot.input, 'source_revision_id')) return;
+    } else if (operation.type === describePhoto) {
+      if (pins[0]?.record_id !== property(snapshot.input, 'source_revision_id')) return;
+      if (!validateOperationInput(describePhoto, signedFileInputForSchema(snapshot.input)).valid)
+        return;
+    } else if (!validateOperationInput(operation.type, snapshot.input).valid) return;
+  }
+  if (isStrategyAiOperation(operation.type)) {
+    if (!validateOperationInput(operation.type, snapshot.input).valid) return;
+    if (operation.type === analyseAnswers) {
+      // The operation-specific contract above validated the snapshot input.
+      const { answers } = (request as OperationRequest).input as IngestionAnalyseAnswersInput;
+      const ids = new Set(answers.map(({ answer_id }) => answer_id));
+      for (const pin of snapshot.dependsOn) {
+        if (pin.record_type !== 'answer_revision' || !ids.delete(pin.record_id)) return;
+      }
+      if (ids.size > 0 || answers.length !== snapshot.dependsOn.length) return;
+    }
+  }
+  return request as OperationRequest;
 }
 
 interface InvalidResult {
@@ -31,6 +118,29 @@ interface InvalidResult {
   code: 'invalid_output' | 'invalid_content';
   details: { errors: ValidationIssue[]; output: Json };
 }
+
+export interface DroppedEvidence {
+  reason: string;
+  item: Json;
+}
+
+export interface ConflictResult {
+  input: IngestionDetectConflictsInput;
+  output: IngestionDetectConflictsOutput;
+}
+
+export type IngestionResult =
+  | { type: typeof parseDocument; output: IngestionParseDocumentOutput }
+  | { type: typeof screenPassages; output: IngestionScreenPassagesOutput }
+  | { type: typeof classifySource; output: IngestionClassifySourceOutput }
+  | { type: typeof describePhoto; output: IngestionDescribePhotoOutput }
+  | {
+      type: typeof extractEvidence;
+      input: IngestionExtractEvidenceInput;
+      items: IngestionExtractEvidenceItem[];
+      serviceDropped: number;
+      dropped: DroppedEvidence[];
+    };
 
 function property(value: unknown, name: string): unknown {
   return typeof value === 'object' && value !== null && name in value
@@ -50,17 +160,67 @@ const semanticRules = new Map<OperationRequest['operation_type'], SemanticRule>(
   ],
 ]);
 
+export function diagnosticOutput(output: unknown): Json {
+  const json = z.json().safeParse(output);
+  // JSON.stringify emits these escapes for characters that Postgres JSONB cannot store.
+  const unsafeJson = /(^|[^\\])(?:\\\\)*\\u(?:0000|d[89a-f][0-9a-f]{2})/i;
+  // Keep the rejected JSON as received, including keys the validator strips from its copy.
+  return json.success && !unsafeJson.test(JSON.stringify(json.data)) ? (output as Json) : null;
+}
+
 function invalidResult(
   code: InvalidResult['code'],
   errors: ValidationIssue[],
   output: unknown,
 ): InvalidResult {
-  const json = z.json().safeParse(output);
-  // Keep the rejected JSON as received, including keys the validator strips from its copy.
+  return { valid: false, code, details: { errors, output: diagnosticOutput(output) } };
+}
+
+function unsafeOutput(output: unknown) {
+  return invalidResult(
+    'invalid_content',
+    [{ path: '', message: 'must contain storable text', keyword: 'semantic' }],
+    output,
+  );
+}
+
+function extractResult(result: OperationResult, input: IngestionExtractEvidenceInput) {
+  const rawItems = property(result.output, 'items');
+  // Check the wrapper independently so an invalid item cannot discard the valid items.
+  const shape = validateOperationOutput(
+    extractEvidence,
+    Array.isArray(rawItems) ? { ...result.output, items: [] } : result.output,
+  );
+  if (!shape.valid) return invalidResult('invalid_output', shape.errors, result.output);
+  const { dropped_items } = result.output as IngestionExtractEvidenceOutput;
+  if (!Number.isSafeInteger(dropped_items) || !Array.isArray(rawItems))
+    return unsafeOutput(result.output);
+  const items: IngestionExtractEvidenceItem[] = [];
+  const dropped: DroppedEvidence[] = [];
+  for (const rawItem of rawItems) {
+    const checked = validate('ingestion-extract-evidence-item', rawItem);
+    const item = diagnosticOutput(rawItem);
+    if (checked.valid && item !== null) {
+      items.push(rawItem as IngestionExtractEvidenceItem);
+    } else {
+      dropped.push({ reason: checked.valid ? 'invalid_text' : 'invalid_item_schema', item });
+    }
+  }
+  return acceptedIngestion(result, {
+    type: extractEvidence,
+    input,
+    items,
+    serviceDropped: dropped_items,
+    dropped,
+  });
+}
+
+function acceptedIngestion(result: OperationResult, ingestionResult: IngestionResult) {
   return {
-    valid: false,
-    code,
-    details: { errors, output: json.success ? (output as Json) : null },
+    valid: true as const,
+    output: diagnosticOutput(result.output),
+    ingestionResult,
+    provenance: result.provenance,
   };
 }
 
@@ -99,9 +259,97 @@ export function validateResult(
     }
   }
   if (errors.length) return invalidResult('invalid_output', errors, result.output);
+  if (isProcessingOperation(result.operation_type) && diagnosticOutput(result.provenance) === null)
+    return unsafeOutput(result.output);
+  if (result.operation_type === extractEvidence) {
+    // buildOperationRequest already validated the ingestion input for this operation.
+    return extractResult(result, request.input as IngestionExtractEvidenceInput);
+  }
   const outputSchema = validateOperationOutput(result.operation_type, result.output);
   if (!outputSchema.valid)
     return invalidResult('invalid_output', outputSchema.errors, result.output);
+  if (result.operation_type === detectConflicts) {
+    const output = diagnosticOutput(result.output);
+    if (output === null || diagnosticOutput(result.provenance) === null)
+      return unsafeOutput(result.output);
+    const conflictResult: ConflictResult = {
+      input: request.input as IngestionDetectConflictsInput,
+      output: result.output as IngestionDetectConflictsOutput,
+    };
+    const issue = checkConflictResults(conflictResult.input, conflictResult.output);
+    if (issue) return invalidResult('invalid_content', [issue], result.output);
+    return { valid: true as const, output, conflictResult, provenance: result.provenance };
+  }
+  if (result.operation_type === generateQuestions) {
+    const output = diagnosticOutput(result.output);
+    if (output === null || diagnosticOutput(result.provenance) === null)
+      return unsafeOutput(result.output);
+    // The input and output were checked against the installed operation schemas.
+    const followUpResult = result.output as IngestionGenerateQuestionsOutput;
+    const issue = checkFollowUpOutput(
+      request.input as IngestionGenerateQuestionsInput,
+      followUpResult,
+    );
+    if (issue) return invalidResult('invalid_content', [issue], result.output);
+    return { valid: true as const, output, followUpResult, provenance: result.provenance };
+  }
+  if (result.operation_type === parseDocument) {
+    // The operation-specific schema has validated this output.
+    const parsedDocument = result.output as IngestionParseDocumentOutput;
+    const issue = checkParseOutput(parsedDocument);
+    if (issue) return invalidResult('invalid_content', [issue], result.output);
+    return acceptedIngestion(result, { type: parseDocument, output: parsedDocument });
+  }
+  if (result.operation_type === screenPassages) {
+    const output = result.output as IngestionScreenPassagesOutput;
+    const { passages } = request.input as IngestionScreenPassagesInput;
+    const issue = checkScreening(passages, output);
+    if (issue) return invalidResult('invalid_content', [issue], result.output);
+    return acceptedIngestion(result, { type: screenPassages, output });
+  }
+  if (result.operation_type === classifySource) {
+    if (diagnosticOutput(result.output) === null) return unsafeOutput(result.output);
+    return acceptedIngestion(result, {
+      type: classifySource,
+      output: result.output as IngestionClassifySourceOutput,
+    });
+  }
+  if (result.operation_type === describePhoto) {
+    const output = result.output as IngestionDescribePhotoOutput;
+    const issue = checkPhotoDescription(output);
+    if (issue) return invalidResult('invalid_content', [issue], result.output);
+    return acceptedIngestion(result, { type: describePhoto, output });
+  }
+  if (result.operation_type === suggestAnswers || result.operation_type === analyseAnswers) {
+    const output = diagnosticOutput(result.output);
+    if (output === null || diagnosticOutput(result.provenance) === null)
+      return unsafeOutput(result.output);
+    const strategyResult: StrategyAiResult =
+      result.operation_type === suggestAnswers
+        ? { type: suggestAnswers, output: result.output as IngestionSuggestAnswersOutput }
+        : { type: analyseAnswers, output: result.output as IngestionAnalyseAnswersOutput };
+    const issue =
+      strategyResult.type === suggestAnswers
+        ? checkSuggestions(request.input as IngestionSuggestAnswersInput, strategyResult.output)
+        : checkAnalysis(request.input as IngestionAnalyseAnswersInput, strategyResult.output);
+    if (issue) return invalidResult('invalid_content', [issue], result.output);
+    if (strategyResult.type === suggestAnswers) {
+      const completed = completeUnanswerable(
+        request.input as IngestionSuggestAnswersInput,
+        strategyResult.output,
+      );
+      return {
+        valid: true as const,
+        output: {
+          ...completed,
+          suggestions: completed.suggestions.map((suggestion) => ({ ...suggestion })),
+        },
+        strategyResult: { type: suggestAnswers, output: completed } satisfies StrategyAiResult,
+        provenance: result.provenance,
+      };
+    }
+    return { valid: true as const, output, strategyResult, provenance: result.provenance };
+  }
   const rule = semanticRules.get(result.operation_type);
   if (!rule) return { valid: false as const, code: 'internal' as const };
   const issue = rule(request.input, result.output);

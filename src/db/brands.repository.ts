@@ -55,4 +55,9 @@ export class BrandsRepository {
       .for('share');
     return row?.revision;
   }
+
+  async lockForStrategy(brandId: string, tx: Transaction) {
+    const [row] = await tx.select().from(brands).where(eq(brands.id, brandId)).for('no key update');
+    return row;
+  }
 }

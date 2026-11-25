@@ -1,0 +1,16 @@
+{
+  "passages": [
+    {
+      "id": "019a8f00-0000-7000-8000-000000000002",
+      "label": 1,
+      "text": "Nile Soap Co. accepts returns within 30 days.",
+      "location": {
+        "page": 2,
+        "heading_path": ["Returns"]
+      },
+      "language": "en",
+      "parser": "docling",
+      "text_coverage": 1.1
+    }
+  ]
+}
