@@ -33,9 +33,7 @@ export interface FactExtras {
  * key, which would reset a carried-over field such as `linked_fields`.
  */
 function definedExtras(extras: FactExtras = {}): FactExtras {
-  return Object.fromEntries(
-    Object.entries(extras).filter(([, value]) => value !== undefined),
-  );
+  return Object.fromEntries(Object.entries(extras).filter(([, value]) => value !== undefined));
 }
 export type DisplayedFact = CurrentFact & { inConflict: boolean; sourceAllowsPosts: boolean };
 
