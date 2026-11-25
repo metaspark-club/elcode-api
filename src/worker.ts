@@ -7,6 +7,11 @@ import { OutboxDispatcher } from './ai-integration/worker/outbox-dispatcher.js';
 import { OperationReaper } from './ai-integration/worker/operation-reaper.js';
 import { WorkerModule } from './ai-integration/worker/worker.module.js';
 import { parseConfig } from './config/config.js';
+import { AbandonedUploadCleanup } from './sources/abandoned-upload-cleanup.js';
+import { BrandBatchSettler } from './ingestion/brand-batch-settler.js';
+import { ConflictsService } from './knowledge/conflicts.service.js';
+import { FollowUpBatchSweep } from './knowledge/follow-up-batch-sweep.js';
+import { FollowUpBatchesRepository } from './knowledge/follow-up-batches.repository.js';
 
 async function main(): Promise<void> {
   const config = parseConfig(process.env);
@@ -22,7 +27,12 @@ async function main(): Promise<void> {
   app.flushLogs();
   const dispatcher = app.get(OutboxDispatcher);
   const reaper = app.get(OperationReaper);
+  const cleanup = app.get(AbandonedUploadCleanup);
   const queue = app.get(OperationQueue);
+  const batchSettler = app.get(BrandBatchSettler);
+  const conflicts = app.get(ConflictsService);
+  const followUps = app.get(FollowUpBatchSweep);
+  const followUpBatches = app.get(FollowUpBatchesRepository);
   const lifecycle = { stopping: false };
   const stop = async (signal: string): Promise<void> => {
     if (lifecycle.stopping) return;
@@ -30,7 +40,7 @@ async function main(): Promise<void> {
     queue.stopProcessing();
     logger.log({ signal }, 'Worker stopping');
     try {
-      await Promise.all([dispatcher.stop(), reaper.stop()]);
+      await Promise.all([dispatcher.stop(), reaper.stop(), cleanup.stop(), batchSettler.stop()]);
     } finally {
       try {
         await queue.close();
@@ -51,6 +61,14 @@ async function main(): Promise<void> {
   if ((await queue.start()) && !lifecycle.stopping) {
     dispatcher.start();
     reaper.start();
+    cleanup.start();
+    batchSettler.start(
+      async ({ brandId, id, activityAt }, tx) => {
+        await conflicts.queueDetection(brandId, id, tx);
+        await followUpBatches.schedule(brandId, tx, activityAt);
+      },
+      () => followUps.sweep(),
+    );
     logger.log('Worker started');
   }
 }
