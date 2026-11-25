@@ -28,6 +28,15 @@ export interface FactExtras {
   linkedFields?: string[];
   needsRecheck?: boolean;
 }
+/**
+ * Extras without undefined values: Drizzle inserts the column default for an undefined
+ * key, which would reset a carried-over field such as `linked_fields`.
+ */
+function definedExtras(extras: FactExtras = {}): FactExtras {
+  return Object.fromEntries(
+    Object.entries(extras).filter(([, value]) => value !== undefined),
+  );
+}
 export type DisplayedFact = CurrentFact & { inConflict: boolean; sourceAllowsPosts: boolean };
 
 @Injectable()
@@ -94,7 +103,7 @@ export class FactsRepository {
         revision: 1,
         status: data.status,
         ...data.content,
-        ...data.extras,
+        ...definedExtras(data.extras),
       });
       const row = await this.get(brandId, fact.id, tx);
       if (!row) throw new PersistenceNotFoundError();
@@ -146,7 +155,7 @@ export class FactsRepository {
           linkedFields: current.linkedFields,
           needsRecheck: current.needsRecheck,
           ...data.content,
-          ...data.extras,
+          ...definedExtras(data.extras),
         });
         const row = await this.get(brandId, factId, tx);
         if (!row) throw new PersistenceNotFoundError();

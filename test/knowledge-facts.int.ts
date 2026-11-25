@@ -166,4 +166,25 @@ describe('fact eligibility and prices against the real database', () => {
     now = new Date('2026-11-25T00:00:00Z');
     expect(await candidates()).toEqual([unbounded, { ...(future as object), eligible_now: true }]);
   });
+
+  it('keeps linked fields and support level when an edit leaves them out', async () => {
+    const brand = await createBrand();
+    const { id } = factId.parse(
+      (
+        await create(brand.id, {
+          ...factBody,
+          support_level: 'documented',
+          linked_fields: ['s3.hours'],
+        }).expect(201)
+      ).body,
+    );
+    const edited = await update(brand.id, id, { expected_revision: 1, public_use: 'yes' }).expect(
+      200,
+    );
+    expect(edited.body).toMatchObject({
+      revision: 2,
+      support_level: 'documented',
+      linked_fields: ['s3.hours'],
+    });
+  });
 });
