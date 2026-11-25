@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-fact-list.json",
+  "x-schema-version": 1,
+  "title": "ApiFactList",
+  "description": "Facts belonging to the requested brand, ordered by fact ID.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["facts"],
+  "properties": {
+    "facts": {
+      "type": "array",
+      "items": {
+        "$ref": "api-fact.json"
+      }
+    }
+  }
+}

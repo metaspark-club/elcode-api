@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-evidence.json",
+  "x-schema-version": 1,
+  "title": "ApiSourceEvidence",
+  "description": "Evidence in passage order for a ready revision, including rejected items. Completed decisions remain visible after a revision or extraction run is replaced.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "api-evidence-item.json"
+      }
+    }
+  }
+}

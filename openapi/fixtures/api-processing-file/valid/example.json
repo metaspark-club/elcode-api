@@ -1,0 +1,11 @@
+{
+  "file_id": "019a8f00-0000-7000-8000-000000000001",
+  "file_name": "Brand overview",
+  "revision": 1,
+  "state": "needs_replacement_text",
+  "step": "parse_document",
+  "error_reason": "scanned image without text; paste the text",
+  "page_count": null,
+  "text_coverage": null,
+  "warning": null
+}

@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "status": "proposed",
+      "quote": "We accept returns.",
+      "file_id": "019a8f00-0000-7000-8000-000000000004",
+      "source_revision_id": "019a8f00-0000-7000-8000-000000000005",
+      "source_revision": 1,
+      "revision": 1,
+      "reviewed_by": null,
+      "reviewed_at": null,
+      "archived": false,
+      "default_public_use": "internal"
+    }
+  ]
+}

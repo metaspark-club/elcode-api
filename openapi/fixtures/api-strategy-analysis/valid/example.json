@@ -1,0 +1,17 @@
+{
+  "question_id": "1.1",
+  "answer_revision": 1,
+  "analysis": {
+    "answer_id": "7b1c2f4e-3a52-4d8e-9c10-5e6f7a8b9c01",
+    "statements": [
+      {
+        "answer_id": "7b1c2f4e-3a52-4d8e-9c10-5e6f7a8b9c01",
+        "text": "We accept returns for 30 days.",
+        "quote": "We accept returns for 30 days."
+      }
+    ],
+    "claims": [],
+    "gaps": [],
+    "created_at": "2026-11-25T00:00:00.000Z"
+  }
+}

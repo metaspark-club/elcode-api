@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-review-queue.json",
+  "x-schema-version": 1,
+  "title": "ApiSourceReviewQueue",
+  "description": "Active files whose current stored revision has no usage decision, newest file first.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["files"],
+  "properties": {
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "brand_id",
+          "name",
+          "kind",
+          "archived",
+          "current_revision",
+          "created_at",
+          "updated_at",
+          "ai_people_present"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "api-source-file.json#/properties/id"
+          },
+          "brand_id": {
+            "$ref": "api-source-file.json#/properties/brand_id"
+          },
+          "name": {
+            "$ref": "api-source-file.json#/properties/name"
+          },
+          "kind": {
+            "$ref": "api-source-file.json#/properties/kind"
+          },
+          "archived": {
+            "$ref": "api-source-file.json#/properties/archived"
+          },
+          "current_revision": {
+            "$ref": "api-source-file.json#/properties/current_revision"
+          },
+          "created_at": {
+            "$ref": "api-source-file.json#/properties/created_at"
+          },
+          "updated_at": {
+            "$ref": "api-source-file.json#/properties/updated_at"
+          },
+          "ai_people_present": {
+            "type": ["boolean", "null"],
+            "description": "AI observation from the photo description. Null when no description is available."
+          }
+        }
+      }
+    }
+  }
+}

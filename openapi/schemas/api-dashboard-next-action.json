@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-dashboard-next-action.json",
+  "x-schema-version": 1,
+  "title": "ApiDashboardNextAction",
+  "description": "One dashboard action, selected by the defined brand workflow priority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "message", "href"],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "review_file_usage",
+        "review_evidence",
+        "answer_follow_up",
+        "review_strategy_section",
+        "publish_strategy"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "href": {
+      "type": "string",
+      "pattern": "^/brands/",
+      "description": "Brand-relative link to the web app view for this action."
+    }
+  }
+}

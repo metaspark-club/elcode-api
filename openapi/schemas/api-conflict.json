@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-conflict.json",
+  "x-schema-version": 1,
+  "title": "ApiConflict",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "operation_id",
+    "brand_id",
+    "statements",
+    "topic",
+    "explanation",
+    "severity",
+    "suggested_question",
+    "status",
+    "revision",
+    "resolution",
+    "decided_by",
+    "decided_at",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "operation_id": {
+      "$ref": "uuid.json"
+    },
+    "brand_id": {
+      "$ref": "uuid.json"
+    },
+    "statements": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "text", "source", "date"],
+        "properties": {
+          "id": {
+            "$ref": "uuid.json"
+          },
+          "kind": {
+            "enum": ["fact", "evidence"]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "date": {
+            "anyOf": [
+              {
+                "$ref": "content-date.json"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "topic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "explanation": {
+      "type": "string",
+      "minLength": 1
+    },
+    "severity": {
+      "enum": ["material", "minor"]
+    },
+    "suggested_question": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": ["open", "resolved", "dismissed"]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "resolution": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kept_statement_ids", "note"],
+          "properties": {
+            "kept_statement_ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "uuid.json"
+              }
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "decided_by": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "decided_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

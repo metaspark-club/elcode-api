@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "api-operation.json",
-  "x-schema-version": 2,
+  "x-schema-version": 3,
   "title": "ApiOperation",
   "description": "Public HTTP API operation returned to the web app by read and cancel requests.",
   "type": "object",
@@ -63,8 +63,24 @@
               "enum": ["available", "applied", "rejected", "stale"]
             },
             "output": {
-              "$ref": "system-echo-output.json",
-              "description": "Output schema follows the operation type; system.echo is currently the only type."
+              "anyOf": [
+                {
+                  "$ref": "system-echo-output.json"
+                },
+                {
+                  "$ref": "ingestion-detect-conflicts-output.json"
+                },
+                {
+                  "$ref": "ingestion-generate-questions-output.json"
+                },
+                {
+                  "$ref": "ingestion-suggest-answers-output.json"
+                },
+                {
+                  "$ref": "ingestion-analyse-answers-output.json"
+                }
+              ],
+              "description": "The output shape follows the operation type."
             },
             "provenance": {
               "$ref": "provenance.json"

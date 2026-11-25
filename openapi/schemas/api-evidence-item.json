@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-evidence-item.json",
+  "x-schema-version": 1,
+  "title": "ApiEvidenceItem",
+  "description": "Extracted evidence and its latest review decision. Review revisions start at 1 and are independent of source file revisions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "status",
+    "passage_id",
+    "passage",
+    "location",
+    "statement",
+    "quote",
+    "type",
+    "support_level",
+    "condition",
+    "valid_from",
+    "valid_to",
+    "entities",
+    "field_hints",
+    "sensitivity",
+    "confidence",
+    "file_id",
+    "source_revision_id",
+    "source_revision",
+    "archived",
+    "revision",
+    "reviewed_by",
+    "reviewed_at",
+    "default_public_use"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "status": {
+      "enum": ["proposed", "confirmed", "rejected"]
+    },
+    "passage_id": {
+      "$ref": "uuid.json"
+    },
+    "passage": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "location": {
+      "$ref": "ingestion-document-locator.json"
+    },
+    "statement": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "quote": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "type": {
+      "enum": [
+        "offer",
+        "number",
+        "proof",
+        "policy",
+        "credential",
+        "partnership",
+        "testimonial",
+        "claim_of_belief",
+        "date",
+        "quotation",
+        "slogan"
+      ]
+    },
+    "support_level": {
+      "enum": ["documented", "stated", "aspirational"]
+    },
+    "condition": {
+      "type": ["string", "null"],
+      "pattern": "\\S"
+    },
+    "valid_from": {
+      "anyOf": [
+        {
+          "$ref": "content-date.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "valid_to": {
+      "anyOf": [
+        {
+          "$ref": "content-date.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "field_hints": {
+      "type": "array",
+      "items": {
+        "$ref": "ingestion-extract-evidence-field-hint.json"
+      }
+    },
+    "sensitivity": {
+      "enum": ["public", "internal", "unknown"]
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "file_id": {
+      "$ref": "uuid.json"
+    },
+    "source_revision_id": {
+      "$ref": "uuid.json"
+    },
+    "source_revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "archived": {
+      "type": "boolean",
+      "description": "Whether the owning source file is archived. Archived evidence is read-only."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reviewed_by": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 120
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reviewed_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "default_public_use": {
+      "const": "internal",
+      "description": "Suggested starting value. A person must explicitly choose public use at confirmation."
+    }
+  }
+}

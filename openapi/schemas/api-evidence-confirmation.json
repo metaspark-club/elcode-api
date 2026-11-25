@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-evidence-confirmation.json",
+  "x-schema-version": 1,
+  "title": "ApiEvidenceConfirmation",
+  "description": "The recorded decision and the confirmed fact it created.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["evidence", "fact"],
+  "properties": {
+    "evidence": {
+      "$ref": "api-evidence-item.json"
+    },
+    "fact": {
+      "$ref": "api-fact.json"
+    }
+  }
+}

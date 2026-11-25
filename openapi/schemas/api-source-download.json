@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-download.json",
+  "x-schema-version": 1,
+  "title": "ApiSourceDownload",
+  "description": "An expiring S3 GET URL for a stored file revision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["download_url", "expires_in"],
+  "properties": {
+    "download_url": {
+      "type": "string",
+      "pattern": "^https?://[^/?#]+"
+    },
+    "expires_in": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 900
+    }
+  }
+}

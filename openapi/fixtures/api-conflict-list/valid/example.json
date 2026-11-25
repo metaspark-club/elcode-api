@@ -1,0 +1,36 @@
+{
+  "conflicts": [
+    {
+      "id": "8c32079e-1881-443c-8b5d-78931926a479",
+      "operation_id": "93362371-0fac-46df-bf9c-a73c9aad6399",
+      "brand_id": "0ccbc5de-4f2a-418c-a586-c5a131dff6ee",
+      "statements": [
+        {
+          "id": "6c81635c-3db7-4522-bf5b-46dc2a2182ca",
+          "kind": "fact",
+          "text": "The studio opens at 06:00.",
+          "source": "User statement",
+          "date": null
+        },
+        {
+          "id": "746201a5-e115-4b7a-be9c-889661c145bb",
+          "kind": "evidence",
+          "text": "The studio opens at 07:00.",
+          "source": "Website",
+          "date": null
+        }
+      ],
+      "topic": "Opening hours",
+      "explanation": "The sources give different opening times.",
+      "severity": "material",
+      "suggested_question": "What time does the studio open?",
+      "status": "open",
+      "revision": 1,
+      "resolution": null,
+      "decided_by": null,
+      "decided_at": null,
+      "created_at": "2026-11-25T09:00:00.000Z",
+      "updated_at": "2026-11-25T09:00:00.000Z"
+    }
+  ]
+}

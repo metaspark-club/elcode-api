@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "api-strategy-version.json",
-  "x-schema-version": 1,
+  "x-schema-version": 2,
   "title": "ApiStrategyVersion",
-  "description": "An immutable published strategy package with frozen answers, reviews and gaps.",
+  "description": "An immutable published strategy package with frozen answers, reviews, gaps and confirmed facts.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "number", "published_at", "sections", "gaps"],
+  "required": ["id", "number", "published_at", "sections", "gaps", "facts"],
   "properties": {
     "id": {
       "$ref": "uuid.json"
@@ -80,6 +80,14 @@
             }
           }
         }
+      }
+    },
+    "facts": {
+      "type": "array",
+      "items": {
+        "$ref": "api-fact.json",
+        "type": "object",
+        "properties": { "status": { "const": "confirmed" } }
       }
     },
     "gaps": {

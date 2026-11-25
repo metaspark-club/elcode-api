@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-fact.json",
+  "x-schema-version": 1,
+  "title": "ApiFact",
+  "description": "A brand fact and its public-use rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "brand_id",
+    "statement",
+    "type",
+    "source",
+    "status",
+    "public_use",
+    "condition",
+    "valid_from",
+    "valid_to",
+    "support_level",
+    "linked_fields",
+    "revision",
+    "created_at",
+    "updated_at",
+    "evidence_id",
+    "needs_recheck"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "brand_id": {
+      "$ref": "uuid.json"
+    },
+    "statement": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "type": {
+      "enum": [
+        "offer",
+        "number",
+        "proof",
+        "policy",
+        "credential",
+        "partnership",
+        "testimonial",
+        "claim_of_belief",
+        "date"
+      ]
+    },
+    "source": {
+      "anyOf": [
+        {
+          "const": "user_statement"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source_revision_id", "passage_label", "page", "heading", "quote"],
+          "properties": {
+            "source_revision_id": {
+              "$ref": "uuid.json"
+            },
+            "passage_label": {
+              "type": "string",
+              "pattern": "^P[1-9][0-9]*$"
+            },
+            "page": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "heading": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "quote": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        }
+      ]
+    },
+    "status": {
+      "enum": ["draft", "confirmed"]
+    },
+    "public_use": {
+      "enum": ["yes", "internal", "conditional"]
+    },
+    "condition": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "valid_from": {
+      "anyOf": [
+        {
+          "$ref": "content-date.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "valid_to": {
+      "anyOf": [
+        {
+          "$ref": "content-date.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "support_level": {
+      "enum": ["documented", "stated", "aspirational"]
+    },
+    "linked_fields": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
+      }
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "evidence_id": {
+      "anyOf": [
+        {
+          "$ref": "uuid.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "needs_recheck": {
+      "type": "boolean",
+      "description": "A source change invalidated the fact for public use until someone re-confirms it."
+    },
+    "in_conflict": {
+      "type": "boolean",
+      "description": "Present on live fact responses. True when the fact belongs to an open conflict. This flag leaves content eligibility unchanged."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["public_use"],
+        "properties": {
+          "public_use": {
+            "const": "conditional"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "condition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["source"],
+        "properties": {
+          "source": {
+            "const": "user_statement"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_id": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "evidence_id": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -69,19 +69,27 @@ const requestIdDescription =
 
 const pathParameterDescriptions: Readonly<Record<string, string>> = {
   brandId: 'Brand workspace UUID.',
+  evidenceId: 'Evidence item UUID.',
+  conflictId: 'Fact conflict UUID.',
+  factId: 'Fact UUID.',
+  fileId: 'Source file UUID.',
+  followUpId: 'Follow-up question UUID.',
   operationId: 'Operation UUID.',
   questionId: 'Strategy question ID from the catalog, for example `B1` or `4.3`.',
+  revision: 'Source file revision number, starting at 1.',
   sectionId: 'Strategy section ID, `s1` to `s7`.',
+  suggestionId: 'Strategy suggestion UUID.',
   versionNumber: 'Published package version number, starting at 1.',
 };
 
 interface DocumentOperation {
   operationId: string;
   summary: string;
+  description?: string;
   tags: string[];
   parameters: {
     name: string;
-    in: 'path' | 'header';
+    in: 'path' | 'query' | 'header';
     required: boolean;
     description: string;
     schema: z.core.JSONSchema.BaseSchema;
@@ -94,8 +102,13 @@ interface DocumentOperation {
     string,
     {
       description: string;
-      headers: Record<string, { description: string; schema: typeof requestIdSchema }>;
-      content: { 'application/json': { schema: { $ref: string } } };
+      headers: Record<
+        string,
+        { description: string; schema: { type: 'string'; pattern?: string; const?: string } }
+      >;
+      content:
+        | { 'application/json': { schema: { $ref: string } } }
+        | { 'text/markdown': { schema: { type: 'string' } } };
     }
   >;
 }
@@ -104,7 +117,7 @@ interface DocumentOperation {
  * Version of the public HTTP API (semver), independent of the package version.
  * Bump it whenever a route, request or referenced response schema changes.
  */
-export const PUBLIC_API_VERSION = '0.4.0';
+export const PUBLIC_API_VERSION = '0.10.0';
 
 /** Pure, deterministic description of the public HTTP app, independent of Nest startup. */
 export function buildOpenApi() {
@@ -122,6 +135,17 @@ export function buildOpenApi() {
         schema: requestSchema(schema),
       });
     }
+    for (const [name, schema] of Object.entries(route.query?.shape ?? {})) {
+      const { description, ...parameterSchema } = requestSchema(schema);
+      if (!description) throw new Error(`No description for query parameter ${name}`);
+      parameters.push({
+        name,
+        in: 'query',
+        required: !schema.safeParse(undefined).success,
+        description,
+        schema: parameterSchema,
+      });
+    }
     parameters.push({
       name: 'X-Request-Id',
       in: 'header',
@@ -129,15 +153,26 @@ export function buildOpenApi() {
       description: requestIdDescription,
       schema: requestIdSchema,
     });
-    const responses = Object.fromEntries(
-      Object.entries(route.responses).map(([status, name]) => [
+    const responses: DocumentOperation['responses'] = Object.fromEntries(
+      Object.entries(route.responses).map(([status, response]) => [
         status,
         {
           description: STATUS_CODES[Number(status)] ?? status,
           headers: {
             'X-Request-Id': { description: requestIdDescription, schema: requestIdSchema },
+            ...(typeof response === 'string'
+              ? {}
+              : {
+                  'Content-Disposition': {
+                    description: 'Downloads the UTF-8 Markdown as a file.',
+                    schema: { type: 'string', const: response.disposition },
+                  },
+                }),
           },
-          content: { 'application/json': { schema: { $ref: `${name}.json` } } },
+          content:
+            typeof response === 'string'
+              ? { 'application/json': { schema: { $ref: `${response}.json` } } }
+              : { [response.mediaType]: { schema: { type: 'string' } } },
         },
       ]),
     );
@@ -145,12 +180,13 @@ export function buildOpenApi() {
     path[route.method] = {
       operationId: route.operationId,
       summary: route.summary,
+      ...(route.description ? { description: route.description } : {}),
       tags: [route.tag],
       parameters,
       ...(route.body
         ? {
             requestBody: {
-              required: true,
+              required: route.bodyRequired ?? true,
               content: { 'application/json': { schema: requestSchema(route.body) } },
             },
           }
@@ -171,7 +207,17 @@ export function buildOpenApi() {
     tags: [
       { name: 'Brands', description: 'Brand workspaces: list and create (D-25).' },
       { name: 'Strategy', description: 'Strategy questions and answers (D-26).' },
-      { name: 'Operations', description: 'Background system.echo operations and proposals.' },
+      {
+        name: 'Facts',
+        description: 'Brand facts, evidence review, public-use rules (D-13), and conflict review.',
+      },
+      { name: 'Follow-ups', description: 'Follow-up questions about strategy gaps.' },
+      { name: 'Dashboard', description: 'The next action for the brand workspace.' },
+      {
+        name: 'Sources',
+        description: 'Source files, revisions, usage decisions and the file review queue (D-13).',
+      },
+      { name: 'Operations', description: 'Public background operations and proposals.' },
       { name: 'Health', description: 'Process liveness and dependency readiness.' },
     ],
     servers: [{ url: '/', description: 'API on the current origin (including local development)' }],

@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-revision.json",
+  "x-schema-version": 1,
+  "title": "ApiSourceRevision",
+  "description": "A pending or stored revision. Pending uploads show the declared size and checksum. A stored note carries its text in replacement_text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "file_id",
+    "revision",
+    "original_filename",
+    "mime_type",
+    "size_bytes",
+    "sha256",
+    "processing_state",
+    "replacement_text",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "file_id": {
+      "$ref": "uuid.json"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "original_filename": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "mime_type": {
+      "enum": [
+        null,
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/plain",
+        "image/jpeg",
+        "image/png"
+      ]
+    },
+    "size_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20971520
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "processing_state": {
+      "enum": ["pending", "stored"]
+    },
+    "replacement_text": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 100000
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "if": {
+    "properties": {
+      "processing_state": {
+        "const": "pending"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "mime_type": {
+        "type": "null"
+      },
+      "replacement_text": {
+        "type": "null"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "mime_type": {
+        "type": "string"
+      }
+    }
+  }
+}

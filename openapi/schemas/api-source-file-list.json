@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-source-file-list.json",
+  "x-schema-version": 1,
+  "title": "ApiSourceFileList",
+  "description": "Brand source files matching the requested view, newest file first.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["files"],
+  "properties": {
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "api-source-file.json"
+      }
+    }
+  }
+}
