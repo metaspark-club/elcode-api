@@ -1,30 +1,35 @@
-CREATE TABLE "facts" (
+CREATE TABLE "fact_revisions" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"brand_id" uuid NOT NULL,
+	"fact_id" uuid NOT NULL,
+	"revision" integer NOT NULL,
+	"status" text NOT NULL,
 	"statement" text NOT NULL,
 	"type" text NOT NULL,
 	"source" text DEFAULT 'user_statement' NOT NULL,
-	"source_locator" jsonb,
-	"status" text DEFAULT 'draft' NOT NULL,
-	"public_use" text DEFAULT 'internal' NOT NULL,
+	"public_use" text NOT NULL,
 	"condition" text,
 	"valid_from" date,
 	"valid_to" date,
-	"support_level" text DEFAULT 'stated' NOT NULL,
-	"linked_fields" text[] DEFAULT '{}'::text[] NOT NULL,
-	"revision" integer DEFAULT 1 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "facts_statement_check" CHECK ("facts"."statement" ~ '[^[:space:]]'),
-	CONSTRAINT "facts_type_check" CHECK ("facts"."type" in ('offer', 'number', 'proof', 'policy', 'credential', 'partnership', 'testimonial', 'claim_of_belief', 'date')),
-	CONSTRAINT "facts_source_check" CHECK ("facts"."source" = 'user_statement'),
-	CONSTRAINT "facts_status_check" CHECK ("facts"."status" in ('draft', 'confirmed')),
-	CONSTRAINT "facts_public_use_check" CHECK ("facts"."public_use" in ('yes', 'internal', 'conditional')),
-	CONSTRAINT "facts_support_level_check" CHECK ("facts"."support_level" in ('documented', 'stated', 'aspirational')),
-	CONSTRAINT "facts_revision_check" CHECK ("facts"."revision" >= 1),
-	CONSTRAINT "facts_valid_dates_check" CHECK ("facts"."valid_to" >= "facts"."valid_from"),
-	CONSTRAINT "facts_conditional_use_check" CHECK ("facts"."public_use" <> 'conditional' OR ("facts"."condition" IS NOT NULL AND "facts"."condition" ~ '[^[:space:]]'))
+	CONSTRAINT "fact_revisions_fact_revision_unique" UNIQUE("fact_id","revision"),
+	CONSTRAINT "fact_revisions_revision_check" CHECK ("fact_revisions"."revision" >= 1),
+	CONSTRAINT "fact_revisions_status_check" CHECK ("fact_revisions"."status" in ('unconfirmed', 'confirmed', 'retired')),
+	CONSTRAINT "fact_revisions_type_check" CHECK ("fact_revisions"."type" in ('offer', 'number', 'proof', 'policy', 'credential', 'partnership', 'testimonial', 'claim_of_belief', 'date')),
+	CONSTRAINT "fact_revisions_source_check" CHECK ("fact_revisions"."source" in ('user_statement')),
+	CONSTRAINT "fact_revisions_public_use_check" CHECK ("fact_revisions"."public_use" in ('yes', 'internal', 'conditional')),
+	CONSTRAINT "fact_revisions_condition_check" CHECK (("fact_revisions"."public_use" = 'conditional') = ("fact_revisions"."condition" is not null)),
+	CONSTRAINT "fact_revisions_dates_check" CHECK ("fact_revisions"."valid_from" is null or "fact_revisions"."valid_to" is null or "fact_revisions"."valid_from" <= "fact_revisions"."valid_to")
 );
 --> statement-breakpoint
+CREATE TABLE "facts" (
+	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
+	"brand_id" uuid NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "facts_id_brand_unique" UNIQUE("id","brand_id")
+);
+--> statement-breakpoint
+ALTER TABLE "fact_revisions" ADD CONSTRAINT "fact_revisions_brand_id_brands_id_fk" FOREIGN KEY ("brand_id") REFERENCES "public"."brands"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "fact_revisions" ADD CONSTRAINT "fact_revisions_fact_brand_fk" FOREIGN KEY ("fact_id","brand_id") REFERENCES "public"."facts"("id","brand_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "facts" ADD CONSTRAINT "facts_brand_id_brands_id_fk" FOREIGN KEY ("brand_id") REFERENCES "public"."brands"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "facts_brand_status_id_idx" ON "facts" USING btree ("brand_id","status","id");
+CREATE INDEX "fact_revisions_brand_fact_idx" ON "fact_revisions" USING btree ("brand_id","fact_id","revision");

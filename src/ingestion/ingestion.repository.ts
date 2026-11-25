@@ -632,6 +632,14 @@ export class IngestionRepository {
       .limit(filters.limit + 1);
   }
 
+  async evidenceExists(brandId: string, id: string, db: DbExecutor = this.db) {
+    const [row] = await db
+      .select({ id: evidenceItems.id })
+      .from(evidenceItems)
+      .where(and(eq(evidenceItems.brandId, brandId), eq(evidenceItems.id, id)));
+    return row !== undefined;
+  }
+
   async reviewEvidence(brandId: string, id: string, tx: Transaction) {
     const [row] = await this.evidenceRows(brandId, tx, eq(evidenceItems.id, id));
     return row;

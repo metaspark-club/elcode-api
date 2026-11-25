@@ -70,7 +70,8 @@ services:
       - -ip=seaweedfs
       - -ip.bind=0.0.0.0
       - -master.volumeSizeLimitMB=100
-      - -volume.max=5
+      # A collection grows several volumes at once; 5 leaves none writable (uploads fail with 500).
+      - -volume.max=40
     ports: ['127.0.0.1:${S3_HOST_PORT:-8333}:8333']
     volumes:
       - seaweedfs-data:/data

@@ -6,7 +6,19 @@ import type { AnswerState, AnswerValue, Field } from './question-fields.js';
 import type { PackageContent } from './strategy-package.rules.js';
 
 type QuestionSnapshot = PackageContent['sections'][number]['questions'][number];
-type ExportFact = Omit<NonNullable<PackageContent['facts']>[number], 'type'> & { type: string };
+/** A fact as exported: the frozen snapshot plus its live re-check state. */
+export interface ExportFact {
+  id: string;
+  status: 'confirmed' | 'unconfirmed' | 'retired';
+  statement: string;
+  type: string;
+  public_use: 'yes' | 'internal' | 'conditional';
+  condition: string | null;
+  valid_from: string | null;
+  valid_to: string | null;
+  support_level: string;
+  needs_recheck: boolean;
+}
 export interface ExportFactSource {
   file: string;
   version: number;
@@ -20,7 +32,7 @@ interface StrategyExport {
   brandName: string;
   version: { number: number; publishedAt: Date } | null;
   generatedAt: Date;
-  content: Omit<PackageContent, 'facts'> & { facts?: readonly ExportFact[] };
+  content: Pick<PackageContent, 'sections' | 'gaps'> & { facts?: readonly ExportFact[] };
   sources?: ReadonlyMap<string, ExportFactSource>;
   sourceRestricted?: ReadonlySet<string>;
 }
@@ -60,7 +72,7 @@ function isRecord(value: unknown): value is AnswerValue {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function hasStrategyAnswers(content: PackageContent): boolean {
+export function hasStrategyAnswers(content: Pick<PackageContent, 'sections'>): boolean {
   return content.sections.some((section) =>
     section.questions.some(({ value }) => hasAnswerContent(value)),
   );

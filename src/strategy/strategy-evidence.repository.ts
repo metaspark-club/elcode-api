@@ -4,7 +4,7 @@ import type { SQL } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
 import type { Db, DbExecutor, Transaction } from '../db/db.js';
 import { aiOperations } from '../db/schema/ai-integration.js';
-import { facts } from '../db/schema/facts.js';
+import { currentFacts, facts } from '../db/schema/facts.js';
 import {
   evidenceItems,
   evidenceReviewLog,
@@ -77,10 +77,10 @@ function activeDates(from: SQL, to: SQL, today: string) {
 
 function eligibleFact(today: string) {
   return and(
-    eq(facts.status, 'confirmed'),
-    eq(facts.needsRecheck, false),
-    ne(facts.publicUse, 'internal'),
-    activeDates(sql`${facts.validFrom}`, sql`${facts.validTo}`, today),
+    eq(currentFacts.status, 'confirmed'),
+    eq(currentFacts.needsRecheck, false),
+    ne(currentFacts.publicUse, 'internal'),
+    activeDates(sql`${currentFacts.validFrom}`, sql`${currentFacts.validTo}`, today),
   );
 }
 
@@ -122,8 +122,8 @@ export class StrategyEvidenceRepository {
     const hints = await tx
       .select({ key: sql<string>`hint.key` })
       .from(sql`unnest(${sql.param(keys)}::text[]) as hint(key)`).where(sql`exists (
-        select 1 from ${facts}
-        where ${facts.brandId} = ${brandId} and ${facts.linkedFields} @> array[hint.key]
+        select 1 from ${currentFacts}
+        where ${currentFacts.brandId} = ${brandId} and ${currentFacts.linkedFields} @> array[hint.key]
       ) or exists (
         select 1 from ${evidenceItems}
         where ${evidenceItems.brandId} = ${brandId}
@@ -204,7 +204,7 @@ export class StrategyEvidenceRepository {
       ? this.extractedEvidence(brandId, [], today, db, inArray(evidenceItems.id, extracted))
       : undefined;
     const factQuery = factIds.length
-      ? this.confirmedFacts(brandId, [], today, db, inArray(facts.id, factIds))
+      ? this.confirmedFacts(brandId, [], today, db, inArray(currentFacts.id, factIds))
       : undefined;
     if (lockRows && extracted.length) {
       await db
@@ -250,20 +250,20 @@ export class StrategyEvidenceRepository {
             eq(evidenceItems.status, 'confirmed'),
             sourceAllowsPostFacts(),
             sql`exists (
-              select 1 from ${facts}
+              select 1 from ${currentFacts}
               left join ${evidenceReviewLog}
                 on ${evidenceReviewLog.brandId} = ${evidenceItems.brandId}
                 and ${evidenceReviewLog.evidenceId} = ${evidenceItems.id}
                 and ${evidenceReviewLog.revision} = ${evidenceItems.reviewRevision}
-              where ${facts.brandId} = ${evidenceItems.brandId}
-                and ${facts.evidenceId} = ${evidenceItems.id}
+              where ${currentFacts.brandId} = ${evidenceItems.brandId}
+                and ${currentFacts.evidenceId} = ${evidenceItems.id}
                 and ${eligibleFact(today)}
-                and ${facts.statement} = ${evidenceItems.statement}
-                and ${facts.condition} is not distinct from case
+                and ${currentFacts.statement} = ${evidenceItems.statement}
+                and ${currentFacts.condition} is not distinct from case
                   when ${evidenceReviewLog.confirmation} is null then ${evidenceItems.condition}
                   else ${evidenceReviewLog.confirmation}->>'condition'
                 end
-                and lower(${facts.sourceLocator}->>'source_revision_id') = ${sourceRevisions.id}::text
+                and lower(${currentFacts.sourceLocator}->>'source_revision_id') = ${sourceRevisions.id}::text
             )`,
           ),
         )
@@ -336,10 +336,10 @@ export class StrategyEvidenceRepository {
     ids?: SQL,
   ) {
     const relevant = keys.length
-      ? sql<boolean>`${facts.linkedFields} && ${sql.param(keys)}::text[]`
+      ? sql<boolean>`${currentFacts.linkedFields} && ${sql.param(keys)}::text[]`
       : sql<boolean>`(0 = 1)`;
-    const locatorQuote = sql`case when jsonb_typeof(${facts.sourceLocator}->'quote') = 'string'
-      then nullif(btrim(${facts.sourceLocator}->>'quote'), '') end`;
+    const locatorQuote = sql`case when jsonb_typeof(${currentFacts.sourceLocator}->'quote') = 'string'
+      then nullif(btrim(${currentFacts.sourceLocator}->>'quote'), '') end`;
     // A locator without an explicit quotation can use the statement itself when
     // the exact text appears in a screened passage of that revision.
     const passageQuote = sql`case when exists (
@@ -349,40 +349,51 @@ export class StrategyEvidenceRepository {
         and ${sourcePassages.revision} = ${sourceRevisions.revision}
         and ${sourcePassages.instructionLike} = false
         and ${sourcePassages.retired} = false
-        and strpos(${sourcePassages.text}, ${facts.statement}) > 0
-    ) then ${facts.statement} end`;
+        and strpos(${sourcePassages.text}, ${currentFacts.statement}) > 0
+    ) then ${currentFacts.statement} end`;
     const quote = sql<string>`coalesce(${locatorQuote}, ${passageQuote})`;
-    return db
-      .select({
-        ...sourceColumns,
-        id: facts.id,
-        text: facts.statement,
-        quote,
-        condition: facts.condition,
-        updatedAt: facts.updatedAt,
-        factRevision: facts.revision,
-        reviewStatus: sql<'confirmed'>`'confirmed'`,
-        relevant,
-      })
-      .from(facts)
-      .innerJoin(
-        sourceRevisions,
-        and(
-          eq(sourceRevisions.brandId, facts.brandId),
-          sql`lower(${facts.sourceLocator}->>'source_revision_id') = ${sourceRevisions.id}::text`,
-        ),
-      )
-      .innerJoin(sourceFiles, fileForRevision())
-      .innerJoin(usage, usageForRevision())
-      .where(
-        and(
-          eq(facts.brandId, brandId),
-          sourceAllowsPostFacts(),
-          ids,
-          eligibleFact(today),
-          sql`${quote} is not null`,
-        ),
-      )
-      .orderBy(desc(relevant), desc(sql`date_trunc('milliseconds', ${facts.updatedAt})`), facts.id);
+    return (
+      db
+        .select({
+          ...sourceColumns,
+          id: currentFacts.id,
+          text: currentFacts.statement,
+          quote,
+          condition: currentFacts.condition,
+          updatedAt: currentFacts.updatedAt,
+          factRevision: currentFacts.revision,
+          reviewStatus: sql<'confirmed'>`'confirmed'`,
+          relevant,
+        })
+        .from(currentFacts)
+        // Joined so callers can lock the fact row that every fact write updates.
+        .innerJoin(
+          facts,
+          and(eq(facts.id, currentFacts.id), eq(facts.brandId, currentFacts.brandId)),
+        )
+        .innerJoin(
+          sourceRevisions,
+          and(
+            eq(sourceRevisions.brandId, currentFacts.brandId),
+            sql`lower(${currentFacts.sourceLocator}->>'source_revision_id') = ${sourceRevisions.id}::text`,
+          ),
+        )
+        .innerJoin(sourceFiles, fileForRevision())
+        .innerJoin(usage, usageForRevision())
+        .where(
+          and(
+            eq(currentFacts.brandId, brandId),
+            sourceAllowsPostFacts(),
+            ids,
+            eligibleFact(today),
+            sql`${quote} is not null`,
+          ),
+        )
+        .orderBy(
+          desc(relevant),
+          desc(sql`date_trunc('milliseconds', ${currentFacts.updatedAt})`),
+          currentFacts.id,
+        )
+    );
   }
 }

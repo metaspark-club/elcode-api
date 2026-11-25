@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { uuid } from '../ai-integration/operations.schemas.js';
 
 export const answerStates = ['empty', 'answered', 'decide_later', 'suggested', 'conflict'] as const;
 export type AnswerState = (typeof answerStates)[number];
@@ -114,6 +115,7 @@ function fieldSchema(field: Field): z.ZodType {
     case 'reference':
       return field.multiple ? z.array(rowId).refine(unique) : rowId.nullable();
     case 'fact':
+      return uuid.nullable();
     case 'asset':
       return z.null();
   }
@@ -174,6 +176,7 @@ export function hasValue(field: Field, value: unknown): boolean {
           .every((child) => hasValue(child, value[child.key]))
       );
     case 'fact':
+      return typeof value === 'string';
     case 'asset':
       return false;
   }
@@ -192,4 +195,20 @@ export function answerState(
   decideLater: boolean,
 ): 'empty' | 'answered' | 'decide_later' {
   return decideLater ? 'decide_later' : isComplete(question, value) ? 'answered' : 'empty';
+}
+
+/** Walk catalog fields, preserving the first appearance of each referenced fact. */
+export function factReferences(question: Question, value: AnswerValue): string[] {
+  const ids = new Set<string>();
+  const walk = (fields: readonly Field[], object: AnswerValue) => {
+    for (const field of fields) {
+      const child = object[field.key];
+      if (field.kind === 'fact' && typeof child === 'string') ids.add(child);
+      if (field.kind === 'group' && isObject(child)) walk(field.fields, child);
+      if (field.kind === 'list' && Array.isArray(child))
+        for (const row of child) if (isObject(row)) walk(field.fields, row);
+    }
+  };
+  walk(question.fields, value);
+  return [...ids];
 }

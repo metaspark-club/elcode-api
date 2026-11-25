@@ -1,1 +1,0 @@
-ALTER TABLE "ingestion_jobs" ADD COLUMN "warning" text;

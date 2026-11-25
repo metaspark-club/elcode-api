@@ -6,6 +6,10 @@ const currencyCode = String.raw`(?:USD|EGP|EUR|GBP|AED|SAR|CAD|AUD|JPY|CNY|INR|C
 const currencyWord = String.raw`(?:dollars?|euros?|pounds?|riyals?|dirhams?|yen|rupees?|cents?)`;
 const rates = String.raw`(?:hours?|days?|weeks?|months?|years?|sessions?|terms?|visits?|persons?|items?|units?)`;
 const spokenAmount = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|a)\s+(?:hundred|thousand|million)`;
+/** A spoken number such as `ten`, `twenty-five` or `five hundred`. */
+const spokenNumber = String.raw`(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)(?:[\s-]+|\b))+`;
+/** Weight wording, where `pounds` is a mass, not money. */
+const weightPrefix = String.raw`(?<!\b(?:weigh\w*|lift\w*|lose|loses|losing|lost|gain\w*|carr\w*|press\w*|squat\w*)\s+(?:about\s+|around\s+|over\s+|under\s+|up to\s+)?)`;
 const ratePrefix = String.raw`(?<!\b(?:maximum(?: of)?|up to|at most)\s+)(?<![\w\p{Nd}.,:])`;
 const pricePatterns = [
   new RegExp(
@@ -13,7 +17,7 @@ const pricePatterns = [
     'iu',
   ),
   new RegExp(
-    String.raw`(?<![\w.,])${amount}\s*(?:\p{Sc}|(?:${currencyCode}|${currencyWord})\b)`,
+    String.raw`${weightPrefix}(?<![\w.,])${amount}\s*(?:\p{Sc}|(?:${currencyCode}|${currencyWord})\b)`,
     'iu',
   ),
   new RegExp(
@@ -24,6 +28,7 @@ const pricePatterns = [
     String.raw`${ratePrefix}${amount}(?:\s+(?:per|an?)\s+${rates}|\s*/\s*${rates}|\s+(?:hourly|daily|weekly|monthly|yearly|annually))\b`,
     'iu',
   ),
+  new RegExp(String.raw`${weightPrefix}\b${spokenNumber}\s*${currencyWord}\b`, 'iu'),
   new RegExp(
     String.raw`\b(?:costs?|charges?|fees?)\s+(?:(?:is|are|of)\s+)?${spokenAmount}\s+${currencyWord}\b|\b${spokenAmount}\s+${currencyWord}\s+per\s+${rates}\b`,
     'iu',

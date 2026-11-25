@@ -3,7 +3,7 @@ import {
   hasStrategyAnswers,
   renderBrandStrategy,
 } from '../src/strategy/strategy-export.markdown.js';
-import type { ExportFactSource } from '../src/strategy/strategy-export.markdown.js';
+import type { ExportFact, ExportFactSource } from '../src/strategy/strategy-export.markdown.js';
 import { strategySections } from '../src/strategy/question-catalog.js';
 import {
   buildDraftPackageContent,
@@ -13,18 +13,14 @@ import {
   sectionRevisions,
 } from '../src/strategy/strategy-package.rules.js';
 import type { ReviewRecord } from '../src/strategy/strategy-package.rules.js';
-import type { PublicFact } from '../src/knowledge/facts.response.js';
 
 const generatedAt = new Date('2026-11-25T10:20:30.000Z');
 const publishedAt = new Date('2026-11-24T12:00:00.000Z');
 const factId = (n: number) => '019a8f00-0000-7000-8000-00000000000' + String(n);
-const fact = (n: number, overrides: Partial<PublicFact> = {}): PublicFact => ({
+const fact = (n: number, overrides: Partial<ExportFact> = {}): ExportFact => ({
   id: factId(n),
-  brand_id: 'private-brand-id',
   statement: 'Group classes are available.',
   type: 'offer',
-  source: 'user_statement',
-  evidence_id: null,
   needs_recheck: false,
   status: 'confirmed',
   public_use: 'yes',
@@ -32,10 +28,6 @@ const fact = (n: number, overrides: Partial<PublicFact> = {}): PublicFact => ({
   valid_from: null,
   valid_to: null,
   support_level: 'stated',
-  linked_fields: [],
-  revision: 1,
-  created_at: publishedAt.toISOString(),
-  updated_at: publishedAt.toISOString(),
   ...overrides,
 });
 
@@ -105,7 +97,7 @@ it('exports a published package with readable answers, gaps and grouped facts', 
         },
       ]),
   );
-  const packaged = buildPackageContent(answers, reviews);
+  const packaged = buildPackageContent(answers, reviews, new Map());
   const facts = [
     fact(1),
     fact(2, {
@@ -126,7 +118,7 @@ it('exports a published package with readable answers, gaps and grouped facts', 
     { ...fact(4), type: 'price', statement: 'Legacy price entry' },
     fact(5, { statement: 'Drop-in membership is $100.' }),
     fact(6, { statement: 'The membership fee is 200 EGP.', type: 'number' }),
-    fact(7, { statement: 'An unconfirmed claim.', status: 'draft' }),
+    fact(7, { statement: 'An unconfirmed claim.', status: 'unconfirmed' }),
     fact(8, { statement: 'The project stayed within its $10,000 budget.', type: 'number' }),
     fact(9, { statement: 'A session costs 750 per month.', type: 'policy' }),
     fact(10, { statement: 'Session memberships are offered.', type: 'offer' }),
@@ -199,7 +191,10 @@ it('exports a draft with escaped user text, a documented deferral and empty ques
     brandName: 'EL-OS\n# Forged title',
     version: null,
     generatedAt,
-    content: buildDraftPackageContent(answers, new Map(), [fact(1, { statement: hostile })]),
+    content: {
+      ...buildDraftPackageContent(answers, new Map(), new Map()),
+      facts: [fact(1, { statement: hostile })],
+    },
     sources,
   });
   matchesGolden('draft', output);
@@ -226,11 +221,16 @@ it('treats separator-only answers as empty and drops empty list rows', () => {
       },
     ]),
     new Map(),
-    [],
+    new Map(),
   );
   expect(hasStrategyAnswers(content)).toBe(false);
   expect(
-    renderBrandStrategy({ brandName: 'EL-OS', version: null, generatedAt, content }),
+    renderBrandStrategy({
+      brandName: 'EL-OS',
+      version: null,
+      generatedAt,
+      content: { sections: content.sections, gaps: content.gaps },
+    }),
   ).not.toMatch(/What you do and for whom:\*\*|^\s*(?:- ?|1\. ?)$/m);
 });
 
@@ -241,7 +241,7 @@ it('shows all unanswered questions and supports snapshots that predate facts', (
       brandName: 'EL-OS',
       version: null,
       generatedAt,
-      content: { schema_version: 1, sections: [], gaps: [] },
+      content: { sections: [], gaps: [] },
     }),
   );
 });

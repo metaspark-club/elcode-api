@@ -32,6 +32,7 @@ function isDateTime(value: string): boolean {
 // Same settings as the contracts package: strict, stop at the first problem.
 const ajv = new Ajv2020({ strict: true });
 ajv.addFormat('date-time', isDateTime);
+ajv.addFormat('date', (value: string) => isDateTime(`${value}T00:00:00Z`));
 ajv.addVocabulary(['x-schema-version']);
 // AI schemas from the installed package; its deprecated api-* copies are replaced by ours (D-28).
 for (const name of schemaNames) {

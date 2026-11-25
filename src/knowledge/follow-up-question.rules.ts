@@ -56,7 +56,7 @@ export function strategyGaps(
 export function brandSummary(
   brandName: string,
   draft: ReadonlyMap<string, CurrentAnswer>,
-  published?: PackageContent,
+  published?: Pick<PackageContent, 'sections'>,
 ): string {
   const basics = strategySections.find(({ id }) => id === 'basics');
   const saved = published?.sections.find(({ section_id }) => section_id === 'basics');

@@ -1,4 +1,4 @@
-﻿import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { AiOperationsRepository } from '../ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../ai-integration/ai-operations.service.js';
 import { APP_CONFIG } from '../config/config.js';

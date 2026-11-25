@@ -1,32 +1,37 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
-import { BrandsRepository } from '../db/brands.repository.js';
-import { FactsRepository } from './facts.repository.js';
-import { serializeFact } from './facts.response.js';
 import {
-  confirmationError,
-  isDateValidCandidate,
+  PersistenceNotFoundError,
+  RevisionConflictError,
+} from '../common/errors/persistence.errors.js';
+import { BrandsRepository } from '../db/brands.repository.js';
+import type { CurrentFact } from '../db/schema/facts.js';
+import { FactsRepository } from './facts.repository.js';
+import type { DisplayedFact } from './facts.repository.js';
+import { serializeFact } from './facts.response.js';
+import type { PublicFact } from './facts.response.js';
+import {
+  actionStatus,
+  editedStatus,
+  FactRetiredError,
+  isFactEligible,
+  utcToday,
   validateFactDates,
   validatePublicUse,
 } from './facts.rules.js';
+import type { FactAction, FactContent } from './facts.rules.js';
 import { containsPrice } from './price-text.js';
 import type {
-  confirmFactBody,
   createFactBody,
+  factActionBody,
   factsQuery,
-  patchFactBody,
+  updateFactBody,
 } from './facts.schemas.js';
 
 export const FACTS_CLOCK = Symbol('FACTS_CLOCK');
 export interface FactsClock {
   now(): Date;
-}
-
-type FactChanges = z.infer<typeof patchFactBody> | z.infer<typeof confirmFactBody>;
-
-function presentFact(row: Parameters<typeof serializeFact>[0] & { inConflict: boolean }) {
-  return { ...serializeFact(row), in_conflict: row.inConflict };
 }
 
 function revisionConflict() {
@@ -38,6 +43,7 @@ export function validateDates(validFrom: string | null, validTo: string | null) 
   if (error) throw new ApiError(400, 'BAD_REQUEST', error);
 }
 
+/** Prices are given per post, never stored as facts (D-23). */
 export function validatePrice(...values: (string | null | undefined)[]) {
   if (containsPrice(...values))
     throw new ApiError(
@@ -45,6 +51,33 @@ export function validatePrice(...values: (string | null | undefined)[]) {
       'PRICE_NOT_A_FACT',
       'Prices cannot become facts. Add the price to the post brief.',
     );
+}
+
+export function validateContent(content: FactContent) {
+  const error = validatePublicUse(content.publicUse, content.condition);
+  if (error) throw new ApiError(400, 'BAD_REQUEST', error);
+  validateDates(content.validFrom, content.validTo);
+  validatePrice(content.statement, content.condition);
+}
+
+function contentOf(row: CurrentFact): FactContent {
+  return {
+    statement: row.statement,
+    type: row.type,
+    publicUse: row.publicUse,
+    condition: row.condition,
+    validFrom: row.validFrom,
+    validTo: row.validTo,
+  };
+}
+
+/** A live fact response with today's eligibility and conflict state. */
+export function presentFact(row: DisplayedFact, today: string): PublicFact {
+  return {
+    ...serializeFact(row),
+    eligible_now: isFactEligible(row, today, row.sourceAllowsPosts),
+    in_conflict: row.inConflict,
+  };
 }
 
 @Injectable()
@@ -55,79 +88,105 @@ export class FactsService {
     @Inject(FACTS_CLOCK) private readonly clock: FactsClock,
   ) {}
 
-  async create(brandId: string, body: z.infer<typeof createFactBody>) {
+  async list(brandId: string, query: z.infer<typeof factsQuery>): Promise<{ facts: PublicFact[] }> {
     await this.requireBrand(brandId);
-    validatePrice(body.statement, body.condition);
-    validateDates(body.valid_from ?? null, body.valid_to ?? null);
-    const row = await this.repository.create(brandId, {
+    const facts = (await this.repository.listForDisplay(brandId, query.status)).map((row) =>
+      this.present(row),
+    );
+    return { facts: query.eligible === 'true' ? facts.filter((f) => f.eligible_now) : facts };
+  }
+
+  async get(brandId: string, factId: string): Promise<PublicFact> {
+    await this.requireBrand(brandId);
+    return this.present(await this.requireDisplayed(brandId, factId));
+  }
+
+  async create(brandId: string, body: z.infer<typeof createFactBody>): Promise<PublicFact> {
+    await this.requireBrand(brandId);
+    const content: FactContent = {
       statement: body.statement,
       type: body.type,
+      publicUse: body.public_use ?? 'internal',
+      condition: body.condition ?? null,
+      validFrom: body.valid_from ?? null,
+      validTo: body.valid_to ?? null,
+    };
+    validateContent(content);
+    const row = await this.repository.create(brandId, {
+      content,
+      status: 'unconfirmed',
+      extras: { supportLevel: body.support_level, linkedFields: body.linked_fields },
+    });
+    return this.get(brandId, row.id);
+  }
+
+  async update(
+    brandId: string,
+    factId: string,
+    body: z.infer<typeof updateFactBody>,
+  ): Promise<PublicFact> {
+    await this.requireBrand(brandId);
+    const current = await this.repository.get(brandId, factId);
+    if (!current) throw new ApiError(404, 'NOT_FOUND', 'Fact not found');
+    const content: FactContent = {
+      statement: body.statement,
+      type: body.type,
+      publicUse: body.public_use,
       condition: body.condition,
       validFrom: body.valid_from,
       validTo: body.valid_to,
-      supportLevel: body.support_level,
-      linkedFields: body.linked_fields,
-    });
-    return presentFact({ ...row, inConflict: false });
-  }
-
-  async list(brandId: string, query: z.infer<typeof factsQuery>) {
-    await this.requireBrand(brandId);
-    const rows = await this.repository.listForDisplay(
-      brandId,
-      query.status,
-      query.eligible === 'true',
+    };
+    validateContent(content);
+    if (body.expected_revision !== current.revision) throw revisionConflict();
+    return this.write(brandId, factId, () =>
+      this.repository.append(brandId, factId, {
+        expectedRevision: body.expected_revision,
+        status: editedStatus(current, content),
+        content,
+        extras: { supportLevel: body.support_level, linkedFields: body.linked_fields },
+      }),
     );
-    if (!query.eligible) return { facts: rows.map(presentFact) };
-    const today = this.clock.now().toISOString().slice(0, 10);
-    return { facts: rows.filter((row) => isDateValidCandidate(row, today)).map(presentFact) };
   }
 
-  async get(brandId: string, id: string) {
-    return presentFact(await this.requireFact(brandId, id));
-  }
-
-  patch(brandId: string, id: string, body: z.infer<typeof patchFactBody>) {
-    return this.change(brandId, id, body, false);
-  }
-
-  confirm(brandId: string, id: string, body: z.infer<typeof confirmFactBody>) {
-    return this.change(brandId, id, body, true);
-  }
-
-  private async change(brandId: string, id: string, body: FactChanges, confirm: boolean) {
-    const current = await this.requireFact(brandId, id);
-    if (current.revision !== body.expected_revision) throw revisionConflict();
-    if (confirm && current.status === 'confirmed' && !current.needsRecheck)
-      throw new ApiError(409, 'FACT_ALREADY_CONFIRMED', 'The fact is already confirmed.');
-
-    const condition = body.condition === undefined ? current.condition : body.condition;
-    const statement =
-      'statement' in body ? (body.statement ?? current.statement) : current.statement;
-    validatePrice(statement, condition);
-    const validFrom = body.valid_from === undefined ? current.validFrom : body.valid_from;
-    const validTo = body.valid_to === undefined ? current.validTo : body.valid_to;
-    const publicUse = body.public_use ?? current.publicUse;
-    const error = confirm
-      ? confirmationError(body.public_use, condition)
-      : validatePublicUse(publicUse, condition);
-    if (error) throw new ApiError(400, 'BAD_REQUEST', error);
-    validateDates(validFrom, validTo);
-
-    const row = await this.repository.update(brandId, id, body.expected_revision, {
-      ...('statement' in body && { statement: body.statement }),
-      ...('type' in body && { type: body.type }),
-      ...('support_level' in body && { supportLevel: body.support_level }),
-      ...('linked_fields' in body && { linkedFields: body.linked_fields }),
-      status: confirm ? 'confirmed' : current.status,
-      publicUse,
-      condition,
-      validFrom,
-      validTo,
-      ...(confirm && { needsRecheck: false }),
+  async act(
+    brandId: string,
+    factId: string,
+    action: FactAction,
+    body: z.infer<typeof factActionBody>,
+  ): Promise<PublicFact> {
+    await this.requireBrand(brandId);
+    const current = await this.repository.get(brandId, factId);
+    if (!current) throw new ApiError(404, 'NOT_FOUND', 'Fact not found');
+    if (body.expected_revision !== current.revision) throw revisionConflict();
+    return this.write(brandId, factId, async () => {
+      const status = actionStatus(current.status, action, current.needsRecheck);
+      if (status === null) return current;
+      // A stored price predates D-23's checks; it must be edited out before confirming.
+      if (status === 'confirmed') validatePrice(current.statement, current.condition);
+      return this.repository.append(brandId, factId, {
+        expectedRevision: body.expected_revision,
+        status,
+        content: contentOf(current),
+        extras: status === 'confirmed' ? { needsRecheck: false } : undefined,
+      });
     });
-    if (!row) throw revisionConflict();
-    return presentFact(row);
+  }
+
+  private async write(brandId: string, factId: string, run: () => Promise<CurrentFact>) {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof FactRetiredError) throw new ApiError(409, 'FACT_RETIRED', error.message);
+      if (error instanceof RevisionConflictError) throw revisionConflict();
+      if (error instanceof PersistenceNotFoundError)
+        throw new ApiError(404, 'NOT_FOUND', 'Fact not found');
+      throw error;
+    }
+    return this.present(await this.requireDisplayed(brandId, factId));
+  }
+
+  private present(row: DisplayedFact): PublicFact {
+    return presentFact(row, utcToday(this.clock.now()));
   }
 
   private async requireBrand(brandId: string) {
@@ -135,9 +194,8 @@ export class FactsService {
       throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
   }
 
-  private async requireFact(brandId: string, id: string) {
-    await this.requireBrand(brandId);
-    const row = await this.repository.get(brandId, id);
+  private async requireDisplayed(brandId: string, factId: string) {
+    const row = await this.repository.getForDisplay(brandId, factId);
     if (!row) throw new ApiError(404, 'NOT_FOUND', 'Fact not found');
     return row;
   }

@@ -6,10 +6,16 @@ import { BrandsRepository } from '../db/brands.repository.js';
 import { DATABASE } from '../db/db.js';
 import type { Db, Transaction } from '../db/db.js';
 import type { strategyAnswerRevisions } from '../db/schema/strategy.js';
+import { FactsRepository } from '../knowledge/facts.repository.js';
 import { FollowUpQuestionsRepository } from '../knowledge/follow-up-questions.repository.js';
 import { usableText } from '../ingestion/ingestion.rules.js';
 import { findQuestion, strategyQuestions } from './question-catalog.js';
-import { answerState, answerValueSchema, hasAnswerContent } from './question-fields.js';
+import {
+  answerState,
+  answerValueSchema,
+  factReferences,
+  hasAnswerContent,
+} from './question-fields.js';
 import type { AnswerState, AnswerValue, Question } from './question-fields.js';
 import { StrategyAiRepository } from './strategy-ai.repository.js';
 import { contextFieldKey } from './strategy-ai.rules.js';
@@ -48,6 +54,7 @@ export class StrategyService {
     private readonly suggestions: StrategySuggestionsService,
     private readonly evidence: StrategyEvidenceRepository,
     private readonly analysis: StrategyAnalysisScheduler,
+    private readonly facts: FactsRepository,
   ) {}
 
   list(brandId: string): Promise<{ answers: PublicAnswer[] }> {
@@ -98,6 +105,12 @@ export class StrategyService {
       const question = this.requireQuestion(questionId);
       const parsed = answerValueSchema(question).safeParse(body.value);
       if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid answer');
+      const refs = factReferences(question, parsed.data);
+      if (refs.length) {
+        const existing = await this.facts.existingIds(brandId, refs, tx);
+        if (refs.some((id) => !existing.has(id)))
+          throw new ApiError(400, 'BAD_REQUEST', 'Unknown fact');
+      }
 
       const previous = await this.repository.getCurrent(brandId, questionId, tx);
       if (body.suggestion_id) {

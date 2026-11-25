@@ -3,21 +3,23 @@
     {
       "id": "019a8f00-0000-7000-8000-000000000007",
       "brand_id": "019a8f00-0000-7000-8000-000000000008",
+      "revision": 2,
+      "status": "confirmed",
       "statement": "We offer a free first session.",
       "type": "price",
       "source": "user_statement",
-      "status": "confirmed",
       "public_use": "conditional",
       "condition": "Available during staffed hours.",
       "valid_from": "2026-11-01",
       "valid_to": "2026-12-31",
       "support_level": "stated",
       "linked_fields": ["s4.key_messages"],
-      "revision": 2,
-      "created_at": "2026-11-24T09:00:00.000Z",
-      "updated_at": "2026-11-24T10:00:00.000Z",
       "evidence_id": null,
-      "needs_recheck": false
+      "needs_recheck": false,
+      "eligible_now": false,
+      "in_conflict": false,
+      "created_at": "2026-11-24T09:00:00.000Z",
+      "updated_at": "2026-11-24T10:00:00.000Z"
     }
   ]
 }

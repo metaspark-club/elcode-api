@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { aiOperations } from '../../src/db/schema/ai-integration.js';
 import { answerAnalyses } from '../../src/db/schema/strategy-ai.js';
 import { strategyAnswerRevisions } from '../../src/db/schema/strategy.js';
-import { facts } from '../../src/db/schema/facts.js';
+import { insertFact, reviseFact } from '../fact-fixtures.js';
 import { evidenceReviewLog } from '../../src/db/schema/ingestion.js';
 import { contractBody, ingestionBrand, postJson, processing } from '../ingestion-http.js';
 import { PipelineHarness, poll } from './harness.js';
@@ -176,7 +176,7 @@ describe('strategy suggestions and answer analysis with the mock AI', () => {
     const otherId = await ingestionBrand(harness, `Other strategy ${randomUUID()}`);
     const api = strategy(harness, brandId);
     const other = strategy(harness, otherId);
-    await db.insert(facts).values({
+    await insertFact(db, {
       brandId,
       statement: 'Hand-entered fact without a source.',
       type: 'offer',
@@ -319,10 +319,7 @@ describe('strategy suggestions and answer analysis with the mock AI', () => {
       analysis: null,
     });
 
-    await db
-      .update(facts)
-      .set({ publicUse: 'internal', revision: 2 })
-      .where(and(eq(facts.brandId, brandId), eq(facts.id, fact.id)));
+    await reviseFact(db, brandId, fact.id, { publicUse: 'internal', condition: null });
     await createReadyNote(harness, brandId, 'Comparable local studios offer group classes.');
     await db
       .update(aiOperations)

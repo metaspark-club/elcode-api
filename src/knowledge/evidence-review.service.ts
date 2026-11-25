@@ -13,9 +13,8 @@ import type {
   evidenceQuery,
 } from './evidence-review.schemas.js';
 import { FactsRepository } from './facts.repository.js';
-import { serializeFact } from './facts.response.js';
-import { confirmationError, factTypes } from './facts.rules.js';
-import { validateDates, validatePrice } from './facts.service.js';
+import { factTypes, utcToday, validatePublicUse } from './facts.rules.js';
+import { presentFact, validateDates, validatePrice } from './facts.service.js';
 
 type DecisionBody = z.infer<typeof evidenceDecisionBody>;
 type ConfirmBody = z.infer<typeof confirmEvidenceBody>;
@@ -38,11 +37,8 @@ export function confirmedFact(row: FactEvidence, body: ConfirmBody) {
     throw new ApiError(400, 'BAD_REQUEST', 'This evidence type cannot become a fact.');
   const detected = row.item.condition;
   const decision = body.condition_decision;
-  if (
-    detected !== null &&
-    decision === undefined &&
-    (body.public_use === 'yes' || body.condition == null)
-  )
+  // A detected condition always needs an explicit keep or dismiss, whatever else is sent.
+  if (detected !== null && decision === undefined)
     throw new ApiError(
       400,
       'CONDITION_DECISION_REQUIRED',
@@ -50,37 +46,38 @@ export function confirmedFact(row: FactEvidence, body: ConfirmBody) {
     );
   if (decision !== undefined && detected === null)
     throw new ApiError(400, 'BAD_REQUEST', 'This evidence has no detected condition.');
-  const condition =
-    decision === 'dismiss'
-      ? null
-      : decision === 'keep'
-        ? (body.condition ?? detected)
-        : (body.condition ?? null);
   const publicUse =
     decision === 'keep' && body.public_use === 'yes' ? 'conditional' : body.public_use;
-  const error = confirmationError(publicUse, condition);
+  const chosen = decision === 'keep' ? (body.condition ?? detected) : (body.condition ?? null);
+  // Internal facts carry no condition; only conditional public use keeps one.
+  const condition = publicUse === 'internal' ? null : chosen;
+  const error = validatePublicUse(publicUse, condition);
   if (error) throw new ApiError(400, 'BAD_REQUEST', error);
   const validFrom = body.valid_from === undefined ? row.item.validFrom : body.valid_from;
   const validTo = body.valid_to === undefined ? row.item.validTo : body.valid_to;
   validateDates(validFrom, validTo);
   validatePrice(body.statement, condition, row.item.quote);
   return {
-    statement: body.statement,
-    type: body.type,
-    supportLevel: body.support_level,
-    status: 'confirmed',
-    publicUse,
-    condition,
-    validFrom,
-    validTo,
-    source: 'evidence',
     evidenceId: row.item.id,
-    sourceLocator: {
-      source_revision_id: row.sourceRevisionId,
-      passage_label: passageLabel(row.item.passageOrdinal),
-      page: row.location.page && row.location.page > 0 ? row.location.page : null,
-      heading: row.location.heading_path?.join(' / ').trim() || null,
-      quote: row.item.quote,
+    status: 'confirmed',
+    content: {
+      statement: body.statement,
+      type: body.type,
+      publicUse,
+      condition,
+      validFrom,
+      validTo,
+    },
+    extras: {
+      source: 'evidence',
+      supportLevel: body.support_level,
+      sourceLocator: {
+        source_revision_id: row.sourceRevisionId,
+        passage_label: passageLabel(row.item.passageOrdinal),
+        page: row.location.page && row.location.page > 0 ? row.location.page : null,
+        heading: row.location.heading_path?.join(' / ').trim() || null,
+        quote: row.item.quote,
+      },
     },
   } as const;
 }
@@ -108,7 +105,11 @@ export class EvidenceReviewService {
   review(brandId: string, id: string, decision: Decision) {
     return this.sources.transaction(async (tx) => {
       const initial = await this.ingestion.reviewEvidence(brandId, id, tx);
-      if (!initial) throw new ApiError(404, 'NOT_FOUND', 'Evidence not found');
+      if (!initial) {
+        // Evidence of a replaced or reprocessed file still exists: report the stale view.
+        if (await this.ingestion.evidenceExists(brandId, id, tx)) throw revisionConflict();
+        throw new ApiError(404, 'NOT_FOUND', 'Evidence not found');
+      }
       // Source replacement and reprocessing take the same lock before touching evidence.
       const file = await this.sources.lockFile(brandId, initial.item.fileId, tx);
       if (file?.archived)
@@ -137,15 +138,20 @@ export class EvidenceReviewService {
         status,
         decision.body.reviewed_by ?? 'pilot_user',
         decision.action === 'confirm' && factInput
-          ? { conditionDecision: decision.body.condition_decision, condition: factInput.condition }
+          ? {
+              conditionDecision: decision.body.condition_decision,
+              condition: factInput.content.condition,
+            }
           : null,
         tx,
       );
       if (!reviewed) throw revisionConflict();
       const evidence = serializeEvidence({ ...row, item: reviewed });
       if (!factInput) return evidence;
-      const fact = await this.facts.create(brandId, factInput, tx);
-      return { evidence, fact: { ...serializeFact(fact), in_conflict: false } };
+      const created = await this.facts.create(brandId, factInput, tx);
+      const fact = await this.facts.getForDisplay(brandId, created.id, tx);
+      if (!fact) throw revisionConflict();
+      return { evidence, fact: presentFact(fact, utcToday(new Date())) };
     });
   }
 }

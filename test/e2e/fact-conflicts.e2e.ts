@@ -4,7 +4,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import { aiOperations, inputSnapshots } from '../../src/db/schema/ai-integration.js';
-import { facts } from '../../src/db/schema/facts.js';
+import { insertFacts } from '../fact-fixtures.js';
 import { ingestionJobs, pendingIngestionBatches } from '../../src/db/schema/ingestion.js';
 import { contractBody, ingestionBrand, postJson, processing } from '../ingestion-http.js';
 import { PipelineHarness, poll } from './harness.js';
@@ -39,6 +39,7 @@ async function confirm(brandId: string, statement: string, field: string) {
         postJson({
           statement,
           type: 'policy',
+          public_use: 'yes',
           linked_fields: [field],
         }),
       ),
@@ -51,10 +52,7 @@ async function confirm(brandId: string, statement: string, field: string) {
       await harness.requestBrand(
         brandId,
         `/facts/${id}/confirm`,
-        postJson({
-          expected_revision: 1,
-          public_use: 'yes',
-        }),
+        postJson({ expected_revision: 1 }),
       ),
       200,
       'api-fact',
@@ -104,7 +102,8 @@ it('queues successive conflict pages with a brand-scoped cursor and wraps', asyn
     'Delivery scheduling',
     'Uniform requirements',
   ];
-  await db.insert(facts).values(
+  await insertFacts(
+    db,
     [brand, other].flatMap((brandId) =>
       topics.flatMap((topic, index) =>
         [1, 2].map((version) => ({
@@ -201,7 +200,8 @@ it('coalesces uploads, detects and reviews conflicts without changing fact eligi
   const returns = await confirm(brand, 'Returns are accepted for 30 days.', 's3.returns');
   await confirm(brand, 'Returns are accepted for 14 days.', 's3.returns');
   // These rows model legacy prices saved before fact writes began rejecting them.
-  await db.insert(facts).values(
+  await insertFacts(
+    db,
     ['The pass costs USD 20.', 'The price is 30$.'].map((statement) => ({
       brandId: other,
       statement,

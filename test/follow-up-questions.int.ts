@@ -56,7 +56,7 @@ it('uses the published summary with current draft gaps and coalesces simultaneou
       brand,
       {
         number: 1,
-        content: buildDraftPackageContent(currentAnswers([first]), new Map(), []),
+        content: buildDraftPackageContent(currentAnswers([first]), new Map(), new Map()),
       },
       tx,
     ),

@@ -56,7 +56,19 @@ const versionSchema = z.object({
   number: z.number(),
   published_at: z.string(),
   gaps: z.array(z.string()),
-  facts: z.array(z.unknown()),
+  facts: z.array(
+    z.looseObject({
+      fact_id: z.uuid(),
+      revision: z.number(),
+      statement: z.string(),
+      type: z.string(),
+      source: z.union([z.literal('user_statement'), z.object({ source_revision_id: z.uuid() })]),
+      public_use: z.string(),
+      condition: z.string().nullable(),
+      valid_from: z.string().nullable(),
+      valid_to: z.string().nullable(),
+    }),
+  ),
   sections: z.array(
     z.object({
       section_id: z.string(),
@@ -129,12 +141,24 @@ describe('A1 strategy package end to end against the real database', () => {
     );
   }
   async function fillAll(brandId: string, { b1Name }: { b1Name?: string } = {}) {
+    const fact = z.object({ id: z.uuid() }).parse(
+      (
+        await request(app.getHttpServer())
+          .post('/brands/' + brandId + '/facts')
+          .send({ statement: 'A1 confirmed proof', type: 'proof' })
+          .expect(201)
+      ).body,
+    );
+    await request(app.getHttpServer())
+      .post('/brands/' + brandId + '/facts/' + fact.id + '/confirm')
+      .send({ expected_revision: 1 })
+      .expect(200);
     const saved = new Map<string, AnswerValue>();
     for (const question of strategySections.flatMap((s) => s.questions)) {
       const value =
         question.id === 'B1' && b1Name !== undefined
           ? { 'p.name.display': b1Name }
-          : sampleAnswer(question);
+          : sampleAnswer(question, 'initial', fact.id);
       const deferred = !answerable(question) || question.id === '7.2';
       const answer = await save(brandId, question.id, 0, value, deferred);
       expect(answer.state).toBe(deferred ? 'decide_later' : 'answered');
@@ -166,9 +190,9 @@ describe('A1 strategy package end to end against the real database', () => {
     validateResponses();
   });
 
-  it('only the fact and logo questions cannot be answered', () => {
+  it('only the logo question cannot be answered', () => {
     const questions = strategySections.flatMap((s) => s.questions);
-    expect(questions.filter((q) => !answerable(q)).map((q) => q.id)).toEqual(['4.3', '6.2']);
+    expect(questions.filter((q) => !answerable(q)).map((q) => q.id)).toEqual(['6.2']);
     const catalogKinds = new Set<string>();
     const sampledKinds = new Set<string>();
     const collect = (fields: readonly Field[], value: unknown) => {
@@ -187,7 +211,7 @@ describe('A1 strategy package end to end against the real database', () => {
     };
     for (const question of questions) collect(question.fields, sampleAnswer(question));
     expect([...sampledKinds].sort()).toEqual(
-      [...catalogKinds].filter((kind) => kind !== 'fact' && kind !== 'asset').sort(),
+      [...catalogKinds].filter((kind) => kind !== 'asset').sort(),
     );
     for (const question of questions.filter(answerable)) {
       for (const variant of ['initial', 'edited'] as const) {
@@ -238,7 +262,7 @@ describe('A1 strategy package end to end against the real database', () => {
     ).toMatchObject({ error: { code: 'PUBLISH_BLOCKED' } });
     for (const sectionId of sectionIds) {
       expect((await reviewSection(brand.id, sectionId)).status).toBe(
-        ['s4', 's6', 's7'].includes(sectionId) ? 'reviewed_with_gaps' : 'reviewed',
+        ['s6', 's7'].includes(sectionId) ? 'reviewed_with_gaps' : 'reviewed',
       );
     }
     const v1 = versionSchema.parse(
@@ -250,21 +274,40 @@ describe('A1 strategy package end to end against the real database', () => {
       ).body,
     );
     expect(v1.number).toBe(1);
+    const proof = z
+      .object({ 's4.rtb': z.array(z.object({ fact_id: z.uuid() })) })
+      .parse(saved.get('4.3'));
+    expect(v1.facts).toEqual([
+      {
+        fact_id: proof['s4.rtb'][0]?.fact_id,
+        revision: 2,
+        statement: 'A1 confirmed proof',
+        type: 'proof',
+        source: 'user_statement',
+        public_use: 'internal',
+        condition: null,
+        valid_from: null,
+        valid_to: null,
+        support_level: 'stated',
+        evidence_id: null,
+        needs_recheck: false,
+      },
+    ]);
     expect(v1.sections.map((s) => s.section_id)).toEqual(strategySections.map((s) => s.id));
     expect(v1.sections.flatMap((s) => s.questions)).toEqual(
       strategySections.flatMap((s) =>
         s.questions.map((q) => ({
           question_id: q.id,
           revision: 1,
-          state: ['4.3', '6.2', '7.2'].includes(q.id) ? 'decide_later' : 'answered',
+          state: ['6.2', '7.2'].includes(q.id) ? 'decide_later' : 'answered',
           value: saved.get(q.id),
         })),
       ),
     );
-    expect(v1.gaps).toEqual(['4.3', '6.2', '7.2']);
+    expect(v1.gaps).toEqual(['6.2', '7.2']);
     for (const section of v1.sections) {
       if (section.section_id === 'basics') expect(section.review).toBeNull();
-      else expect(section.review?.with_gaps).toBe(['s4', 's6', 's7'].includes(section.section_id));
+      else expect(section.review?.with_gaps).toBe(['s6', 's7'].includes(section.section_id));
     }
     expect(
       versionListSchema.parse(
@@ -275,7 +318,7 @@ describe('A1 strategy package end to end against the real database', () => {
         ).body,
       ),
     ).toEqual({
-      versions: [{ id: v1.id, number: 1, gap_count: 3, published_at: v1.published_at }],
+      versions: [{ id: v1.id, number: 1, gap_count: 2, published_at: v1.published_at }],
     });
   });
 
@@ -304,7 +347,7 @@ describe('A1 strategy package end to end against the real database', () => {
       ['s1', 'ready'],
       ['s2', 'ready'],
       ['s3', 'reviewed'],
-      ['s4', 'reviewed_with_gaps'],
+      ['s4', 'reviewed'],
       ['s5', 'reviewed'],
       ['s6', 'reviewed_with_gaps'],
       ['s7', 'ready'],
@@ -334,6 +377,7 @@ describe('A1 strategy package end to end against the real database', () => {
       ).body,
     );
     expect(v2.number).toBe(2);
+    expect(v2.facts).toEqual(v1.facts);
     expect(v2.sections.map((s) => [s.section_id, s.questions.map((q) => q.question_id)])).toEqual(
       v1.sections.map((s) => [s.section_id, s.questions.map((q) => q.question_id)]),
     );
@@ -359,7 +403,7 @@ describe('A1 strategy package end to end against the real database', () => {
         });
       } else expect(entry).toEqual(original);
     }
-    expect(v2.gaps).toEqual(['2.1', '4.3', '6.2']);
+    expect(v2.gaps).toEqual(['2.1', '6.2']);
     for (const id of ['s3', 's4', 's5', 's6'])
       expect(v2.sections.find((s) => s.section_id === id)?.review).toEqual(
         v1.sections.find((s) => s.section_id === id)?.review,
@@ -384,7 +428,7 @@ describe('A1 strategy package end to end against the real database', () => {
         id: v.id,
         number: v.number,
         published_at: v.published_at,
-        gap_count: 3,
+        gap_count: 2,
       })),
     });
     expect(
@@ -424,7 +468,49 @@ describe('A1 strategy package end to end against the real database', () => {
             .expect(200)
         ).body,
       );
+    const aFact = aV1.facts[0];
+    if (!aFact) throw new Error('Missing A fact');
+    const aFacts = (
+      await request(app.getHttpServer())
+        .get('/brands/' + a.id + '/facts')
+        .expect(200)
+    ).body as unknown;
     const b = await createBrand();
+    expect(
+      (
+        await request(app.getHttpServer())
+          .get('/brands/' + b.id + '/facts')
+          .expect(200)
+      ).body,
+    ).toEqual({ facts: [] });
+    await request(app.getHttpServer())
+      .post('/brands/' + b.id + '/facts')
+      .send({ statement: 'B private proof', type: 'proof' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .put('/brands/' + b.id + '/facts/' + aFact.fact_id)
+      .send({
+        expected_revision: aFact.revision,
+        statement: 'Changed',
+        type: 'proof',
+        public_use: 'internal',
+        condition: null,
+        valid_from: null,
+        valid_to: null,
+      })
+      .expect(404);
+    for (const action of ['confirm', 'retire', 'restore'])
+      await request(app.getHttpServer())
+        .post('/brands/' + b.id + '/facts/' + aFact.fact_id + '/' + action)
+        .send({ expected_revision: aFact.revision })
+        .expect(404);
+    expect(
+      (
+        await request(app.getHttpServer())
+          .get('/brands/' + a.id + '/facts')
+          .expect(200)
+      ).body,
+    ).toEqual(aFacts);
     const empty = answersSchema.parse(
       (
         await request(app.getHttpServer())

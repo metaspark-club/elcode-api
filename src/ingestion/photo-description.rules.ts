@@ -86,7 +86,7 @@ const vocabulary = z.string().trim().max(MAX_LABEL_LENGTH).refine(usableText);
 const pillar = z.object({ name: vocabulary });
 
 export function photoVocabulary(
-  content?: PackageContent,
+  content?: Pick<PackageContent, 'sections'>,
 ): Pick<IngestionDescribePhotoInput, 'mood_words' | 'pillar_names'> {
   const questions = content?.sections.flatMap(({ questions }) => questions) ?? [];
   const mood = questions.find(({ question_id }) => question_id === '6.1');

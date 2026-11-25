@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getViewSelectedFields, inArray, or, sql } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
 import type { Db, Transaction } from '../db/db.js';
 import { aiOperations } from '../db/schema/ai-integration.js';
 import { conflictDetectionCursors, factConflicts } from '../db/schema/fact-conflicts.js';
-import { facts } from '../db/schema/facts.js';
+import { currentFacts, facts } from '../db/schema/facts.js';
 import { evidenceItems, ingestionJobs, sourcePassages } from '../db/schema/ingestion.js';
 import { sourceUsageDecisions } from '../db/schema/source-usage.js';
 import { sourceFiles, sourceRevisions } from '../db/schema/sources.js';
@@ -18,7 +18,9 @@ export type FactConflict = typeof factConflicts.$inferSelect;
 type Decision = Pick<ConflictInsert, 'resolution'> & { status: 'resolved' | 'dismissed' };
 
 const sourceLabel = sql<string>`coalesce(${sourceRevisions.originalFilename}, ${sourceFiles.name})`;
-const factSourceId = sql<string | null>`${facts.sourceLocator}->>'source_revision_id'`;
+const factSourceId = sql<
+  string | null
+>`lower(${currentFacts.sourceLocator}->>'source_revision_id')`;
 const sourceUsage = and(
   eq(sourceUsageDecisions.brandId, sourceRevisions.brandId),
   eq(sourceUsageDecisions.fileId, sourceRevisions.fileId),
@@ -200,31 +202,38 @@ export class ConflictsRepository {
   }
 
   private confirmedFacts(brandId: string, tx: Transaction, id?: string) {
-    return tx
-      .select({
-        fact: facts,
-        source: sourceFiles.name,
-        sourceId: sourceRevisions.id,
-        revision: sourceFiles.currentRevision,
-      })
-      .from(facts)
-      .leftJoin(
-        sourceRevisions,
-        and(
-          eq(sourceRevisions.brandId, facts.brandId),
-          sql`${sourceRevisions.id}::text = ${factSourceId}`,
-        ),
-      )
-      .leftJoin(sourceFiles, currentSource)
-      .leftJoin(sourceUsageDecisions, sourceUsage)
-      .where(
-        and(
-          eq(facts.brandId, brandId),
-          eq(facts.status, 'confirmed'),
-          or(sql`${factSourceId} is null`, and(sql`${sourceFiles.id} is not null`, usableSource)),
-          id === undefined ? undefined : eq(facts.id, id),
-        ),
-      );
+    return (
+      tx
+        .select({
+          fact: getViewSelectedFields(currentFacts),
+          source: sourceFiles.name,
+          sourceId: sourceRevisions.id,
+          revision: sourceFiles.currentRevision,
+        })
+        .from(currentFacts)
+        // Joined so the caller can lock the fact row that every fact write updates.
+        .innerJoin(
+          facts,
+          and(eq(facts.id, currentFacts.id), eq(facts.brandId, currentFacts.brandId)),
+        )
+        .leftJoin(
+          sourceRevisions,
+          and(
+            eq(sourceRevisions.brandId, currentFacts.brandId),
+            sql`${sourceRevisions.id}::text = ${factSourceId}`,
+          ),
+        )
+        .leftJoin(sourceFiles, currentSource)
+        .leftJoin(sourceUsageDecisions, sourceUsage)
+        .where(
+          and(
+            eq(currentFacts.brandId, brandId),
+            eq(currentFacts.status, 'confirmed'),
+            or(sql`${factSourceId} is null`, and(sql`${sourceFiles.id} is not null`, usableSource)),
+            id === undefined ? undefined : eq(currentFacts.id, id),
+          ),
+        )
+    );
   }
 
   private proposedEvidence(brandId: string, tx: Transaction, id?: string) {

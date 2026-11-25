@@ -55,22 +55,26 @@ it('maps the corrected claim and its dates and conditions without changing the e
       confirmEvidenceBody.parse(body),
     ),
   ).toEqual({
-    statement: body.statement,
-    type: 'policy',
-    supportLevel: 'documented',
-    publicUse: 'conditional',
-    condition: body.condition,
-    validFrom: body.valid_from,
-    validTo: body.valid_to,
-    status: 'confirmed',
-    source: 'evidence',
     evidenceId: 'evidence-id',
-    sourceLocator: {
-      source_revision_id: 'source-revision',
-      passage_label: 'P2',
-      page: 4,
-      heading: 'Offers / Group sessions',
-      quote: 'Book on the website.',
+    status: 'confirmed',
+    content: {
+      statement: body.statement,
+      type: 'policy',
+      publicUse: 'conditional',
+      condition: body.condition,
+      validFrom: body.valid_from,
+      validTo: body.valid_to,
+    },
+    extras: {
+      source: 'evidence',
+      supportLevel: 'documented',
+      sourceLocator: {
+        source_revision_id: 'source-revision',
+        passage_label: 'P2',
+        page: 4,
+        heading: 'Offers / Group sessions',
+        quote: 'Book on the website.',
+      },
     },
   });
 });
@@ -125,10 +129,12 @@ it('keeps extracted dates and requires a decision when the condition is omitted'
       }),
     ),
   ).toMatchObject({
-    condition: 'During staffed hours',
-    validFrom: '2026-11-25',
-    validTo: null,
+    content: { condition: 'During staffed hours', validFrom: '2026-11-25', validTo: null },
   });
+  // A conditional choice with its own condition still needs a decision on the detected one.
+  expect(() => confirmedFact(row, confirmEvidenceBody.parse(body))).toThrow(
+    'Choose whether to keep or dismiss the detected condition.',
+  );
   const publicBody = { ...body, public_use: 'yes', condition: null };
   expect(() => confirmedFact(row, confirmEvidenceBody.parse(publicBody))).toThrow(
     'Choose whether to keep or dismiss the detected condition.',
@@ -142,10 +148,16 @@ it('keeps extracted dates and requires a decision when the condition is omitted'
         condition: 'After 09:00',
       }),
     ),
-  ).toMatchObject({ publicUse: 'conditional', condition: 'After 09:00' });
+  ).toMatchObject({ content: { publicUse: 'conditional', condition: 'After 09:00' } });
   expect(
     confirmedFact(row, confirmEvidenceBody.parse({ ...publicBody, condition_decision: 'dismiss' })),
-  ).toMatchObject({ publicUse: 'yes', condition: null });
+  ).toMatchObject({ content: { publicUse: 'yes', condition: null } });
+  expect(
+    confirmedFact(
+      row,
+      confirmEvidenceBody.parse({ ...body, public_use: 'internal', condition_decision: 'keep' }),
+    ),
+  ).toMatchObject({ content: { publicUse: 'internal', condition: null } });
 });
 
 it('suggests internal use for sensitive evidence before any decision is made', () => {

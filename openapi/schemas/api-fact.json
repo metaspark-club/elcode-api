@@ -3,27 +3,29 @@
   "$id": "api-fact.json",
   "x-schema-version": 1,
   "title": "ApiFact",
-  "description": "A brand fact and its public-use rules.",
+  "description": "A brand fact at its current revision, with public-use rules (D-13), its source (spec 13) and UTC eligibility.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "id",
     "brand_id",
+    "revision",
+    "status",
     "statement",
     "type",
     "source",
-    "status",
     "public_use",
     "condition",
     "valid_from",
     "valid_to",
     "support_level",
     "linked_fields",
-    "revision",
-    "created_at",
-    "updated_at",
     "evidence_id",
-    "needs_recheck"
+    "needs_recheck",
+    "eligible_now",
+    "in_conflict",
+    "created_at",
+    "updated_at"
   ],
   "properties": {
     "id": {
@@ -32,8 +34,17 @@
     "brand_id": {
       "$ref": "uuid.json"
     },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": ["unconfirmed", "confirmed", "retired"]
+    },
     "statement": {
       "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
       "pattern": "\\S"
     },
     "type": {
@@ -96,9 +107,6 @@
         }
       ]
     },
-    "status": {
-      "enum": ["draft", "confirmed"]
-    },
     "public_use": {
       "enum": ["yes", "internal", "conditional"]
     },
@@ -106,6 +114,8 @@
       "anyOf": [
         {
           "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
           "pattern": "\\S"
         },
         {
@@ -116,7 +126,8 @@
     "valid_from": {
       "anyOf": [
         {
-          "$ref": "content-date.json"
+          "type": "string",
+          "format": "date"
         },
         {
           "type": "null"
@@ -126,7 +137,8 @@
     "valid_to": {
       "anyOf": [
         {
-          "$ref": "content-date.json"
+          "type": "string",
+          "format": "date"
         },
         {
           "type": "null"
@@ -143,18 +155,6 @@
         "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
       }
     },
-    "revision": {
-      "type": "integer",
-      "minimum": 1
-    },
-    "created_at": {
-      "type": "string",
-      "format": "date-time"
-    },
-    "updated_at": {
-      "type": "string",
-      "format": "date-time"
-    },
     "evidence_id": {
       "anyOf": [
         {
@@ -169,9 +169,22 @@
       "type": "boolean",
       "description": "A source change invalidated the fact for public use until someone re-confirms it."
     },
+    "eligible_now": {
+      "type": "boolean",
+      "description": "Usable in posts today: confirmed, not internal, within its inclusive UTC dates, not waiting for a re-check and, when source-backed, from the current revision of an unarchived file marked use_in_posts. Any condition is for the content flow to evaluate."
+    },
     "in_conflict": {
       "type": "boolean",
-      "description": "Present on live fact responses. True when the fact belongs to an open conflict. This flag leaves content eligibility unchanged."
+      "description": "True when the fact belongs to an open conflict. This flag leaves eligibility unchanged."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the current revision was saved."
     }
   },
   "allOf": [
@@ -188,6 +201,13 @@
         "properties": {
           "condition": {
             "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "condition": {
+            "type": "null"
           }
         }
       }

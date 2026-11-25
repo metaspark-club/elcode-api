@@ -11,7 +11,14 @@ import {
   evidencePath,
   evidenceQuery,
 } from '../src/knowledge/evidence-review.schemas.js';
-import { factsQuery } from '../src/knowledge/facts.schemas.js';
+import {
+  createFactBody,
+  factActionBody,
+  factPath,
+  factsPath,
+  factsQuery,
+  updateFactBody,
+} from '../src/knowledge/facts.schemas.js';
 import { operationStates, proposalStates } from '../src/ai-integration/state-machines.js';
 import { buildOpenApi } from '../src/openapi/build-openapi.js';
 import { routes } from '../src/openapi/routes.js';
@@ -187,7 +194,7 @@ it('describes the optional facts query filters from the controller schema', () =
     (parameter) => parameter.in === 'query',
   );
   expect(parameters).toMatchObject([
-    { name: 'status', required: false, schema: { enum: ['draft', 'confirmed'] } },
+    { name: 'status', required: false, schema: { enum: ['unconfirmed', 'confirmed', 'retired'] } },
     { name: 'eligible', required: false, schema: { const: 'true' } },
   ]);
 });
@@ -235,4 +242,19 @@ it('shares evidence review schemas with the controller', () => {
   expect(operations.get('confirmEvidence')?.body).toBe(confirmEvidenceBody);
   expect(operations.get('rejectEvidence')?.body).toBe(evidenceDecisionBody);
   expect(operations.get('reopenEvidence')?.body).toBe(evidenceDecisionBody);
+});
+
+it('shares the exact fact schemas with the controller', () => {
+  expect(routes.find((r) => r.operationId === 'listFacts')?.params).toBe(factsPath);
+  const create = routes.find((r) => r.operationId === 'createFact');
+  expect(create?.params).toBe(factsPath);
+  expect(create?.body).toBe(createFactBody);
+  const update = routes.find((r) => r.operationId === 'updateFact');
+  expect(update?.params).toBe(factPath);
+  expect(update?.body).toBe(updateFactBody);
+  for (const operationId of ['confirmFact', 'retireFact', 'restoreFact']) {
+    const route = routes.find((r) => r.operationId === operationId);
+    expect(route?.params).toBe(factPath);
+    expect(route?.body).toBe(factActionBody);
+  }
 });

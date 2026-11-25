@@ -47,7 +47,8 @@ export const followUpQuestions = pgTable(
         strategyAnswerRevisions.revision,
       ],
     }),
-    index('follow_up_questions_brand_status_idx').on(t.brandId, t.status),
+    // Ordered so the oldest open question is an index scan.
+    index('follow_up_questions_brand_status_idx').on(t.brandId, t.status, t.createdAt, t.id),
     check('follow_up_questions_fields_check', sql`cardinality(${t.fieldKeys}) > 0`),
     check('follow_up_questions_revision_check', sql`${t.revision} >= 1`),
     check(

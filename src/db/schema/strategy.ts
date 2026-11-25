@@ -14,7 +14,7 @@ import {
 import { answerStates } from '../../strategy/question-fields.js';
 import type { AnswerValue } from '../../strategy/question-fields.js';
 import { reviewableSectionIds } from '../../strategy/strategy-package.rules.js';
-import type { PackageContent } from '../../strategy/strategy-package.rules.js';
+import type { StoredPackageContent } from '../../strategy/strategy-package.rules.js';
 import { brands } from './brands.js';
 import { primaryId } from './columns.js';
 
@@ -80,7 +80,7 @@ export const strategyPackageVersions = pgTable(
       .notNull()
       .references(() => brands.id),
     number: integer('number').notNull(),
-    content: jsonb('content').$type<PackageContent>().notNull(),
+    content: jsonb('content').$type<StoredPackageContent>().notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

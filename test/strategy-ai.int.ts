@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
@@ -10,7 +10,7 @@ import { BrandsRepository } from '../src/db/brands.repository.js';
 import { DATABASE } from '../src/db/db.js';
 import type { Db } from '../src/db/db.js';
 import { aiOperations, inputSnapshots } from '../src/db/schema/ai-integration.js';
-import { facts } from '../src/db/schema/facts.js';
+import { insertFact, insertFacts } from './fact-fixtures.js';
 import { evidenceItems, ingestionJobs, sourcePassages } from '../src/db/schema/ingestion.js';
 import { strategySuggestionBatches } from '../src/db/schema/strategy-ai.js';
 import { StrategyEvidenceRepository } from '../src/strategy/strategy-evidence.repository.js';
@@ -138,26 +138,20 @@ describe('strategy suggestion batches against Postgres', () => {
       publicUse: 'yes',
       sourceLocator: { source_revision_id: revisionId, quote: 'Grounded statement.' },
     } as const;
-    const [match] = await db
-      .insert(facts)
-      .values({
-        ...linked,
-        statement: 'Grounded statement.',
-        sourceLocator: { source_revision_id: revisionId },
-        linkedFields: ['s1.category.name'],
-        updatedAt: new Date(0),
-      })
-      .returning();
-    const [competitorMatch] = await db
-      .insert(facts)
-      .values({
-        ...linked,
-        statement: 'A nearby competitor.',
-        linkedFields: ['s1.competitors'],
-        updatedAt: new Date(0),
-      })
-      .returning();
-    await db.insert(facts).values([
+    const match = await insertFact(db, {
+      ...linked,
+      statement: 'Grounded statement.',
+      sourceLocator: { source_revision_id: revisionId },
+      linkedFields: ['s1.category.name'],
+      updatedAt: new Date(0),
+    });
+    const competitorMatch = await insertFact(db, {
+      ...linked,
+      statement: 'A nearby competitor.',
+      linkedFields: ['s1.competitors'],
+      updatedAt: new Date(0),
+    });
+    await insertFacts(db, [
       ...Array.from({ length: 45 }, (_, i) => ({
         ...linked,
         statement: `Source-backed statement ${String(i)}.`,
@@ -243,16 +237,16 @@ describe('strategy suggestion batches against Postgres', () => {
         fields.add(field_key);
       }
       if (parsed.questions.some(({ field_key }) => field_key === 's1.category.name')) {
-        expect(parsed.evidence[0]?.id).toBe(match?.id);
+        expect(parsed.evidence[0]?.id).toBe(match.id);
         expect(batch.sources[0]).toMatchObject({
           kind: 'fact',
           review_status: 'confirmed',
           fact_revision: 1,
-          evidence_id: match?.id,
+          evidence_id: match.id,
         });
       }
       if (parsed.questions.some(({ field_key }) => field_key === 's1.competitors')) {
-        expect(parsed.evidence[0]?.id).toBe(competitorMatch?.id);
+        expect(parsed.evidence[0]?.id).toBe(competitorMatch.id);
       }
     }
     await api.get(`/brands/${other.id}/operations/${ids[0] ?? ''}`).expect(404);

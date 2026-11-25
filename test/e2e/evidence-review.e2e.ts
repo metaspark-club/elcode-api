@@ -1,4 +1,4 @@
-﻿import { Buffer } from 'node:buffer';
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { parseConfig } from '../../src/config/config.js';
@@ -246,13 +246,7 @@ it('reviews evidence and re-confirms the linked fact after a source replacement'
   expect(markdown).toContain('> ' + first.quote);
 
   const reconfirm = (revision: number) =>
-    request(
-      '/facts/' + fact.id + '/confirm',
-      postJson({
-        expected_revision: revision,
-        public_use: 'yes',
-      }),
-    );
+    request('/facts/' + fact.id + '/confirm', postJson({ expected_revision: revision }));
   expect(await contractBody(await reconfirm(fact.revision), 409, 'api-error')).toMatchObject({
     error: { code: 'REVISION_CONFLICT' },
   });

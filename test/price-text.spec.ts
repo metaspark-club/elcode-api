@@ -23,6 +23,10 @@ it.each([
   'Tuition is 5000',
   'Session costs five hundred pounds',
   'Maximum 12 per session. The fee is 300.',
+  'Membership costs ten dollars',
+  'A class is twenty euros',
+  'The day pass costs fifteen pounds',
+  'Membership is 20 pounds',
 ])('detects a price in "%s"', (statement) => {
   expect(containsPrice(statement)).toBe(true);
 });
@@ -43,6 +47,9 @@ it.each([
   'Maximum ١٢ per session',
   'Up to 20 per session',
   'At most 8 per class',
+  'The kettlebell weighs 20 pounds',
+  'Members lost 10 pounds on average',
+  'She lifts 200 pounds',
 ])('allows non-price text in "%s"', (statement) => {
   expect(containsPrice(statement)).toBe(false);
 });

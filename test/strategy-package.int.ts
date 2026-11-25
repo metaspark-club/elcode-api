@@ -10,7 +10,7 @@ import { parseConfig } from '../src/config/config.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import { DATABASE } from '../src/db/db.js';
 import type { Db } from '../src/db/db.js';
-import { facts } from '../src/db/schema/facts.js';
+import { insertFacts, reviseFact } from './fact-fixtures.js';
 import { sourceFiles, sourceRevisions } from '../src/db/schema/sources.js';
 import {
   strategyAnswerRevisions,
@@ -27,8 +27,20 @@ const versionSchema = z.object({
   id: z.uuid(),
   number: z.number(),
   published_at: z.string(),
+  facts: z.array(
+    z.object({
+      fact_id: z.uuid(),
+      revision: z.number(),
+      statement: z.string(),
+      type: z.string(),
+      source: z.union([z.literal('user_statement'), z.object({ source_revision_id: z.uuid() })]),
+      public_use: z.string(),
+      condition: z.string().nullable(),
+      valid_from: z.string().nullable(),
+      valid_to: z.string().nullable(),
+    }),
+  ),
   gaps: z.array(z.string()),
-  facts: z.array(z.unknown()),
   sections: z.array(
     z.object({
       section_id: z.string(),
@@ -369,7 +381,7 @@ describe('strategy review and publishing against the real database', () => {
       .select()
       .from(strategyPackageVersions)
       .where(eq(strategyPackageVersions.brandId, brand.id));
-    expect(stored[0]?.content.schema_version).toBe(1);
+    expect(stored[0]?.content.schema_version).toBe(2);
   });
   it('rejects a second publish without changes and a stale expected_version', async () => {
     const brand = await createBrand();
@@ -384,6 +396,165 @@ describe('strategy review and publishing against the real database', () => {
     expect((await publish(brand.id, 0).expect(409)).body).toMatchObject({
       error: { code: 'VERSION_CONFLICT', message: 'A newer version has been published.' },
     });
+  });
+  it('freezes exactly the confirmed facts at their revisions', async () => {
+    const brand = await createBrand();
+    const create = async (statement: string) =>
+      z
+        .object({ id: z.uuid(), revision: z.number() })
+        .parse(
+          (
+            await request(app.getHttpServer())
+              .post(`/brands/${brand.id}/facts`)
+              .send({ statement, type: 'proof' })
+              .expect(201)
+          ).body,
+        );
+    const confirmed = await create('Confirmed proof');
+    await create('Unconfirmed proof');
+    const retired = await create('Retired proof');
+    await request(app.getHttpServer())
+      .post(`/brands/${brand.id}/facts/${confirmed.id}/confirm`)
+      .send({ expected_revision: 1 })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/brands/${brand.id}/facts/${retired.id}/retire`)
+      .send({ expected_revision: 1 })
+      .expect(200);
+    await prepare(brand.id);
+    const response = await publish(brand.id).expect(201);
+    expect(versionSchema.parse(response.body).facts).toEqual([
+      {
+        fact_id: confirmed.id,
+        revision: 2,
+        statement: 'Confirmed proof',
+        type: 'proof',
+        source: 'user_statement',
+        public_use: 'internal',
+        condition: null,
+        valid_from: null,
+        valid_to: null,
+      },
+    ]);
+    await request(app.getHttpServer())
+      .put(`/brands/${brand.id}/facts/${confirmed.id}`)
+      .send({
+        expected_revision: 2,
+        statement: 'Changed proof',
+        type: 'proof',
+        public_use: 'yes',
+        condition: null,
+        valid_from: null,
+        valid_to: null,
+      })
+      .expect(200);
+    expect(
+      (
+        await request(app.getHttpServer())
+          .get(`${path(brand.id)}/versions/1`)
+          .expect(200)
+      ).body,
+    ).toEqual(response.body);
+  });
+  it('publishes a fact change alone', async () => {
+    const brand = await createBrand();
+    await prepare(brand.id);
+    await publish(brand.id).expect(201);
+    const fact = z
+      .object({ id: z.uuid() })
+      .parse(
+        (
+          await request(app.getHttpServer())
+            .post(`/brands/${brand.id}/facts`)
+            .send({ statement: 'New proof', type: 'proof' })
+            .expect(201)
+        ).body,
+      );
+    await request(app.getHttpServer())
+      .post(`/brands/${brand.id}/facts/${fact.id}/confirm`)
+      .send({ expected_revision: 1 })
+      .expect(200);
+    const status = packageSchema.parse(
+      (
+        await request(app.getHttpServer())
+          .get(`${path(brand.id)}/package`)
+          .expect(200)
+      ).body,
+    );
+    expect(status).toMatchObject({ draft_changed: true, can_publish: true, blockers: [] });
+    expect(versionSchema.parse((await publish(brand.id, 1).expect(201)).body).facts).toMatchObject([
+      { fact_id: fact.id, revision: 2 },
+    ]);
+  });
+  it('blocks publishing on an unsupported claim', async () => {
+    const brand = await createBrand();
+    await prepare(brand.id);
+    const fact = z
+      .object({ id: z.uuid() })
+      .parse(
+        (
+          await request(app.getHttpServer())
+            .post(`/brands/${brand.id}/facts`)
+            .send({ statement: 'Proof', type: 'proof' })
+            .expect(201)
+        ).body,
+      );
+    await request(app.getHttpServer())
+      .post(`/brands/${brand.id}/facts/${fact.id}/confirm`)
+      .send({ expected_revision: 1 })
+      .expect(200);
+    await save(
+      brand.id,
+      '4.3',
+      1,
+      { 's4.rtb': [{ id: 'r', statement: 'Proof', fact_id: fact.id }] },
+      false,
+    );
+    await review(brand.id, 's4', { ...pins(section('s4')), '4.3': 2 }).expect(200);
+    await request(app.getHttpServer())
+      .post(`/brands/${brand.id}/facts/${fact.id}/retire`)
+      .send({ expected_revision: 2 })
+      .expect(200);
+    expect(
+      (
+        await request(app.getHttpServer())
+          .get(`${path(brand.id)}/package`)
+          .expect(200)
+      ).body,
+    ).toMatchObject({
+      blockers: [{ code: 'UNSUPPORTED_CLAIM', question_id: '4.3', fact_id: fact.id }],
+    });
+    expect((await publish(brand.id).expect(409)).body).toMatchObject({
+      error: { code: 'PUBLISH_BLOCKED' },
+    });
+    await request(app.getHttpServer())
+      .post(`/brands/${brand.id}/facts/${fact.id}/restore`)
+      .send({ expected_revision: 3 })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/brands/${brand.id}/facts/${fact.id}/confirm`)
+      .send({ expected_revision: 4 })
+      .expect(200);
+    expect(versionSchema.parse((await publish(brand.id).expect(201)).body).facts).toMatchObject([
+      { fact_id: fact.id, revision: 5 },
+    ]);
+  });
+  it('reads versions published before facts with no facts', async () => {
+    const brand = await createBrand();
+    await db.insert(strategyPackageVersions).values({
+      brandId: brand.id,
+      number: 1,
+      content: { schema_version: 1, sections: [], gaps: [] },
+    });
+    expect(
+      versionSchema.parse(
+        (
+          await request(app.getHttpServer())
+            .get(`${path(brand.id)}/versions/1`)
+            .expect(200)
+        ).body,
+      ).facts,
+    ).toEqual([]);
   });
   it('an answer saved after publishing leaves v1 unchanged, marks the draft changed, and v2 publishes after re-review', async () => {
     const brand = await createBrand();
@@ -475,130 +646,6 @@ describe('strategy review and publishing against the real database', () => {
     }
     expect(await db.select().from(strategyPackageVersions).where(scope)).toHaveLength(1);
   });
-  it('freezes confirmed facts in the same immutable version as the answers', async () => {
-    const { id: brand } = await createBrand();
-    const { id: other } = await createBrand();
-    await prepare(brand);
-
-    const http = () => request(app.getHttpServer());
-    const factsPath = (owner: string) => `/brands/${owner}/facts`;
-    const addDraft = async (owner: string, statement: string) => {
-      const response = await http()
-        .post(factsPath(owner))
-        .send({ statement, type: 'offer' })
-        .expect(201);
-      return z.object({ id: z.uuid() }).parse(response.body).id;
-    };
-    function snapshotFact(body: unknown) {
-      const { in_conflict, ...fact } = z.looseObject({ in_conflict: z.literal(false) }).parse(body);
-      expect(in_conflict).toBe(false);
-      return fact;
-    }
-    const confirm = async (owner: string, id: string, usage: object) => {
-      const response = await http()
-        .post(`${factsPath(owner)}/${id}/confirm`)
-        .send({ expected_revision: 1, ...usage })
-        .expect(200);
-      return snapshotFact(response.body);
-    };
-    const internalId = await addDraft(brand, 'Private staff policy');
-    const internal = await confirm(brand, internalId, { public_use: 'internal' });
-    const conditional = await confirm(brand, await addDraft(brand, 'Past trial offer'), {
-      public_use: 'conditional',
-      condition: 'Available during staffed hours',
-      valid_from: '2020-01-01',
-      valid_to: '2020-01-31',
-    });
-    const publicFact = await confirm(brand, await addDraft(brand, 'Current trial offer'), {
-      public_use: 'yes',
-    });
-    await addDraft(brand, 'Still a draft');
-    await confirm(other, await addDraft(other, 'Another brand offer'), { public_use: 'yes' });
-
-    const v1 = versionSchema.parse((await publish(brand).expect(201)).body);
-    expect(v1.facts).toEqual([internal, conditional, publicFact]);
-    const scope = and(
-      eq(strategyPackageVersions.brandId, brand),
-      eq(strategyPackageVersions.number, 1),
-    );
-    const [stored] = await db.select().from(strategyPackageVersions).where(scope);
-    expect(stored?.content.facts).toEqual(v1.facts);
-
-    const changed = await http()
-      .patch(`${factsPath(brand)}/${internalId}`)
-      .send({ expected_revision: 2, statement: 'Updated staff policy', public_use: 'yes' })
-      .expect(200);
-    const status = () =>
-      http()
-        .get(`${path(brand)}/package`)
-        .expect(200);
-    expect((await status()).body).toMatchObject({
-      draft_changed: true,
-      can_publish: true,
-      blockers: [],
-    });
-    const v2 = versionSchema.parse((await publish(brand, 1).expect(201)).body);
-    expect(v2.facts).toEqual([snapshotFact(changed.body), conditional, publicFact]);
-    expect((await status()).body).toMatchObject({
-      draft_changed: false,
-      can_publish: false,
-      blockers: [{ code: 'NO_CHANGES' }],
-    });
-
-    const immutable = {
-      cause: { code: '55000', message: 'Published strategy package versions are immutable' },
-    };
-    await expect(
-      db
-        .update(strategyPackageVersions)
-        .set({
-          content: sql`jsonb_set(${strategyPackageVersions.content}, '{facts,0,statement}', '"tampered"')`,
-        })
-        .where(scope),
-    ).rejects.toMatchObject(immutable);
-    await expect(
-      db
-        .update(strategyPackageVersions)
-        .set({ content: sql`${strategyPackageVersions.content} #- '{facts,0}'` })
-        .where(scope),
-    ).rejects.toMatchObject(immutable);
-    await expect(db.delete(strategyPackageVersions).where(scope)).rejects.toMatchObject(immutable);
-    expect(
-      (
-        await http()
-          .get(`${path(brand)}/versions/1`)
-          .expect(200)
-      ).body,
-    ).toEqual(v1);
-  });
-
-  it('reads older versions without fact snapshots as having no facts', async () => {
-    const { id: brand } = await createBrand();
-    await prepare(brand);
-    await publish(brand).expect(201);
-    const [row] = await db
-      .select()
-      .from(strategyPackageVersions)
-      .where(eq(strategyPackageVersions.brandId, brand));
-    if (!row) throw new Error('Missing published version');
-    const { schema_version, sections, gaps } = row.content;
-    await db.insert(strategyPackageVersions).values({
-      brandId: brand,
-      number: 2,
-      content: { schema_version, sections, gaps },
-    });
-    const http = () => request(app.getHttpServer());
-    const version = await http()
-      .get(`${path(brand)}/versions/2`)
-      .expect(200);
-    expect(versionSchema.parse(version.body).facts).toEqual([]);
-    expect((await download(brand).expect(200)).text).toContain('No confirmed facts.');
-    const status = await http()
-      .get(`${path(brand)}/package`)
-      .expect(200);
-    expect(status.body).toMatchObject({ draft_changed: false, blockers: [{ code: 'NO_CHANGES' }] });
-  });
-
   it('downloads the draft with current reviews and rejects empty or unknown brands', async () => {
     const { id } = await createBrand();
     for (const unknown of [randomUUID(), 'bad']) {
@@ -695,37 +742,34 @@ describe('strategy review and publishing against the real database', () => {
     };
     const source = await addSource(id, 'programme.pdf');
     const otherSource = await addSource(other, 'other-programme.pdf');
-    const [confirmed] = await db
-      .insert(facts)
-      .values([
-        {
-          brandId: id,
-          statement: 'Weekly coaching is available.',
-          type: 'offer',
-          status: 'confirmed',
-          publicUse: 'yes',
-          sourceLocator: {
-            source_revision_id: source.revisionId,
-            page: 2,
-            quote: 'We offer weekly coaching.',
-          },
+    const [confirmed] = await insertFacts(db, [
+      {
+        brandId: id,
+        statement: 'Weekly coaching is available.',
+        type: 'offer',
+        status: 'confirmed',
+        publicUse: 'yes',
+        sourceLocator: {
+          source_revision_id: source.revisionId,
+          page: 2,
+          quote: 'We offer weekly coaching.',
         },
-        {
-          brandId: id,
-          statement: 'Teams can book a consultation.',
-          type: 'offer',
-          status: 'confirmed',
-          publicUse: 'internal',
-          sourceLocator: {
-            source_revision_id: otherSource.revisionId,
-            page: 3,
-            quote: 'Other programme quote.',
-          },
+      },
+      {
+        brandId: id,
+        statement: 'Teams can book a consultation.',
+        type: 'offer',
+        status: 'confirmed',
+        publicUse: 'internal',
+        sourceLocator: {
+          source_revision_id: otherSource.revisionId,
+          page: 3,
+          quote: 'Other programme quote.',
         },
-        { brandId: other, statement: 'Other workspace fact.', type: 'offer', status: 'confirmed' },
-        { brandId: id, statement: 'Unconfirmed claim.', type: 'offer' },
-      ])
-      .returning();
+      },
+      { brandId: other, statement: 'Other workspace fact.', type: 'offer', status: 'confirmed' },
+      { brandId: id, statement: 'Unconfirmed claim.', type: 'offer' },
+    ]);
     if (!confirmed) throw new Error('Missing fact fixture');
     const verifyFactAndSource = (output: string) => {
       expect(output).toContain('Weekly coaching is available.');
@@ -742,14 +786,12 @@ describe('strategy review and publishing against the real database', () => {
     verifyFactAndSource(draft.text);
     expect(draft.text).not.toContain('Needs re-check');
     await publish(id).expect(201);
-    await db
-      .update(facts)
-      .set({
-        statement: 'New private wording',
-        sourceLocator: null,
-        revision: 2,
-      })
-      .where(and(eq(facts.id, confirmed.id), eq(facts.brandId, id)));
+    // Replacing the file flags the fact (see FactsRepository.flagThroughSourceRevision).
+    await reviseFact(db, id, confirmed.id, {
+      statement: 'New private wording',
+      sourceLocator: null,
+      needsRecheck: true,
+    });
     await db
       .update(sourceFiles)
       .set({ currentRevision: 2 })

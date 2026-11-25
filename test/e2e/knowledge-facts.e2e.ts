@@ -21,16 +21,16 @@ it('creates, confirms and lists a date-valid candidate through the built API', a
   const draft = await request('/facts', 'POST', {
     statement: 'Group sessions are available.',
     type: 'offer',
+    public_use: 'conditional',
+    condition: 'For groups of four or more.',
   });
   expect(draft.status).toBe(201);
   const data: unknown = await draft.json();
-  expect(data).toMatchObject({ status: 'draft', public_use: 'internal', revision: 1 });
+  expect(data).toMatchObject({ status: 'unconfirmed', public_use: 'conditional', revision: 1 });
   const { id } = z.object({ id: z.uuid() }).parse(data);
 
   const confirmed = await request(`/facts/${id}/confirm`, 'POST', {
     expected_revision: 1,
-    public_use: 'conditional',
-    condition: 'For groups of four or more.',
   });
   expect(confirmed.status).toBe(200);
   const fact: unknown = await confirmed.json();

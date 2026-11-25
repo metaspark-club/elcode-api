@@ -1080,6 +1080,7 @@ it('stores a late mock detection result as stale when a confirmed statement chan
           postJson({
             statement,
             type: 'policy',
+            public_use: 'yes',
             linked_fields: ['s3.hours'],
           }),
         ),
@@ -1088,14 +1089,7 @@ it('stores a late mock detection result as stale when a confirmed statement chan
       ),
     );
     await contractBody(
-      await harness.requestBrand(
-        brand,
-        `/facts/${id}/confirm`,
-        postJson({
-          expected_revision: 1,
-          public_use: 'yes',
-        }),
-      ),
+      await harness.requestBrand(brand, `/facts/${id}/confirm`, postJson({ expected_revision: 1 })),
       200,
       'api-fact',
     );
@@ -1116,12 +1110,31 @@ it('stores a late mock detection result as stale when a confirmed statement chan
     return operation_id;
   }
   const stale = await detect();
-  const edit = postJson({ expected_revision: 2, statement: 'The studio opens at 08:00.' });
+  const edit = postJson({
+    expected_revision: 2,
+    statement: 'The studio opens at 08:00.',
+    type: 'policy',
+    public_use: 'yes',
+    condition: null,
+    valid_from: null,
+    valid_to: null,
+    linked_fields: ['s3.hours'],
+  });
   await contractBody(
     await harness.requestBrand(brand, `/facts/${changed}`, {
       ...edit,
-      method: 'PATCH',
+      method: 'PUT',
     }),
+    200,
+    'api-fact',
+  );
+  // A new statement needs confirming again before it can conflict.
+  await contractBody(
+    await harness.requestBrand(
+      brand,
+      `/facts/${changed}/confirm`,
+      postJson({ expected_revision: 3 }),
+    ),
     200,
     'api-fact',
   );

@@ -1,4 +1,4 @@
-﻿import { Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { AiIntegrationModule } from '../ai-integration/ai-integration.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { StrategyAiRepository } from './strategy-ai.repository.js';

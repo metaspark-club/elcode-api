@@ -1,10 +1,11 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
 
 const revisionId = z.uuid();
 const passageLabel = z.string().regex(/^P[1-9][0-9]*$/);
 const page = z.int().positive();
 const quote = z.string().refine((value) => {
-  const words = value.trim().split(/\s+/u);
+  // U+FEFF inside a word is not a word break (JavaScript's \s matches it).
+  const words = value.replaceAll('﻿', '').trim().split(/\s+/u);
   return words.length <= 25 && words[0] !== '';
 });
 

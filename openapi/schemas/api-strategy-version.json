@@ -85,9 +85,64 @@
     "facts": {
       "type": "array",
       "items": {
-        "$ref": "api-fact.json",
         "type": "object",
-        "properties": { "status": { "const": "confirmed" } }
+        "additionalProperties": false,
+        "required": [
+          "fact_id",
+          "revision",
+          "statement",
+          "type",
+          "source",
+          "public_use",
+          "condition",
+          "valid_from",
+          "valid_to",
+          "support_level",
+          "evidence_id",
+          "needs_recheck"
+        ],
+        "properties": {
+          "fact_id": {
+            "$ref": "uuid.json"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "type": {
+            "$ref": "api-fact.json#/properties/type"
+          },
+          "source": {
+            "$ref": "api-fact.json#/properties/source"
+          },
+          "public_use": {
+            "$ref": "api-fact.json#/properties/public_use"
+          },
+          "condition": {
+            "$ref": "api-fact.json#/properties/condition"
+          },
+          "valid_from": {
+            "$ref": "api-fact.json#/properties/valid_from"
+          },
+          "valid_to": {
+            "$ref": "api-fact.json#/properties/valid_to"
+          },
+          "support_level": {
+            "$ref": "api-fact.json#/properties/support_level"
+          },
+          "evidence_id": {
+            "$ref": "api-fact.json#/properties/evidence_id"
+          },
+          "needs_recheck": {
+            "type": "boolean",
+            "description": "The fact was waiting for a re-check when the version was published."
+          }
+        }
       }
     },
     "gaps": {

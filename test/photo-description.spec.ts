@@ -66,12 +66,10 @@ it('keeps photo vocabulary optional and reads answered fields from a published s
   } as const;
   expect(
     photoVocabulary({
-      schema_version: 1,
       sections: [
         { section_id: 's6', review: null, questions: [mood] },
         { section_id: 's7', review: null, questions: [pillars] },
       ],
-      gaps: ['7.1'],
     }),
   ).toEqual({ mood_words: ['bright', 'playful', 'clear'] });
 });

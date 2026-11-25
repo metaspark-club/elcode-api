@@ -1,4 +1,4 @@
-﻿import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiError } from '../common/errors/api.error.js';
 import {
   acceptSuggestionBody,

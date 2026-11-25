@@ -1,5 +1,5 @@
 {
-  "id": "2eca44bd-0adc-46aa-b172-eb0be6f6089b",
+  "id": "fa337dd5-8960-45f6-a1cd-3c18cc88ab9d",
   "prevId": "b78d56d7-dc41-4b5a-9970-050c2a7b8a50",
   "version": "7",
   "dialect": "postgresql",
@@ -823,8 +823,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.facts": {
-      "name": "facts",
+    "public.fact_revisions": {
+      "name": "fact_revisions",
       "schema": "",
       "columns": {
         "id": {
@@ -837,6 +837,24 @@
         "brand_id": {
           "name": "brand_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fact_id": {
+          "name": "fact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
@@ -859,25 +877,11 @@
           "notNull": true,
           "default": "'user_statement'"
         },
-        "source_locator": {
-          "name": "source_locator",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'draft'"
-        },
         "public_use": {
           "name": "public_use",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'internal'"
+          "notNull": true
         },
         "condition": {
           "name": "condition",
@@ -897,36 +901,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "support_level": {
-          "name": "support_level",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'stated'"
-        },
-        "linked_fields": {
-          "name": "linked_fields",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
         "created_at": {
           "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -934,8 +910,8 @@
         }
       },
       "indexes": {
-        "facts_brand_status_id_idx": {
-          "name": "facts_brand_status_id_idx",
+        "fact_revisions_brand_fact_idx": {
+          "name": "fact_revisions_brand_fact_idx",
           "columns": [
             {
               "expression": "brand_id",
@@ -944,13 +920,13 @@
               "nulls": "last"
             },
             {
-              "expression": "status",
+              "expression": "fact_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "id",
+              "expression": "revision",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -962,6 +938,106 @@
           "with": {}
         }
       },
+      "foreignKeys": {
+        "fact_revisions_brand_id_brands_id_fk": {
+          "name": "fact_revisions_brand_id_brands_id_fk",
+          "tableFrom": "fact_revisions",
+          "tableTo": "brands",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "fact_revisions_fact_brand_fk": {
+          "name": "fact_revisions_fact_brand_fk",
+          "tableFrom": "fact_revisions",
+          "tableTo": "facts",
+          "columnsFrom": [
+            "fact_id",
+            "brand_id"
+          ],
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "fact_revisions_fact_revision_unique": {
+          "name": "fact_revisions_fact_revision_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "fact_id",
+            "revision"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "fact_revisions_revision_check": {
+          "name": "fact_revisions_revision_check",
+          "value": "\"fact_revisions\".\"revision\" >= 1"
+        },
+        "fact_revisions_status_check": {
+          "name": "fact_revisions_status_check",
+          "value": "\"fact_revisions\".\"status\" in ('unconfirmed', 'confirmed', 'retired')"
+        },
+        "fact_revisions_type_check": {
+          "name": "fact_revisions_type_check",
+          "value": "\"fact_revisions\".\"type\" in ('offer', 'number', 'proof', 'policy', 'credential', 'partnership', 'testimonial', 'claim_of_belief', 'date')"
+        },
+        "fact_revisions_source_check": {
+          "name": "fact_revisions_source_check",
+          "value": "\"fact_revisions\".\"source\" in ('user_statement')"
+        },
+        "fact_revisions_public_use_check": {
+          "name": "fact_revisions_public_use_check",
+          "value": "\"fact_revisions\".\"public_use\" in ('yes', 'internal', 'conditional')"
+        },
+        "fact_revisions_condition_check": {
+          "name": "fact_revisions_condition_check",
+          "value": "(\"fact_revisions\".\"public_use\" = 'conditional') = (\"fact_revisions\".\"condition\" is not null)"
+        },
+        "fact_revisions_dates_check": {
+          "name": "fact_revisions_dates_check",
+          "value": "\"fact_revisions\".\"valid_from\" is null or \"fact_revisions\".\"valid_to\" is null or \"fact_revisions\".\"valid_from\" <= \"fact_revisions\".\"valid_to\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.facts": {
+      "name": "facts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
       "foreignKeys": {
         "facts_brand_id_brands_id_fk": {
           "name": "facts_brand_id_brands_id_fk",
@@ -978,46 +1054,18 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "facts_statement_check": {
-          "name": "facts_statement_check",
-          "value": "\"facts\".\"statement\" ~ '[^[:space:]]'"
-        },
-        "facts_type_check": {
-          "name": "facts_type_check",
-          "value": "\"facts\".\"type\" in ('offer', 'number', 'proof', 'policy', 'credential', 'partnership', 'testimonial', 'claim_of_belief', 'date')"
-        },
-        "facts_source_check": {
-          "name": "facts_source_check",
-          "value": "\"facts\".\"source\" = 'user_statement'"
-        },
-        "facts_status_check": {
-          "name": "facts_status_check",
-          "value": "\"facts\".\"status\" in ('draft', 'confirmed')"
-        },
-        "facts_public_use_check": {
-          "name": "facts_public_use_check",
-          "value": "\"facts\".\"public_use\" in ('yes', 'internal', 'conditional')"
-        },
-        "facts_support_level_check": {
-          "name": "facts_support_level_check",
-          "value": "\"facts\".\"support_level\" in ('documented', 'stated', 'aspirational')"
-        },
-        "facts_revision_check": {
-          "name": "facts_revision_check",
-          "value": "\"facts\".\"revision\" >= 1"
-        },
-        "facts_valid_dates_check": {
-          "name": "facts_valid_dates_check",
-          "value": "\"facts\".\"valid_to\" >= \"facts\".\"valid_from\""
-        },
-        "facts_conditional_use_check": {
-          "name": "facts_conditional_use_check",
-          "value": "\"facts\".\"public_use\" <> 'conditional' OR (\"facts\".\"condition\" IS NOT NULL AND \"facts\".\"condition\" ~ '[^[:space:]]')"
+      "uniqueConstraints": {
+        "facts_id_brand_unique": {
+          "name": "facts_id_brand_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "brand_id"
+          ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.strategy_answer_revisions": {

@@ -1,16 +1,22 @@
 import type { AnswerValue, Field, Question } from '../src/strategy/question-fields.js';
 
 export type SampleVariant = 'initial' | 'edited';
+export const SAMPLE_FACT_ID = '019a8f00-0000-7000-8000-000000000010';
 
 export function rowId(key: string, index: number): string {
   return `${key.replace(/[^A-Za-z0-9_-]/g, '-')}-${String(index)}`.slice(0, 64);
 }
 
-export function sampleField(field: Field, questionId: string, variant: SampleVariant): unknown {
+export function sampleField(
+  field: Field,
+  questionId: string,
+  variant: SampleVariant,
+  factId = SAMPLE_FACT_ID,
+): unknown {
   const children = (fields: readonly Field[]): AnswerValue =>
     Object.fromEntries<unknown>(
       fields
-        .map((child) => [child.key, sampleField(child, questionId, variant)] as const)
+        .map((child) => [child.key, sampleField(child, questionId, variant, factId)] as const)
         .filter(([, value]) => value !== undefined),
     );
   switch (field.kind) {
@@ -50,22 +56,27 @@ export function sampleField(field: Field, questionId: string, variant: SampleVar
     case 'reference':
       return field.multiple ? [rowId(field.target.field_key, 1)] : rowId(field.target.field_key, 1);
     case 'fact':
+      return factId;
     case 'asset':
       return undefined;
   }
 }
 
-export function sampleAnswer(question: Question, variant: SampleVariant = 'initial'): AnswerValue {
+export function sampleAnswer(
+  question: Question,
+  variant: SampleVariant = 'initial',
+  factId = SAMPLE_FACT_ID,
+): AnswerValue {
   return Object.fromEntries<unknown>(
     question.fields
-      .map((field) => [field.key, sampleField(field, question.id, variant)] as const)
+      .map((field) => [field.key, sampleField(field, question.id, variant, factId)] as const)
       .filter(([, value]) => value !== undefined),
   );
 }
 
 export function answerable(question: Question): boolean {
   const blocked = (field: Field): boolean =>
-    ((field.kind === 'fact' || field.kind === 'asset') && field.required) ||
+    (field.kind === 'asset' && field.required) ||
     ((field.kind === 'list' || field.kind === 'group') && field.fields.some(blocked));
   return !question.fields.some(blocked);
 }

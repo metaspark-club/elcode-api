@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { AiOperationsService } from '../ai-integration/ai-operations.service.js';
 import type { Dependency } from '../ai-integration/input-hash.js';
