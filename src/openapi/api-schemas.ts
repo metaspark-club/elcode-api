@@ -7,6 +7,8 @@ export const apiSchemaNames = [
   'api-brand',
   'api-brand-list',
   'api-error',
+  'api-fact',
+  'api-fact-list',
   'api-health-live',
   'api-health-ready',
   'api-operation',

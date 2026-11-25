@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { KnowledgeHttpModule } from '../knowledge/knowledge-http.module.js';
 import { BrandsModule } from '../db/brands.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { StrategyAnswersRepository } from './strategy-answers.repository.js';
@@ -9,7 +10,7 @@ import { StrategyPackageService } from './strategy-package.service.js';
 import { StrategyPackageRepository } from './strategy-package.repository.js';
 
 @Module({
-  imports: [DatabaseModule, BrandsModule],
+  imports: [DatabaseModule, BrandsModule, KnowledgeHttpModule],
   controllers: [StrategyController, StrategyPackageController],
   providers: [
     StrategyService,

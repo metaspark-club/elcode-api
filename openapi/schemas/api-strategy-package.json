@@ -130,6 +130,24 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "required": ["code", "question_id", "fact_id"],
+            "properties": {
+              "code": {
+                "const": "UNSUPPORTED_CLAIM"
+              },
+              "question_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
+              },
+              "fact_id": {
+                "$ref": "uuid.json"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "required": ["code"],
             "properties": {
               "code": {

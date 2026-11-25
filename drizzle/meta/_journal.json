@@ -43,6 +43,13 @@
       "when": 1795488630654,
       "tag": "0005_strategy-review-publish",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795537117428,
+      "tag": "0006_facts",
+      "breakpoints": true
     }
   ]
 }
