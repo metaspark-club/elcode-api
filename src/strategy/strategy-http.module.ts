@@ -1,21 +1,33 @@
 import { Module } from '@nestjs/common';
+import { AiIntegrationModule } from '../ai-integration/ai-integration.module.js';
 import { BrandsModule } from '../db/brands.module.js';
 import { DatabaseModule } from '../db/database.module.js';
-import { StrategyAnswersRepository } from './strategy-answers.repository.js';
+import { FactsModule } from '../knowledge/facts.module.js';
+import { FollowUpPersistenceModule } from '../knowledge/follow-up-persistence.module.js';
+import { SourcesRepository } from '../sources/sources.repository.js';
+import { StrategyAiPersistenceModule } from './strategy-ai-persistence.module.js';
+import { StrategySuggestionsController } from './strategy-suggestions.controller.js';
+import { StrategySuggestionsService } from './strategy-suggestions.service.js';
 import { StrategyController } from './strategy.controller.js';
 import { StrategyService } from './strategy.service.js';
 import { StrategyPackageController } from './strategy-package.controller.js';
 import { StrategyPackageService } from './strategy-package.service.js';
-import { StrategyPackageRepository } from './strategy-package.repository.js';
 
 @Module({
-  imports: [DatabaseModule, BrandsModule],
-  controllers: [StrategyController, StrategyPackageController],
+  imports: [
+    AiIntegrationModule,
+    DatabaseModule,
+    BrandsModule,
+    FactsModule,
+    FollowUpPersistenceModule,
+    StrategyAiPersistenceModule,
+  ],
+  controllers: [StrategyController, StrategyPackageController, StrategySuggestionsController],
   providers: [
     StrategyService,
-    StrategyAnswersRepository,
     StrategyPackageService,
-    StrategyPackageRepository,
+    SourcesRepository,
+    StrategySuggestionsService,
   ],
 })
 export class StrategyHttpModule {}

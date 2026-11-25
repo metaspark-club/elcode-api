@@ -4,22 +4,29 @@ import { ApiError } from '../common/errors/api.error.js';
 import { DuplicateRecordError } from '../common/errors/persistence.errors.js';
 import { BrandsRepository } from '../db/brands.repository.js';
 import type { strategyPackageVersions } from '../db/schema/strategy.js';
+import { FactsRepository } from '../knowledge/facts.repository.js';
+import { serializeFact } from '../knowledge/facts.response.js';
+import type { PublicFact } from '../knowledge/facts.response.js';
+import { SourcesRepository } from '../sources/sources.repository.js';
 import { StrategyAnswersRepository } from './strategy-answers.repository.js';
+import { hasStrategyAnswers, renderBrandStrategy } from './strategy-export.markdown.js';
+import type { ExportFactSource } from './strategy-export.markdown.js';
+import { factSourceLocators } from './strategy-export.sources.js';
 import { StrategyPackageRepository } from './strategy-package.repository.js';
 import {
-  allRevisions,
+  buildDraftPackageContent,
   buildPackageContent,
   currentAnswers,
   findReviewableSection,
   isReviewCurrent,
   isSectionReady,
+  packageChanged,
   publishBlockers,
   reviewableSectionIds,
   sameRevisions,
   sectionHasGaps,
   sectionRevisions,
   sectionStatus,
-  versionRevisions,
 } from './strategy-package.rules.js';
 import type {
   AnswerRevisions,
@@ -42,6 +49,7 @@ export interface PublicVersion {
   published_at: string;
   sections: PackageContent['sections'];
   gaps: string[];
+  facts: PublicFact[];
 }
 export interface PublicSectionReview {
   review_id: string;
@@ -70,18 +78,23 @@ export class StrategyPackageService {
     private readonly brands: BrandsRepository,
     private readonly answers: StrategyAnswersRepository,
     private readonly repository: StrategyPackageRepository,
+    private readonly facts: FactsRepository,
+    private readonly sources: SourcesRepository,
   ) {}
 
   async packageStatus(brandId: string): Promise<PublicPackageStatus> {
     if (!(await this.brands.getById(brandId, brandId)))
       throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
     // One snapshot, so the statuses, blockers and latest version agree with each other.
-    const { answers, reviews, latest } = await this.repository.repeatableRead(async (tx) => ({
-      answers: currentAnswers(await this.answers.listCurrent(brandId, tx)),
-      reviews: await this.repository.latestReviews(brandId, tx),
-      latest: await this.repository.latestVersion(brandId, tx),
-    }));
-    const blockers = publishBlockers(answers, reviews, latest?.content ?? null);
+    const { answers, reviews, latest, facts } = await this.repository.repeatableRead(
+      async (tx) => ({
+        answers: currentAnswers(await this.answers.listCurrent(brandId, tx)),
+        reviews: await this.repository.latestReviews(brandId, tx),
+        latest: await this.repository.latestVersion(brandId, tx),
+        facts: await this.facts.list(brandId, 'confirmed', tx),
+      }),
+    );
+    const blockers = publishBlockers(answers, reviews, latest?.content ?? null, facts);
     return {
       sections: reviewableSectionIds.map((id) => {
         const section = findReviewableSection(id);
@@ -99,11 +112,91 @@ export class StrategyPackageService {
       latest_version: latest
         ? { id: latest.id, number: latest.number, published_at: latest.publishedAt.toISOString() }
         : null,
-      draft_changed:
-        !latest || !sameRevisions(allRevisions(answers), versionRevisions(latest.content)),
+      draft_changed: !latest || packageChanged(answers, facts, latest.content),
       can_publish: blockers.length === 0,
       blockers,
     };
+  }
+  async exportMarkdown(brandId: string): Promise<string> {
+    const input = await this.repository.repeatableRead(async (tx) => {
+      const brand = await this.brands.getById(brandId, brandId, tx);
+      if (!brand) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      const version = await this.repository.latestVersion(brandId, tx);
+      let content: PackageContent;
+      if (version) {
+        content = version.content;
+      } else {
+        const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
+        const reviews = await this.repository.latestReviews(brandId, tx);
+        const facts = await this.facts.list(brandId, 'confirmed', tx);
+        content = buildDraftPackageContent(answers, reviews, facts.map(serializeFact));
+        if (!hasStrategyAnswers(content))
+          throw new ApiError(409, 'NOTHING_TO_EXPORT', 'Add a strategy answer before exporting.');
+        content.fact_sources = factSourceLocators(facts);
+      }
+
+      const locators = Object.entries({
+        ...content.fact_sources,
+        ...Object.fromEntries(
+          (content.facts ?? []).flatMap((fact) =>
+            fact.source === 'user_statement' ? [] : [[fact.id, fact.source] as const],
+          ),
+        ),
+      });
+      const sources = new Map<string, ExportFactSource>();
+      const superseded = new Set<string>();
+      const sourceRestricted = new Set<string>();
+      if (locators.length) {
+        const ids = [...new Set(locators.map(([, locator]) => locator.source_revision_id))];
+        const revisions = await this.sources.findEvidenceRevisions(brandId, ids, tx);
+        const byId = new Map(revisions.map((revision) => [revision.id, revision]));
+        for (const [id, locator] of locators) {
+          const source = byId.get(locator.source_revision_id.toLowerCase());
+          if (!source?.allowsPostFacts) sourceRestricted.add(id);
+          if (!source) continue;
+          if ((source.currentRevision ?? 0) > source.revision) superseded.add(id);
+          sources.set(id, {
+            file: source.originalFilename ?? source.fileName,
+            version: source.revision,
+            passageLabel: locator.passage_label,
+            page: locator.page,
+            heading: locator.heading,
+            quote: locator.quote,
+          });
+        }
+      }
+      const snapshotFacts = content.facts ?? [];
+      const evidenceIds = snapshotFacts
+        .filter(({ source }) => source !== 'user_statement')
+        .map(({ id }) => id);
+      const liveFlags =
+        version && evidenceIds.length
+          ? new Map(
+              (await this.facts.recheckForFacts(brandId, evidenceIds, tx)).map((fact) => [
+                fact.id,
+                fact.needsRecheck,
+              ]),
+            )
+          : new Map<string, boolean>();
+      return {
+        brandName: brand.name,
+        content: {
+          ...content,
+          facts: snapshotFacts.map((fact) => ({
+            ...fact,
+            needs_recheck:
+              fact.source !== 'user_statement'
+                ? (liveFlags.get(fact.id) ?? fact.needs_recheck ?? false)
+                : fact.needs_recheck || superseded.has(fact.id),
+          })),
+        },
+        version: version ?? null,
+        sourceRestricted,
+        sources,
+        generatedAt: new Date(),
+      };
+    });
+    return renderBrandStrategy(input);
   }
   async review(
     brandId: string,
@@ -151,7 +244,8 @@ export class StrategyPackageService {
           throw new ApiError(409, 'VERSION_CONFLICT', 'A newer version has been published.');
         const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
         const reviews = await this.repository.latestReviews(brandId, tx);
-        const blockers = publishBlockers(answers, reviews, latest?.content ?? null);
+        const facts = await this.facts.list(brandId, 'confirmed', tx);
+        const blockers = publishBlockers(answers, reviews, latest?.content ?? null, facts);
         if (blockers.some((b) => b.code !== 'NO_CHANGES'))
           throw new ApiError(409, 'PUBLISH_BLOCKED', 'The package is not ready to publish.');
         if (blockers.length)
@@ -160,10 +254,16 @@ export class StrategyPackageService {
             'NOTHING_TO_PUBLISH',
             'Nothing has changed since the latest version.',
           );
+        const content = buildPackageContent(answers, reviews, facts.map(serializeFact));
+        const locators = factSourceLocators(facts);
+        if (Object.keys(locators).length) content.fact_sources = locators;
         return this.serializeVersion(
           await this.repository.insertVersion(
             brandId,
-            { number: body.expected_version + 1, content: buildPackageContent(answers, reviews) },
+            {
+              number: body.expected_version + 1,
+              content,
+            },
             tx,
           ),
         );
@@ -209,6 +309,11 @@ export class StrategyPackageService {
       published_at: row.publishedAt.toISOString(),
       sections: row.content.sections,
       gaps: row.content.gaps,
+      facts: (row.content.facts ?? []).map((fact) => ({
+        ...fact,
+        evidence_id: fact.evidence_id ?? null,
+        needs_recheck: fact.needs_recheck ?? false,
+      })),
     };
   }
 }

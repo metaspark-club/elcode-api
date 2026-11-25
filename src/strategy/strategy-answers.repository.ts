@@ -22,6 +22,21 @@ export class StrategyAnswersRepository {
       .orderBy(strategyAnswerRevisions.questionId, desc(strategyAnswerRevisions.revision));
   }
 
+  async getCurrent(brandId: string, questionId: string, db: DbExecutor = this.db) {
+    const [row] = await db
+      .select()
+      .from(strategyAnswerRevisions)
+      .where(
+        and(
+          eq(strategyAnswerRevisions.brandId, brandId),
+          eq(strategyAnswerRevisions.questionId, questionId),
+        ),
+      )
+      .orderBy(desc(strategyAnswerRevisions.revision))
+      .limit(1);
+    return row;
+  }
+
   async append(
     brandId: string,
     data: { questionId: string; expectedRevision: number; state: AnswerState; value: AnswerValue },

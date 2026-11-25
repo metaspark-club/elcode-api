@@ -10,6 +10,8 @@ import { parseConfig } from '../src/config/config.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import { DATABASE } from '../src/db/db.js';
 import type { Db } from '../src/db/db.js';
+import { facts } from '../src/db/schema/facts.js';
+import { sourceFiles, sourceRevisions } from '../src/db/schema/sources.js';
 import {
   strategyAnswerRevisions,
   strategyPackageVersions,
@@ -26,6 +28,7 @@ const versionSchema = z.object({
   number: z.number(),
   published_at: z.string(),
   gaps: z.array(z.string()),
+  facts: z.array(z.unknown()),
   sections: z.array(
     z.object({
       section_id: z.string(),
@@ -74,6 +77,7 @@ describe('strategy review and publishing against the real database', () => {
   let brands: BrandsRepository;
   let validateResponses: () => void;
   const path = (id: string) => `/brands/${id}/strategy`;
+  const download = (id: string) => request(app.getHttpServer()).get(`${path(id)}/export.md`);
   const createBrand = () =>
     brands.create({ name: 'Review brand', slug: `package-${randomUUID()}` });
   const review = (id: string, sectionId = 's1', revisions = pins(section(sectionId))) =>
@@ -471,6 +475,291 @@ describe('strategy review and publishing against the real database', () => {
     }
     expect(await db.select().from(strategyPackageVersions).where(scope)).toHaveLength(1);
   });
+  it('freezes confirmed facts in the same immutable version as the answers', async () => {
+    const { id: brand } = await createBrand();
+    const { id: other } = await createBrand();
+    await prepare(brand);
+
+    const http = () => request(app.getHttpServer());
+    const factsPath = (owner: string) => `/brands/${owner}/facts`;
+    const addDraft = async (owner: string, statement: string) => {
+      const response = await http()
+        .post(factsPath(owner))
+        .send({ statement, type: 'offer' })
+        .expect(201);
+      return z.object({ id: z.uuid() }).parse(response.body).id;
+    };
+    function snapshotFact(body: unknown) {
+      const { in_conflict, ...fact } = z.looseObject({ in_conflict: z.literal(false) }).parse(body);
+      expect(in_conflict).toBe(false);
+      return fact;
+    }
+    const confirm = async (owner: string, id: string, usage: object) => {
+      const response = await http()
+        .post(`${factsPath(owner)}/${id}/confirm`)
+        .send({ expected_revision: 1, ...usage })
+        .expect(200);
+      return snapshotFact(response.body);
+    };
+    const internalId = await addDraft(brand, 'Private staff policy');
+    const internal = await confirm(brand, internalId, { public_use: 'internal' });
+    const conditional = await confirm(brand, await addDraft(brand, 'Past trial offer'), {
+      public_use: 'conditional',
+      condition: 'Available during staffed hours',
+      valid_from: '2020-01-01',
+      valid_to: '2020-01-31',
+    });
+    const publicFact = await confirm(brand, await addDraft(brand, 'Current trial offer'), {
+      public_use: 'yes',
+    });
+    await addDraft(brand, 'Still a draft');
+    await confirm(other, await addDraft(other, 'Another brand offer'), { public_use: 'yes' });
+
+    const v1 = versionSchema.parse((await publish(brand).expect(201)).body);
+    expect(v1.facts).toEqual([internal, conditional, publicFact]);
+    const scope = and(
+      eq(strategyPackageVersions.brandId, brand),
+      eq(strategyPackageVersions.number, 1),
+    );
+    const [stored] = await db.select().from(strategyPackageVersions).where(scope);
+    expect(stored?.content.facts).toEqual(v1.facts);
+
+    const changed = await http()
+      .patch(`${factsPath(brand)}/${internalId}`)
+      .send({ expected_revision: 2, statement: 'Updated staff policy', public_use: 'yes' })
+      .expect(200);
+    const status = () =>
+      http()
+        .get(`${path(brand)}/package`)
+        .expect(200);
+    expect((await status()).body).toMatchObject({
+      draft_changed: true,
+      can_publish: true,
+      blockers: [],
+    });
+    const v2 = versionSchema.parse((await publish(brand, 1).expect(201)).body);
+    expect(v2.facts).toEqual([snapshotFact(changed.body), conditional, publicFact]);
+    expect((await status()).body).toMatchObject({
+      draft_changed: false,
+      can_publish: false,
+      blockers: [{ code: 'NO_CHANGES' }],
+    });
+
+    const immutable = {
+      cause: { code: '55000', message: 'Published strategy package versions are immutable' },
+    };
+    await expect(
+      db
+        .update(strategyPackageVersions)
+        .set({
+          content: sql`jsonb_set(${strategyPackageVersions.content}, '{facts,0,statement}', '"tampered"')`,
+        })
+        .where(scope),
+    ).rejects.toMatchObject(immutable);
+    await expect(
+      db
+        .update(strategyPackageVersions)
+        .set({ content: sql`${strategyPackageVersions.content} #- '{facts,0}'` })
+        .where(scope),
+    ).rejects.toMatchObject(immutable);
+    await expect(db.delete(strategyPackageVersions).where(scope)).rejects.toMatchObject(immutable);
+    expect(
+      (
+        await http()
+          .get(`${path(brand)}/versions/1`)
+          .expect(200)
+      ).body,
+    ).toEqual(v1);
+  });
+
+  it('reads older versions without fact snapshots as having no facts', async () => {
+    const { id: brand } = await createBrand();
+    await prepare(brand);
+    await publish(brand).expect(201);
+    const [row] = await db
+      .select()
+      .from(strategyPackageVersions)
+      .where(eq(strategyPackageVersions.brandId, brand));
+    if (!row) throw new Error('Missing published version');
+    const { schema_version, sections, gaps } = row.content;
+    await db.insert(strategyPackageVersions).values({
+      brandId: brand,
+      number: 2,
+      content: { schema_version, sections, gaps },
+    });
+    const http = () => request(app.getHttpServer());
+    const version = await http()
+      .get(`${path(brand)}/versions/2`)
+      .expect(200);
+    expect(versionSchema.parse(version.body).facts).toEqual([]);
+    expect((await download(brand).expect(200)).text).toContain('No confirmed facts.');
+    const status = await http()
+      .get(`${path(brand)}/package`)
+      .expect(200);
+    expect(status.body).toMatchObject({ draft_changed: false, blockers: [{ code: 'NO_CHANGES' }] });
+  });
+
+  it('downloads the draft with current reviews and rejects empty or unknown brands', async () => {
+    const { id } = await createBrand();
+    for (const unknown of [randomUUID(), 'bad']) {
+      const response = await download(unknown).expect(404);
+      expect(response.body).toMatchObject({ error: { code: 'NOT_FOUND' } });
+      expect(response.headers['content-disposition']).toBeUndefined();
+    }
+    const empty = await download(id).expect(409);
+    expect(empty.body).toMatchObject({ error: { code: 'NOTHING_TO_EXPORT' } });
+    expect(empty.headers['content-disposition']).toBeUndefined();
+    await save(id, 'B3', 0, { 'p.offer.items': [{ id: 'blank', name: '  ' }] });
+    await download(id).expect(409);
+    await fillSection(id, section('s1'));
+    await review(id).expect(200);
+    const draft = await download(id)
+      .expect(200)
+      .expect('Content-Type', 'text/markdown; charset=utf-8')
+      .expect('Content-Disposition', 'attachment; filename="brand-strategy.md"');
+    expect(draft.text).toContain('> **Draft, not published**');
+    expect(draft.text).toContain('**Review:** Reviewed with gaps');
+    expect(draft.text).toContain('**Category:** Fitness');
+    await save(id, '1.1', 1, { 's1.category.name': 'New category' }, false);
+    const edited = await download(id).expect(200);
+    expect(edited.text).toContain(
+      '## 1. Market and competitor research\n\n**Review:** Not reviewed',
+    );
+    expect(edited.text).toContain('New category');
+  });
+
+  it('exports the latest publication and excludes later draft and other-brand content', async () => {
+    const { id } = await createBrand();
+    const { id: other } = await createBrand();
+    await prepare(id);
+    const first = versionSchema.parse((await publish(id).expect(201)).body);
+    await save(id, '1.1', 1, { 's1.category.name': 'Second version category' }, false);
+    await review(id, 's1', { ...pins(section('s1')), '1.1': 2 }).expect(200);
+    const second = versionSchema.parse((await publish(id, first.number).expect(201)).body);
+    await save(id, '1.1', 2, { 's1.category.name': 'Unpublished category' }, false);
+    await save(other, 'B1', 0, { 'p.name.display': 'Other workspace name' }, false);
+    const exported = await download(id).expect(200);
+    expect(exported.text).toContain('**Version:** 2');
+    expect(exported.text).toContain(`**Published:** ${second.published_at}`);
+    expect(exported.text).toContain('Second version category');
+    expect(exported.text).not.toMatch(
+      /Draft, not published|Unpublished category|Other workspace name/,
+    );
+    const otherDraft = await download(other).expect(200);
+    expect(otherDraft.text).toContain('Other workspace name');
+    expect(otherDraft.text).not.toContain('Second version category');
+  });
+
+  it('uses frozen fact locators and resolves only same-brand source revisions', async () => {
+    const { id } = await createBrand();
+    const { id: other } = await createBrand();
+    await prepare(id);
+    const addSource = async (brandId: string, filename: string) => {
+      const fileId = randomUUID();
+      const revisionId = randomUUID();
+      await db.insert(sourceFiles).values({
+        id: fileId,
+        brandId,
+        name: filename,
+        kind: 'document',
+        currentRevision: 1,
+      });
+      await db.insert(sourceRevisions).values([
+        {
+          id: revisionId,
+          brandId,
+          fileId,
+          revision: 1,
+          originalFilename: filename,
+          sizeBytes: 42,
+          mimeType: 'application/pdf',
+          sha256: 'a'.repeat(64),
+          uploadKey: 'private-upload-' + fileId,
+          s3Key: 'private-s3-' + fileId,
+          processingState: 'stored',
+        },
+        {
+          brandId,
+          fileId,
+          revision: 2,
+          originalFilename: 'new-' + filename,
+          sizeBytes: 42,
+          mimeType: 'application/pdf',
+          sha256: 'b'.repeat(64),
+          uploadKey: 'private-new-upload-' + fileId,
+          s3Key: 'private-new-s3-' + fileId,
+          processingState: 'stored',
+        },
+      ]);
+      return { fileId, revisionId };
+    };
+    const source = await addSource(id, 'programme.pdf');
+    const otherSource = await addSource(other, 'other-programme.pdf');
+    const [confirmed] = await db
+      .insert(facts)
+      .values([
+        {
+          brandId: id,
+          statement: 'Weekly coaching is available.',
+          type: 'offer',
+          status: 'confirmed',
+          publicUse: 'yes',
+          sourceLocator: {
+            source_revision_id: source.revisionId,
+            page: 2,
+            quote: 'We offer weekly coaching.',
+          },
+        },
+        {
+          brandId: id,
+          statement: 'Teams can book a consultation.',
+          type: 'offer',
+          status: 'confirmed',
+          publicUse: 'internal',
+          sourceLocator: {
+            source_revision_id: otherSource.revisionId,
+            page: 3,
+            quote: 'Other programme quote.',
+          },
+        },
+        { brandId: other, statement: 'Other workspace fact.', type: 'offer', status: 'confirmed' },
+        { brandId: id, statement: 'Unconfirmed claim.', type: 'offer' },
+      ])
+      .returning();
+    if (!confirmed) throw new Error('Missing fact fixture');
+    const verifyFactAndSource = (output: string) => {
+      expect(output).toContain('Weekly coaching is available.');
+      expect(output).toContain(confirmed.id);
+      expect(output).toContain('**Source:** programme.pdf, version 1');
+      expect(output).toContain('**Page:** 2');
+      expect(output).toContain('> We offer weekly coaching.');
+      expect(output).not.toMatch(
+        /Other programme quote|other-programme|private-s3|Other workspace fact|Unconfirmed claim/,
+      );
+      expect(output).not.toContain(source.revisionId);
+    };
+    const draft = await download(id).expect(200);
+    verifyFactAndSource(draft.text);
+    expect(draft.text).not.toContain('Needs re-check');
+    await publish(id).expect(201);
+    await db
+      .update(facts)
+      .set({
+        statement: 'New private wording',
+        sourceLocator: null,
+        revision: 2,
+      })
+      .where(and(eq(facts.id, confirmed.id), eq(facts.brandId, id)));
+    await db
+      .update(sourceFiles)
+      .set({ currentRevision: 2 })
+      .where(and(eq(sourceFiles.id, source.fileId), eq(sourceFiles.brandId, id)));
+    const exported = await download(id).expect(200);
+    verifyFactAndSource(exported.text);
+    expect(exported.text).toContain('**Needs re-check.**');
+    expect(exported.text).not.toMatch(/New private wording|new-programme/);
+  });
+
   it('never shows or changes another brand reviews or versions', async () => {
     const a = await createBrand();
     const b = await createBrand();

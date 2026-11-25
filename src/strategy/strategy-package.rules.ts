@@ -1,5 +1,7 @@
+import type { PublicFact } from '../knowledge/facts.response.js';
 import { strategySections } from './question-catalog.js';
 import type { AnswerState, AnswerValue, Section } from './question-fields.js';
+import type { FactSourceLocators } from './strategy-export.sources.js';
 
 export const reviewableSectionIds = ['s1', 's2', 's3', 's4', 's5', 's6', 's7'] as const;
 export type ReviewableSectionId = (typeof reviewableSectionIds)[number];
@@ -22,6 +24,8 @@ export type PublishBlocker =
   | { code: 'BASICS_INCOMPLETE'; question_id: string }
   | { code: 'SECTION_NOT_REVIEWED'; section_id: string }
   | { code: 'NO_CHANGES' };
+type AddedFactFields = 'evidence_id' | 'needs_recheck';
+type SnapshotFact = Omit<PublicFact, AddedFactFields> & Partial<Pick<PublicFact, AddedFactFields>>;
 export interface PackageContent {
   schema_version: 1;
   sections: Array<{
@@ -35,6 +39,9 @@ export interface PackageContent {
     }>;
   }>;
   gaps: string[];
+  /** Older published versions predate fact snapshots. */
+  facts?: SnapshotFact[];
+  fact_sources?: FactSourceLocators;
 }
 
 /** Every catalog question's current answer; never-saved ones as revision 0, 'empty', {}. */
@@ -115,10 +122,26 @@ export function versionRevisions(content: PackageContent): AnswerRevisions {
     content.sections.flatMap((s) => s.questions.map((q) => [q.question_id, q.revision])),
   );
 }
+type FactRevision = Pick<PublicFact, 'id' | 'revision'>;
+
+export function packageChanged(
+  answers: ReadonlyMap<string, CurrentAnswer>,
+  facts: readonly FactRevision[],
+  latest: PackageContent,
+): boolean {
+  const factRevisions = (records: readonly FactRevision[]): AnswerRevisions =>
+    Object.fromEntries(records.map(({ id, revision }) => [id, revision]));
+  return (
+    !sameRevisions(versionRevisions(latest), allRevisions(answers)) ||
+    !sameRevisions(factRevisions(latest.facts ?? []), factRevisions(facts))
+  );
+}
+
 export function publishBlockers(
   answers: ReadonlyMap<string, CurrentAnswer>,
   reviews: ReadonlyMap<string, ReviewRecord>,
   latest: PackageContent | null,
+  facts: readonly FactRevision[] = [],
 ): PublishBlocker[] {
   const blockers: PublishBlocker[] = [];
   for (const section of strategySections) {
@@ -132,29 +155,39 @@ export function publishBlockers(
       blockers.push({ code: 'SECTION_NOT_REVIEWED', section_id: section.id });
     }
   }
-  if (latest && sameRevisions(versionRevisions(latest), allRevisions(answers)))
-    blockers.push({ code: 'NO_CHANGES' });
+  if (latest && !packageChanged(answers, facts, latest)) blockers.push({ code: 'NO_CHANGES' });
   return blockers;
 }
 export function buildPackageContent(
   answers: ReadonlyMap<string, CurrentAnswer>,
   reviews: ReadonlyMap<string, ReviewRecord>,
+  facts: PublicFact[] = [],
+): PackageContent {
+  for (const section of strategySections) {
+    if (section.id !== 'basics' && !isReviewCurrent(section, answers, reviews.get(section.id)))
+      throw new Error('Section has no current review');
+  }
+  return buildDraftPackageContent(answers, reviews, facts);
+}
+
+export function buildDraftPackageContent(
+  answers: ReadonlyMap<string, CurrentAnswer>,
+  reviews: ReadonlyMap<string, ReviewRecord>,
+  facts: PublicFact[],
 ): PackageContent {
   const gaps: string[] = [];
   const sections = strategySections.map((section) => {
     const review = reviews.get(section.id);
-    if (section.id !== 'basics' && !isReviewCurrent(section, answers, review))
-      throw new Error('Section has no current review');
     return {
       section_id: section.id,
       review:
-        section.id === 'basics' || !review
-          ? null
-          : {
+        section.id !== 'basics' && review && isReviewCurrent(section, answers, review)
+          ? {
               review_id: review.id,
               reviewed_at: review.createdAt.toISOString(),
               with_gaps: review.withGaps,
-            },
+            }
+          : null,
       questions: section.questions.map((q) => {
         const answer = answers.get(q.id);
         if (!answer) throw new Error('Missing current answer');
@@ -168,5 +201,5 @@ export function buildPackageContent(
       }),
     };
   });
-  return { schema_version: 1, sections, gaps };
+  return { schema_version: 1, sections, gaps, facts };
 }

@@ -56,6 +56,7 @@ const versionSchema = z.object({
   number: z.number(),
   published_at: z.string(),
   gaps: z.array(z.string()),
+  facts: z.array(z.unknown()),
   sections: z.array(
     z.object({
       section_id: z.string(),

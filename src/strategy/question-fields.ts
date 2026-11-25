@@ -60,6 +60,16 @@ export interface Section {
 export type AnswerValue = Record<string, unknown>;
 
 const schemas = new Map<string, z.ZodType<AnswerValue>>();
+
+export function hasAnswerContent(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasAnswerContent);
+  if (isObject(value))
+    return Object.entries(value).some(([key, child]) => key !== 'id' && hasAnswerContent(child));
+  return (
+    typeof value === 'number' ||
+    (typeof value === 'string' && value.replaceAll('\u0085', ' ').trim() !== '')
+  );
+}
 const rowId = z
   .string()
   .min(1)
@@ -130,7 +140,7 @@ function rowComplete(fields: readonly Field[], row: AnswerValue): boolean {
     : fields.some((field) => hasValue(field, row[field.key]));
 }
 
-function hasValue(field: Field, value: unknown): boolean {
+export function hasValue(field: Field, value: unknown): boolean {
   if (value === undefined || value === null) return false;
   switch (field.kind) {
     case 'text':

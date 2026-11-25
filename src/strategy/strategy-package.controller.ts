@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, StreamableFile } from '@nestjs/common';
 import { ApiError } from '../common/errors/api.error.js';
 import { StrategyPackageService } from './strategy-package.service.js';
 import {
@@ -6,12 +6,24 @@ import {
   publishBody,
   reviewBody,
   sectionPath,
+  strategyExport,
   versionPath,
 } from './strategy.schemas.js';
 
 @Controller('brands/:brandId/strategy')
 export class StrategyPackageController {
   constructor(private readonly service: StrategyPackageService) {}
+
+  @Get('export.md')
+  async exportMarkdown(@Param() params: unknown) {
+    const path = answersPath.safeParse(params);
+    if (!path.success) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    const markdown = await this.service.exportMarkdown(path.data.brandId);
+    return new StreamableFile(Buffer.from(markdown, 'utf8'), {
+      type: strategyExport.mediaType + '; charset=utf-8',
+      disposition: strategyExport.disposition,
+    });
+  }
 
   @Get('package')
   packageStatus(@Param() params: unknown) {
