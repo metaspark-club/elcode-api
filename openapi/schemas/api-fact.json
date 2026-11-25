@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-fact.json",
+  "x-schema-version": 1,
+  "title": "ApiFact",
+  "description": "A team statement at its current revision, with public-use rules and UTC eligibility (D-13).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "revision",
+    "status",
+    "statement",
+    "type",
+    "source",
+    "public_use",
+    "condition",
+    "valid_from",
+    "valid_to",
+    "eligible_now",
+    "updated_at"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": ["unconfirmed", "confirmed", "retired"]
+    },
+    "statement": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "type": {
+      "enum": [
+        "offer",
+        "number",
+        "proof",
+        "policy",
+        "credential",
+        "partnership",
+        "testimonial",
+        "claim_of_belief",
+        "date"
+      ]
+    },
+    "source": {
+      "const": "user_statement"
+    },
+    "public_use": {
+      "enum": ["yes", "internal", "conditional"]
+    },
+    "condition": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "valid_from": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "valid_to": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "eligible_now": {
+      "type": "boolean"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "if": {
+    "properties": {
+      "public_use": {
+        "const": "conditional"
+      }
+    },
+    "required": ["public_use"]
+  },
+  "then": {
+    "properties": {
+      "condition": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "condition": {
+        "type": "null"
+      }
+    }
+  }
+}

@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  createFactBody,
+  updateFactBody,
+  factActionBody,
+  factsPath,
+  factPath,
+} from '../knowledge/facts.schemas.js';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
 import { createBrandBody } from '../brands/brands.schemas.js';
 import {
@@ -17,7 +24,7 @@ export interface ApiRoute {
   path: string;
   operationId: string;
   summary: string;
-  tag: 'Brands' | 'Strategy' | 'Operations' | 'Health';
+  tag: 'Brands' | 'Strategy' | 'Facts' | 'Operations' | 'Health';
   params?: z.ZodObject<Record<string, z.ZodType>>;
   body?: z.ZodType;
   responses: Readonly<Record<number, ApiSchemaName>>;
@@ -32,6 +39,65 @@ const parserErrors = {
 } as const;
 
 export const routes: readonly ApiRoute[] = [
+  {
+    method: 'get',
+    path: '/brands/{brandId}/facts',
+    operationId: 'listFacts',
+    summary: "List a brand's current facts",
+    tag: 'Facts',
+    params: factsPath,
+    responses: { 200: 'api-fact-list', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/facts',
+    operationId: 'createFact',
+    summary: 'Add a fact as a user statement',
+    tag: 'Facts',
+    params: factsPath,
+    body: createFactBody,
+    responses: { 201: 'api-fact', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'put',
+    path: '/brands/{brandId}/facts/{factId}',
+    operationId: 'updateFact',
+    summary: 'Save a new revision of a fact',
+    tag: 'Facts',
+    params: factPath,
+    body: updateFactBody,
+    responses: { 200: 'api-fact', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/facts/{factId}/confirm',
+    operationId: 'confirmFact',
+    summary: 'Confirm a fact',
+    tag: 'Facts',
+    params: factPath,
+    body: factActionBody,
+    responses: { 200: 'api-fact', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/facts/{factId}/retire',
+    operationId: 'retireFact',
+    summary: 'Retire a fact',
+    tag: 'Facts',
+    params: factPath,
+    body: factActionBody,
+    responses: { 200: 'api-fact', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/facts/{factId}/restore',
+    operationId: 'restoreFact',
+    summary: 'Restore a retired fact as unconfirmed',
+    tag: 'Facts',
+    params: factPath,
+    body: factActionBody,
+    responses: { 200: 'api-fact', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
   {
     method: 'get',
     path: '/brands/{brandId}/strategy/package',

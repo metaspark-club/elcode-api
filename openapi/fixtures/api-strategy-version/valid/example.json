@@ -272,5 +272,18 @@
       ]
     }
   ],
-  "gaps": []
+  "gaps": [],
+  "facts": [
+    {
+      "fact_id": "019a8f00-0000-7000-8000-000000000010",
+      "revision": 2,
+      "statement": "Made locally",
+      "type": "proof",
+      "source": "user_statement",
+      "public_use": "conditional",
+      "condition": "Only with permission",
+      "valid_from": "2026-01-01",
+      "valid_to": "2027-01-01"
+    }
+  ]
 }

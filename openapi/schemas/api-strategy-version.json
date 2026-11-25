@@ -3,10 +3,10 @@
   "$id": "api-strategy-version.json",
   "x-schema-version": 1,
   "title": "ApiStrategyVersion",
-  "description": "An immutable published strategy package with frozen answers, reviews and gaps.",
+  "description": "An immutable published strategy package with frozen answers, reviews, gaps and confirmed facts.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "number", "published_at", "sections", "gaps"],
+  "required": ["id", "number", "published_at", "sections", "gaps", "facts"],
   "properties": {
     "id": {
       "$ref": "uuid.json"
@@ -88,6 +88,56 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 8
+      }
+    },
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fact_id",
+          "revision",
+          "statement",
+          "type",
+          "source",
+          "public_use",
+          "condition",
+          "valid_from",
+          "valid_to"
+        ],
+        "properties": {
+          "fact_id": {
+            "$ref": "uuid.json"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "type": {
+            "$ref": "api-fact.json#/properties/type"
+          },
+          "source": {
+            "const": "user_statement"
+          },
+          "public_use": {
+            "$ref": "api-fact.json#/properties/public_use"
+          },
+          "condition": {
+            "$ref": "api-fact.json#/properties/condition"
+          },
+          "valid_from": {
+            "$ref": "api-fact.json#/properties/valid_from"
+          },
+          "valid_to": {
+            "$ref": "api-fact.json#/properties/valid_to"
+          }
+        }
       }
     }
   }

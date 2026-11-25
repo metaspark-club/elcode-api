@@ -18,7 +18,7 @@
             "code": {
               "type": "string",
               "pattern": "^[A-Z][A-Z0-9_]*$",
-              "description": "Known public codes: NOT_FOUND, BAD_REQUEST, REVISION_CONFLICT, SECTION_NOT_READY, PUBLISH_BLOCKED, NOTHING_TO_PUBLISH, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, OPERATION_FINISHED, BRAND_EXISTS, DEPENDENCIES_UNAVAILABLE, INTERNAL_SERVER_ERROR, PAYLOAD_TOO_LARGE, HTTP_ERROR. Framework HTTP status names may also be returned. New codes may be added in a minor release."
+              "description": "Known public codes: NOT_FOUND, BAD_REQUEST, REVISION_CONFLICT, FACT_RETIRED, SECTION_NOT_READY, PUBLISH_BLOCKED, NOTHING_TO_PUBLISH, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, OPERATION_FINISHED, BRAND_EXISTS, DEPENDENCIES_UNAVAILABLE, INTERNAL_SERVER_ERROR, PAYLOAD_TOO_LARGE, HTTP_ERROR. Framework HTTP status names may also be returned. New codes may be added in a minor release."
             },
             "message": {
               "type": "string"

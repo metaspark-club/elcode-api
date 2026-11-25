@@ -46,3 +46,13 @@ describe.each(apiSchemaNames)('%s', (name) => {
     }
   });
 });
+it.each(['2026-02-30', '2026-2-01', 'not-a-date'])(
+  'rejects an invalid fact date %s',
+  (valid_from) => {
+    const fact: unknown = JSON.parse(
+      readFileSync(new URL('api-fact/valid/internal-unconfirmed.json', fixturesDirectory), 'utf8'),
+    );
+    if (typeof fact !== 'object' || fact === null) throw new Error('Invalid fixture');
+    expect(apiSchemaErrors('api-fact', { ...fact, valid_from }).length).toBeGreaterThan(0);
+  },
+);

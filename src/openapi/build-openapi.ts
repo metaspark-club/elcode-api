@@ -69,6 +69,7 @@ const requestIdDescription =
 
 const pathParameterDescriptions: Readonly<Record<string, string>> = {
   brandId: 'Brand workspace UUID.',
+  factId: 'Fact UUID.',
   operationId: 'Operation UUID.',
   questionId: 'Strategy question ID from the catalog, for example `B1` or `4.3`.',
   sectionId: 'Strategy section ID, `s1` to `s7`.',
@@ -104,7 +105,7 @@ interface DocumentOperation {
  * Version of the public HTTP API (semver), independent of the package version.
  * Bump it whenever a route, request or referenced response schema changes.
  */
-export const PUBLIC_API_VERSION = '0.4.0';
+export const PUBLIC_API_VERSION = '0.5.0';
 
 /** Pure, deterministic description of the public HTTP app, independent of Nest startup. */
 export function buildOpenApi() {
@@ -171,6 +172,7 @@ export function buildOpenApi() {
     tags: [
       { name: 'Brands', description: 'Brand workspaces: list and create (D-25).' },
       { name: 'Strategy', description: 'Strategy questions and answers (D-26).' },
+      { name: 'Facts', description: 'Facts typed by the team, with public-use rules (D-13).' },
       { name: 'Operations', description: 'Background system.echo operations and proposals.' },
       { name: 'Health', description: 'Process liveness and dependency readiness.' },
     ],

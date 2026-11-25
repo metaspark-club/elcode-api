@@ -3,9 +3,10 @@ import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
 import { RevisionConflictError } from '../common/errors/persistence.errors.js';
 import { BrandsRepository } from '../db/brands.repository.js';
+import { FactsRepository } from '../knowledge/facts.repository.js';
 import type { strategyAnswerRevisions } from '../db/schema/strategy.js';
 import { findQuestion, strategyQuestions } from './question-catalog.js';
-import { answerState, answerValueSchema } from './question-fields.js';
+import { answerState, answerValueSchema, factReferences } from './question-fields.js';
 import type { AnswerState, AnswerValue } from './question-fields.js';
 import { StrategyAnswersRepository } from './strategy-answers.repository.js';
 import type { saveAnswerBody } from './strategy.schemas.js';
@@ -23,6 +24,7 @@ export class StrategyService {
   constructor(
     private readonly brands: BrandsRepository,
     private readonly repository: StrategyAnswersRepository,
+    private readonly facts: FactsRepository,
   ) {}
 
   async list(brandId: string): Promise<{ answers: PublicAnswer[] }> {
@@ -52,6 +54,12 @@ export class StrategyService {
     if (!question) throw new ApiError(404, 'NOT_FOUND', 'Question not found');
     const parsed = answerValueSchema(question).safeParse(body.value);
     if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid answer');
+    const refs = factReferences(question, parsed.data);
+    if (refs.length) {
+      const existing = await this.facts.existingIds(brandId, refs);
+      if (refs.some((id) => !existing.has(id)))
+        throw new ApiError(400, 'BAD_REQUEST', 'Unknown fact');
+    }
     try {
       return this.serialize(
         await this.repository.append(brandId, {

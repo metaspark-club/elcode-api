@@ -1,5 +1,5 @@
 import { findQuestion } from '../src/strategy/question-catalog.js';
-import { answerState, answerValueSchema } from '../src/strategy/question-fields.js';
+import { answerState, answerValueSchema, factReferences } from '../src/strategy/question-fields.js';
 import type { AnswerValue } from '../src/strategy/question-fields.js';
 
 function question(id: string) {
@@ -102,6 +102,49 @@ it('keeps proof statements empty without facts', () => {
   expect(state('4.3', { 's4.rtb': [{ id: 'r', statement: 'Proof', fact_id: null }] })).toBe(
     'empty',
   );
+});
+it('accepts UUID or null fact references, rejects invalid ids and answers a complete proof', () => {
+  const factId = '019a8f00-0000-7000-8000-000000000010';
+  for (const id of [factId, null])
+    expect(
+      answerValueSchema(question('4.3')).safeParse({
+        's4.rtb': [{ id: 'r', statement: 'Proof', fact_id: id }],
+      }).success,
+    ).toBe(true);
+  expect(
+    answerValueSchema(question('4.3')).safeParse({ 's4.rtb': [{ id: 'r', fact_id: 'not-a-uuid' }] })
+      .success,
+  ).toBe(false);
+  expect(state('4.3', { 's4.rtb': [{ id: 'r', statement: 'Proof', fact_id: factId }] })).toBe(
+    'answered',
+  );
+});
+it('collects fact references in catalog and row order, de-duplicated and ignoring null', () => {
+  const a = '019a8f00-0000-7000-8000-000000000010';
+  const b = '019a8f00-0000-7000-8000-000000000011';
+  expect(
+    factReferences(question('4.3'), {
+      's4.rtb': [
+        { id: 'a', fact_id: b },
+        { id: 'b', fact_id: null },
+        { id: 'c', fact_id: a },
+        { id: 'd', fact_id: b },
+      ],
+    }),
+  ).toEqual([b, a]);
+  const grouped = {
+    ...question('4.3'),
+    fields: [
+      {
+        kind: 'group' as const,
+        key: 'proof',
+        label: 'Proof',
+        required: true,
+        fields: question('4.3').fields,
+      },
+    ],
+  };
+  expect(factReferences(grouped, { proof: { 's4.rtb': [{ id: 'r', fact_id: a }] } })).toEqual([a]);
 });
 it('requires the hashtag maximum and both point-of-view choices for 5.6', () => {
   expect(state('5.6', { 's5.hashtags': { max: 0 }, 's5.pov': { speaker: 'we' } })).toBe('empty');

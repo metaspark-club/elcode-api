@@ -18,6 +18,7 @@ import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
 import { ProposalsRepository } from '../src/ai-integration/proposals.repository.js';
 import { OperationsService } from '../src/ai-integration/operations.service.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
+import { FactsRepository } from '../src/knowledge/facts.repository.js';
 import type { brands } from '../src/db/schema/brands.js';
 import {
   DuplicateRecordError,
@@ -180,6 +181,11 @@ describe('HTTP foundation', () => {
       })
       .overrideProvider(StrategyAnswersRepository)
       .useValue({ listCurrent: listAnswers, append: appendAnswer })
+      .overrideProvider(FactsRepository)
+      .useValue({
+        listCurrent: () => Promise.resolve([]),
+        existingIds: () => Promise.resolve(new Set()),
+      })
       .overrideProvider(InputSnapshotsRepository)
       .useValue({ insert: insertSnapshot })
       .overrideProvider(OutboxRepository)

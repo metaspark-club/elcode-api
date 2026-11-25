@@ -3,11 +3,13 @@ import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
 import { DuplicateRecordError } from '../common/errors/persistence.errors.js';
 import { BrandsRepository } from '../db/brands.repository.js';
+import { FactsRepository } from '../knowledge/facts.repository.js';
 import type { strategyPackageVersions } from '../db/schema/strategy.js';
 import { StrategyAnswersRepository } from './strategy-answers.repository.js';
 import { StrategyPackageRepository } from './strategy-package.repository.js';
 import {
-  allRevisions,
+  draftChanged,
+  readPackageContent,
   buildPackageContent,
   currentAnswers,
   findReviewableSection,
@@ -19,7 +21,6 @@ import {
   sectionHasGaps,
   sectionRevisions,
   sectionStatus,
-  versionRevisions,
 } from './strategy-package.rules.js';
 import type {
   AnswerRevisions,
@@ -42,6 +43,7 @@ export interface PublicVersion {
   published_at: string;
   sections: PackageContent['sections'];
   gaps: string[];
+  facts: PackageContent['facts'];
 }
 export interface PublicSectionReview {
   review_id: string;
@@ -70,18 +72,23 @@ export class StrategyPackageService {
     private readonly brands: BrandsRepository,
     private readonly answers: StrategyAnswersRepository,
     private readonly repository: StrategyPackageRepository,
+    private readonly facts: FactsRepository,
   ) {}
 
   async packageStatus(brandId: string): Promise<PublicPackageStatus> {
     if (!(await this.brands.getById(brandId, brandId)))
       throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
     // One snapshot, so the statuses, blockers and latest version agree with each other.
-    const { answers, reviews, latest } = await this.repository.repeatableRead(async (tx) => ({
-      answers: currentAnswers(await this.answers.listCurrent(brandId, tx)),
-      reviews: await this.repository.latestReviews(brandId, tx),
-      latest: await this.repository.latestVersion(brandId, tx),
-    }));
-    const blockers = publishBlockers(answers, reviews, latest?.content ?? null);
+    const { answers, reviews, latest, facts } = await this.repository.repeatableRead(
+      async (tx) => ({
+        answers: currentAnswers(await this.answers.listCurrent(brandId, tx)),
+        reviews: await this.repository.latestReviews(brandId, tx),
+        latest: await this.repository.latestVersion(brandId, tx),
+        facts: new Map((await this.facts.listCurrent(brandId, tx)).map((row) => [row.factId, row])),
+      }),
+    );
+    const content = latest ? readPackageContent(latest.content) : null;
+    const blockers = publishBlockers(answers, reviews, facts, content);
     return {
       sections: reviewableSectionIds.map((id) => {
         const section = findReviewableSection(id);
@@ -99,8 +106,7 @@ export class StrategyPackageService {
       latest_version: latest
         ? { id: latest.id, number: latest.number, published_at: latest.publishedAt.toISOString() }
         : null,
-      draft_changed:
-        !latest || !sameRevisions(allRevisions(answers), versionRevisions(latest.content)),
+      draft_changed: draftChanged(answers, facts, content),
       can_publish: blockers.length === 0,
       blockers,
     };
@@ -151,7 +157,15 @@ export class StrategyPackageService {
           throw new ApiError(409, 'VERSION_CONFLICT', 'A newer version has been published.');
         const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
         const reviews = await this.repository.latestReviews(brandId, tx);
-        const blockers = publishBlockers(answers, reviews, latest?.content ?? null);
+        const facts = new Map(
+          (await this.facts.listCurrent(brandId, tx)).map((row) => [row.factId, row]),
+        );
+        const blockers = publishBlockers(
+          answers,
+          reviews,
+          facts,
+          latest ? readPackageContent(latest.content) : null,
+        );
         if (blockers.some((b) => b.code !== 'NO_CHANGES'))
           throw new ApiError(409, 'PUBLISH_BLOCKED', 'The package is not ready to publish.');
         if (blockers.length)
@@ -163,7 +177,10 @@ export class StrategyPackageService {
         return this.serializeVersion(
           await this.repository.insertVersion(
             brandId,
-            { number: body.expected_version + 1, content: buildPackageContent(answers, reviews) },
+            {
+              number: body.expected_version + 1,
+              content: buildPackageContent(answers, reviews, facts),
+            },
             tx,
           ),
         );
@@ -203,12 +220,14 @@ export class StrategyPackageService {
     };
   }
   private serializeVersion(row: typeof strategyPackageVersions.$inferSelect): PublicVersion {
+    const content = readPackageContent(row.content);
     return {
       id: row.id,
       number: row.number,
       published_at: row.publishedAt.toISOString(),
-      sections: row.content.sections,
-      gaps: row.content.gaps,
+      sections: content.sections,
+      gaps: content.gaps,
+      facts: content.facts,
     };
   }
 }

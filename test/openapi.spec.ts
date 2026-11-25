@@ -5,6 +5,13 @@ import { apiSchema, descriptionFile, withoutIdentity } from '../src/openapi/api-
 import { COMPONENT_REF } from '../src/openapi/build-openapi.js';
 import { createBody } from '../src/ai-integration/operations.schemas.js';
 import { createBrandBody } from '../src/brands/brands.schemas.js';
+import {
+  createFactBody,
+  updateFactBody,
+  factActionBody,
+  factPath,
+  factsPath,
+} from '../src/knowledge/facts.schemas.js';
 import { operationStates, proposalStates } from '../src/ai-integration/state-machines.js';
 import { buildOpenApi } from '../src/openapi/build-openapi.js';
 import { routes } from '../src/openapi/routes.js';
@@ -130,10 +137,25 @@ it('describes every path parameter', () => {
   const names = new Set(parameters.map((parameter) => parameter.name));
   expect([...names].sort()).toEqual([
     'brandId',
+    'factId',
     'operationId',
     'questionId',
     'sectionId',
     'versionNumber',
   ]);
   for (const parameter of parameters) expect(parameter.description.trim()).not.toBe('');
+});
+it('shares the exact fact schemas with the controller', () => {
+  expect(routes.find((r) => r.operationId === 'listFacts')?.params).toBe(factsPath);
+  const create = routes.find((r) => r.operationId === 'createFact');
+  expect(create?.params).toBe(factsPath);
+  expect(create?.body).toBe(createFactBody);
+  const update = routes.find((r) => r.operationId === 'updateFact');
+  expect(update?.params).toBe(factPath);
+  expect(update?.body).toBe(updateFactBody);
+  for (const operationId of ['confirmFact', 'retireFact', 'restoreFact']) {
+    const route = routes.find((r) => r.operationId === operationId);
+    expect(route?.params).toBe(factPath);
+    expect(route?.body).toBe(factActionBody);
+  }
 });
