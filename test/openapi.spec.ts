@@ -5,9 +5,27 @@ import { apiSchema, descriptionFile, withoutIdentity } from '../src/openapi/api-
 import { COMPONENT_REF } from '../src/openapi/build-openapi.js';
 import { createBody } from '../src/ai-integration/operations.schemas.js';
 import { createBrandBody } from '../src/brands/brands.schemas.js';
+import {
+  confirmEvidenceBody,
+  evidenceDecisionBody,
+  evidencePath,
+  evidenceQuery,
+} from '../src/knowledge/evidence-review.schemas.js';
+import { factsQuery } from '../src/knowledge/facts.schemas.js';
 import { operationStates, proposalStates } from '../src/ai-integration/state-machines.js';
 import { buildOpenApi } from '../src/openapi/build-openapi.js';
 import { routes } from '../src/openapi/routes.js';
+import {
+  createNoteBody,
+  createSourceBody,
+  listSourcesQuery,
+  putSourceUsageBody,
+  replaceSourceBody,
+  replacementTextBody,
+  sourceFilePath,
+  sourceRevisionPath,
+  sourcesPath,
+} from '../src/sources/sources.schemas.js';
 import {
   answerPath,
   answersPath,
@@ -61,6 +79,7 @@ it('references the API response schemas and the echo input without copying their
   for (const path of Object.values(document.paths)) {
     for (const operation of Object.values(path)) {
       for (const response of Object.values(operation.responses)) {
+        if (!('application/json' in response.content)) continue;
         const schema = response.content['application/json'].schema;
         expect(Object.keys(schema)).toEqual(['$ref']);
         expect(schema.$ref).toMatch(/^#\/components\/schemas\/api-[a-z-]+$/);
@@ -110,7 +129,7 @@ it('shares the exact strategy schemas with the controller', () => {
   expect(routes.find((entry) => entry.operationId === 'getStrategyVersion')?.params).toBe(
     versionPath,
   );
-  for (const operationId of ['getStrategyPackage', 'listStrategyVersions']) {
+  for (const operationId of ['getStrategyPackage', 'listStrategyVersions', 'exportBrandStrategy']) {
     expect(routes.find((entry) => entry.operationId === operationId)?.params).toBe(answersPath);
   }
   const save = routes.find((entry) => entry.operationId === 'saveStrategyAnswer');
@@ -119,6 +138,23 @@ it('shares the exact strategy schemas with the controller', () => {
   expect(routes.find((entry) => entry.operationId === 'listStrategyAnswers')?.params).toBe(
     answersPath,
   );
+});
+
+it('describes the Markdown attachment and its JSON error responses', () => {
+  const route = buildOpenApi().paths['/brands/{brandId}/strategy/export.md']?.get;
+  expect(route?.responses[200]).toMatchObject({
+    content: { 'text/markdown': { schema: { type: 'string' } } },
+    headers: {
+      'Content-Disposition': {
+        schema: { type: 'string', const: 'attachment; filename="brand-strategy.md"' },
+      },
+    },
+  });
+  for (const status of [404, 409]) {
+    expect(route?.responses[status]).toMatchObject({
+      content: { 'application/json': { schema: { $ref: `${COMPONENT_REF}api-error` } } },
+    });
+  }
 });
 
 it('describes every path parameter', () => {
@@ -130,10 +166,73 @@ it('describes every path parameter', () => {
   const names = new Set(parameters.map((parameter) => parameter.name));
   expect([...names].sort()).toEqual([
     'brandId',
+    'conflictId',
+    'evidenceId',
+    'factId',
+    'fileId',
+    'followUpId',
     'operationId',
     'questionId',
+    'revision',
     'sectionId',
+    'suggestionId',
     'versionNumber',
   ]);
   for (const parameter of parameters) expect(parameter.description.trim()).not.toBe('');
+});
+
+it('describes the optional facts query filters from the controller schema', () => {
+  expect(routes.find((entry) => entry.operationId === 'listFacts')?.query).toBe(factsQuery);
+  const parameters = buildOpenApi().paths['/brands/{brandId}/facts']?.get?.parameters.filter(
+    (parameter) => parameter.in === 'query',
+  );
+  expect(parameters).toMatchObject([
+    { name: 'status', required: false, schema: { enum: ['draft', 'confirmed'] } },
+    { name: 'eligible', required: false, schema: { const: 'true' } },
+  ]);
+});
+
+it('shares the source transport schemas and documents the archive filter', () => {
+  const operations = new Map(routes.map((route) => [route.operationId, route]));
+  expect(operations.get('createSourceFile')?.params).toBe(sourcesPath);
+  expect(operations.get('createSourceFile')?.body).toBe(createSourceBody);
+  expect(operations.get('createSourceRevision')?.params).toBe(sourceFilePath);
+  expect(operations.get('createSourceRevision')?.body).toBe(replaceSourceBody);
+  expect(operations.get('createSourceNote')?.params).toBe(sourcesPath);
+  expect(operations.get('createSourceNote')?.body).toBe(createNoteBody);
+  expect(operations.get('completeSourceRevision')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('getSourceDownload')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('listSourceProcessing')?.params).toBe(sourcesPath);
+  expect(operations.get('listSourcePassages')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('listSourceEvidence')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('getPhotoDescription')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('replaceSourceText')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('replaceSourceText')?.body).toBe(replacementTextBody);
+  expect(operations.get('retrySourceProcessing')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('listSourceFiles')?.query).toBe(listSourcesQuery);
+  const filter = buildOpenApi().paths['/brands/{brandId}/files']?.get?.parameters.find(
+    (parameter) => parameter.name === 'archived',
+  );
+  expect(filter).toMatchObject({
+    in: 'query',
+    required: false,
+    schema: { enum: ['true', 'false'] },
+  });
+});
+
+it('shares the usage decision and file review queue transport schemas', () => {
+  const operations = new Map(routes.map((route) => [route.operationId, route]));
+  expect(operations.get('getSourceUsage')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('putSourceUsage')?.params).toBe(sourceRevisionPath);
+  expect(operations.get('putSourceUsage')?.body).toBe(putSourceUsageBody);
+  expect(operations.get('listSourceReviewQueue')?.params).toBe(sourcesPath);
+});
+
+it('shares evidence review schemas with the controller', () => {
+  const operations = new Map(routes.map((route) => [route.operationId, route]));
+  expect(operations.get('listBrandEvidence')?.query).toBe(evidenceQuery);
+  expect(operations.get('confirmEvidence')?.params).toBe(evidencePath);
+  expect(operations.get('confirmEvidence')?.body).toBe(confirmEvidenceBody);
+  expect(operations.get('rejectEvidence')?.body).toBe(evidenceDecisionBody);
+  expect(operations.get('reopenEvidence')?.body).toBe(evidenceDecisionBody);
 });

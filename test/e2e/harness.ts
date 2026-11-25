@@ -32,12 +32,13 @@ export async function poll<T>(
   read: () => Promise<T>,
   matches: (value: T) => boolean,
   timeout: number,
+  intervalMs = 25,
 ) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const value = await read();
     if (matches(value)) return value;
-    await sleep(25);
+    await sleep(intervalMs);
   }
   throw new Error(`Condition did not become true within ${String(timeout)} ms`);
 }
@@ -138,9 +139,14 @@ export class PipelineHarness {
   private mockPort?: number;
   private mockEnv: NodeJS.ProcessEnv = {};
 
-  async start(env: NodeJS.ProcessEnv = {}, mockEnv: NodeJS.ProcessEnv = {}) {
+  async start(
+    env: NodeJS.ProcessEnv = {},
+    mockEnv: NodeJS.ProcessEnv = {},
+    externalAiUrl?: string,
+  ) {
     this.mockEnv = mockEnv;
-    await this.startMock();
+    if (externalAiUrl) this.mockUrl = externalAiUrl;
+    else await this.startMock();
     const apiPort = await freePort();
     this.apiUrl = `http://127.0.0.1:${String(apiPort)}`;
     this.api = startChild('main', { ...env, PORT: String(apiPort), AI_SERVICE_URL: this.mockUrl });
@@ -220,11 +226,19 @@ export class PipelineHarness {
     }
   }
 
-  request(path = '', init?: RequestInit, brandId = EL_OS_BRAND_ID) {
-    return fetch(`${this.apiUrl}/brands/${brandId}/operations${path}`, {
+  apiRequest(path: string, init?: RequestInit) {
+    return fetch(`${this.apiUrl}${path}`, {
       ...init,
       signal: AbortSignal.timeout(3_000),
     });
+  }
+
+  requestBrand(brandId: string, path: string, init?: RequestInit) {
+    return this.apiRequest(`/brands/${brandId}${path}`, init);
+  }
+
+  request(path = '', init?: RequestInit, brandId = EL_OS_BRAND_ID) {
+    return this.requestBrand(brandId, `/operations${path}`, init);
   }
 
   submit(body: unknown, brandId = EL_OS_BRAND_ID) {
