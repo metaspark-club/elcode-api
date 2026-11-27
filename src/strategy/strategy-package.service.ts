@@ -12,6 +12,7 @@ import { StrategyAnswersRepository } from './strategy-answers.repository.js';
 import { StrategyPackageRepository } from './strategy-package.repository.js';
 import {
   draftChanged,
+  linkedFileIds,
   readPackageContent,
   buildDraftPackageContent,
   buildPackageContent,
@@ -49,6 +50,7 @@ export interface PublicVersion {
   sections: PackageContent['sections'];
   gaps: string[];
   facts: PackageContent['facts'];
+  assets: PackageContent['assets'];
 }
 export interface PublicSectionReview {
   review_id: string;
@@ -85,16 +87,28 @@ export class StrategyPackageService {
     if (!(await this.brands.getById(brandId, brandId)))
       throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
     // One snapshot, so the statuses, blockers and latest version agree with each other.
-    const { answers, reviews, latest, facts } = await this.repository.repeatableRead(
-      async (tx) => ({
-        answers: currentAnswers(await this.answers.listCurrent(brandId, tx)),
-        reviews: await this.repository.latestReviews(brandId, tx),
-        latest: await this.repository.latestVersion(brandId, tx),
-        facts: new Map((await this.facts.list(brandId, undefined, tx)).map((row) => [row.id, row])),
-      }),
+    const { answers, reviews, latest, facts, assets } = await this.repository.repeatableRead(
+      async (tx) => {
+        const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
+        const assets = new Map(
+          (await this.sources.linkedFiles(brandId, linkedFileIds(answers), tx)).map((r) => [
+            r.file.id,
+            r,
+          ]),
+        );
+        return {
+          answers,
+          assets,
+          reviews: await this.repository.latestReviews(brandId, tx),
+          latest: await this.repository.latestVersion(brandId, tx),
+          facts: new Map(
+            (await this.facts.list(brandId, undefined, tx)).map((row) => [row.id, row]),
+          ),
+        };
+      },
     );
     const content = latest ? readPackageContent(latest.content) : null;
-    const blockers = publishBlockers(answers, reviews, facts, content);
+    const blockers = publishBlockers(answers, reviews, facts, assets, content);
     return {
       sections: reviewableSectionIds.map((id) => {
         const section = findReviewableSection(id);
@@ -112,7 +126,7 @@ export class StrategyPackageService {
       latest_version: latest
         ? { id: latest.id, number: latest.number, published_at: latest.publishedAt.toISOString() }
         : null,
-      draft_changed: draftChanged(answers, facts, content),
+      draft_changed: draftChanged(answers, facts, assets, content),
       can_publish: blockers.length === 0,
       blockers,
     };
@@ -132,11 +146,17 @@ export class StrategyPackageService {
         content = readPackageContent(version.content);
       } else {
         const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
+        const assets = new Map(
+          (await this.sources.linkedFiles(brandId, linkedFileIds(answers), tx)).map((r) => [
+            r.file.id,
+            r,
+          ]),
+        );
         const reviews = await this.repository.latestReviews(brandId, tx);
         const facts = new Map(
           (await this.facts.list(brandId, 'confirmed', tx)).map((row) => [row.id, row]),
         );
-        content = buildDraftPackageContent(answers, reviews, facts);
+        content = buildDraftPackageContent(answers, reviews, facts, assets);
         if (!hasStrategyAnswers(content))
           throw new ApiError(409, 'NOTHING_TO_EXPORT', 'Add a strategy answer before exporting.');
       }
@@ -244,6 +264,12 @@ export class StrategyPackageService {
         if ((latest?.number ?? 0) !== body.expected_version)
           throw new ApiError(409, 'VERSION_CONFLICT', 'A newer version has been published.');
         const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
+        const assets = new Map(
+          (await this.sources.linkedFiles(brandId, linkedFileIds(answers), tx)).map((r) => [
+            r.file.id,
+            r,
+          ]),
+        );
         const reviews = await this.repository.latestReviews(brandId, tx);
         const facts = new Map(
           (await this.facts.list(brandId, undefined, tx)).map((row) => [row.id, row]),
@@ -252,6 +278,7 @@ export class StrategyPackageService {
           answers,
           reviews,
           facts,
+          assets,
           latest ? readPackageContent(latest.content) : null,
         );
         if (blockers.some((b) => b.code !== 'NO_CHANGES'))
@@ -267,7 +294,7 @@ export class StrategyPackageService {
             brandId,
             {
               number: body.expected_version + 1,
-              content: buildPackageContent(answers, reviews, facts),
+              content: buildPackageContent(answers, reviews, facts, assets),
             },
             tx,
           ),
@@ -316,6 +343,7 @@ export class StrategyPackageService {
       sections: content.sections,
       gaps: content.gaps,
       facts: content.facts,
+      assets: content.assets,
     };
   }
 }

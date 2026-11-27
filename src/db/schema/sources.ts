@@ -35,7 +35,7 @@ export const sourceFiles = pgTable(
   (t) => [
     unique('source_files_brand_id_unique').on(t.brandId, t.id),
     index('source_files_brand_archive_idx').on(t.brandId, t.archived, t.createdAt, t.id),
-    check('source_files_kind_check', sql`${t.kind} in ('document', 'photo', 'note')`),
+    check('source_files_kind_check', sql`${t.kind} in ('document', 'photo', 'font', 'note')`),
     check('source_files_current_revision_check', sql`${t.currentRevision} >= 1`),
   ],
 );

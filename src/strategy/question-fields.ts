@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { uuid } from '../ai-integration/operations.schemas.js';
+import type { SourceKind } from '../sources/sources.rules.js';
 
 export const answerStates = ['empty', 'answered', 'decide_later', 'suggested', 'conflict'] as const;
 export type AnswerState = (typeof answerStates)[number];
@@ -44,7 +45,7 @@ export type Field =
       multiple: boolean;
     })
   | (FieldBase & { kind: 'fact' })
-  | (FieldBase & { kind: 'asset' });
+  | (FieldBase & { kind: 'asset'; accepts: 'image' | 'font' });
 
 export interface Question {
   id: string;
@@ -117,7 +118,7 @@ function fieldSchema(field: Field): z.ZodType {
     case 'fact':
       return uuid.nullable();
     case 'asset':
-      return z.null();
+      return uuid.nullable();
   }
 }
 
@@ -178,7 +179,7 @@ export function hasValue(field: Field, value: unknown): boolean {
     case 'fact':
       return typeof value === 'string';
     case 'asset':
-      return false;
+      return typeof value === 'string';
   }
 }
 
@@ -211,4 +212,36 @@ export function factReferences(question: Question, value: AnswerValue): string[]
   };
   walk(question.fields, value);
   return [...ids];
+}
+
+export interface AssetReference {
+  file_id: string;
+  accepts: 'image' | 'font';
+}
+/** Walk catalog fields, preserving the first appearance of each linked file. */
+export function assetReferences(question: Question, value: AnswerValue): AssetReference[] {
+  const links = new Map<string, AssetReference>();
+  const walk = (fields: readonly Field[], object: AnswerValue) => {
+    for (const field of fields) {
+      const child = object[field.key];
+      if (field.kind === 'asset' && typeof child === 'string' && !links.has(child))
+        links.set(child, { file_id: child, accepts: field.accepts });
+      if (field.kind === 'group' && isObject(child)) walk(field.fields, child);
+      if (field.kind === 'list' && Array.isArray(child))
+        for (const row of child) if (isObject(row)) walk(field.fields, row);
+    }
+  };
+  walk(question.fields, value);
+  return [...links.values()];
+}
+
+export function assetLinkError(
+  link: AssetReference,
+  file: { kind: SourceKind; archived: boolean } | undefined,
+): string | undefined {
+  if (!file) return 'Unknown file';
+  if (file.archived) return 'File is archived';
+  if (link.accepts === 'image' && file.kind !== 'photo') return 'Choose an image file';
+  if (link.accepts === 'font' && file.kind !== 'font') return 'Choose a font file';
+  return undefined;
 }

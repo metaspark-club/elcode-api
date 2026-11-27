@@ -148,6 +148,24 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "required": ["code", "question_id", "file_id"],
+            "properties": {
+              "code": {
+                "const": "ASSET_ARCHIVED"
+              },
+              "question_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
+              },
+              "file_id": {
+                "$ref": "uuid.json"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "required": ["code"],
             "properties": {
               "code": {

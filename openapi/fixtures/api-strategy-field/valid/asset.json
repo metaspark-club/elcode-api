@@ -2,5 +2,6 @@
   "key": "example",
   "label": "Example",
   "required": false,
-  "kind": "asset"
+  "kind": "asset",
+  "accepts": "image"
 }

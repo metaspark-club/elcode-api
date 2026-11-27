@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import type { Express } from 'express';
@@ -12,6 +13,8 @@ import { answerState, answerValueSchema } from '../src/strategy/question-fields.
 import type { AnswerValue, Field } from '../src/strategy/question-fields.js';
 import { captureContractResponses } from './openapi-http.js';
 import { answerable, sampleAnswer } from './strategy-samples.js';
+import { sha256 } from '../src/sources/sources.rules.js';
+import { cleanSourceObjects, sourceTestStorage } from './source-storage.js';
 
 const answerSchema = z.object({
   question_id: z.string(),
@@ -56,6 +59,16 @@ const versionSchema = z.object({
   number: z.number(),
   published_at: z.string(),
   gaps: z.array(z.string()),
+  assets: z.array(
+    z.object({
+      file_id: z.uuid(),
+      revision: z.number(),
+      kind: z.enum(['photo', 'font']),
+      name: z.string(),
+      mime_type: z.string(),
+      sha256: z.string(),
+    }),
+  ),
   facts: z.array(
     z.looseObject({
       fact_id: z.uuid(),
@@ -92,6 +105,9 @@ const versionListSchema = z.object({
 const sectionIds = strategySections.filter((s) => s.id !== 'basics').map((s) => s.id);
 
 describe('A1 strategy package end to end against the real database', () => {
+  const config = parseConfig(process.env);
+  const s3 = sourceTestStorage(config);
+  const brandIds: string[] = [];
   let app: INestApplication<Server>;
   let validateResponses: () => void;
   let brands: BrandsRepository;
@@ -141,6 +157,26 @@ describe('A1 strategy package end to end against the real database', () => {
     );
   }
   async function fillAll(brandId: string, { b1Name }: { b1Name?: string } = {}) {
+    const bytes = Buffer.from('89504e470d0a1a0a0102', 'hex');
+    const upload = z.object({ file: z.object({ id: z.uuid() }), upload_url: z.url() }).parse(
+      (
+        await request(app.getHttpServer())
+          .post(`/brands/${brandId}/files`)
+          .send({ name: 'A1 logo', kind: 'photo', size_bytes: bytes.length, sha256: sha256(bytes) })
+          .expect(201)
+      ).body,
+    );
+    brandIds.push(brandId);
+    const put = await fetch(upload.upload_url, {
+      method: 'PUT',
+      body: new Uint8Array(bytes),
+      signal: AbortSignal.timeout(10_000),
+    });
+    expect(put.status).toBe(200);
+    await put.body?.cancel();
+    await request(app.getHttpServer())
+      .post(`/brands/${brandId}/files/${upload.file.id}/revisions/1/complete`)
+      .expect(200);
     const fact = z.object({ id: z.uuid() }).parse(
       (
         await request(app.getHttpServer())
@@ -158,7 +194,7 @@ describe('A1 strategy package end to end against the real database', () => {
       const value =
         question.id === 'B1' && b1Name !== undefined
           ? { 'p.name.display': b1Name }
-          : sampleAnswer(question, 'initial', fact.id);
+          : sampleAnswer(question, 'initial', fact.id, upload.file.id);
       const deferred = !answerable(question) || question.id === '7.2';
       const answer = await save(brandId, question.id, 0, value, deferred);
       expect(answer.state).toBe(deferred ? 'decide_later' : 'answered');
@@ -186,13 +222,21 @@ describe('A1 strategy package end to end against the real database', () => {
     brands = app.get(BrandsRepository);
   });
   afterAll(async () => {
-    await app.close();
-    validateResponses();
+    try {
+      validateResponses();
+    } finally {
+      try {
+        await Promise.all(brandIds.map((id) => cleanSourceObjects(s3, config.S3_BUCKET, id)));
+      } finally {
+        s3.destroy();
+        await app.close();
+      }
+    }
   });
 
-  it('only the logo question cannot be answered', () => {
+  it('every question can be answered', () => {
     const questions = strategySections.flatMap((s) => s.questions);
-    expect(questions.filter((q) => !answerable(q)).map((q) => q.id)).toEqual(['6.2']);
+    expect(questions.filter((q) => !answerable(q)).map((q) => q.id)).toEqual([]);
     const catalogKinds = new Set<string>();
     const sampledKinds = new Set<string>();
     const collect = (fields: readonly Field[], value: unknown) => {
@@ -209,13 +253,13 @@ describe('A1 strategy package end to end against the real database', () => {
         if (field.kind === 'list' && !Array.isArray(child)) collect(field.fields, undefined);
       }
     };
-    for (const question of questions) collect(question.fields, sampleAnswer(question));
-    expect([...sampledKinds].sort()).toEqual(
-      [...catalogKinds].filter((kind) => kind !== 'asset').sort(),
-    );
+    const logoId = randomUUID();
+    for (const question of questions)
+      collect(question.fields, sampleAnswer(question, 'initial', undefined, logoId));
+    expect([...sampledKinds].sort()).toEqual([...catalogKinds].sort());
     for (const question of questions.filter(answerable)) {
       for (const variant of ['initial', 'edited'] as const) {
-        const value = sampleAnswer(question, variant);
+        const value = sampleAnswer(question, variant, undefined, logoId);
         expect({
           question: question.id,
           variant,
@@ -262,7 +306,7 @@ describe('A1 strategy package end to end against the real database', () => {
     ).toMatchObject({ error: { code: 'PUBLISH_BLOCKED' } });
     for (const sectionId of sectionIds) {
       expect((await reviewSection(brand.id, sectionId)).status).toBe(
-        ['s6', 's7'].includes(sectionId) ? 'reviewed_with_gaps' : 'reviewed',
+        sectionId === 's7' ? 'reviewed_with_gaps' : 'reviewed',
       );
     }
     const v1 = versionSchema.parse(
@@ -299,15 +343,15 @@ describe('A1 strategy package end to end against the real database', () => {
         s.questions.map((q) => ({
           question_id: q.id,
           revision: 1,
-          state: ['6.2', '7.2'].includes(q.id) ? 'decide_later' : 'answered',
+          state: q.id === '7.2' ? 'decide_later' : 'answered',
           value: saved.get(q.id),
         })),
       ),
     );
-    expect(v1.gaps).toEqual(['6.2', '7.2']);
+    expect(v1.gaps).toEqual(['7.2']);
     for (const section of v1.sections) {
       if (section.section_id === 'basics') expect(section.review).toBeNull();
-      else expect(section.review?.with_gaps).toBe(['s6', 's7'].includes(section.section_id));
+      else expect(section.review?.with_gaps).toBe(section.section_id === 's7');
     }
     expect(
       versionListSchema.parse(
@@ -318,7 +362,7 @@ describe('A1 strategy package end to end against the real database', () => {
         ).body,
       ),
     ).toEqual({
-      versions: [{ id: v1.id, number: 1, gap_count: 2, published_at: v1.published_at }],
+      versions: [{ id: v1.id, number: 1, gap_count: 1, published_at: v1.published_at }],
     });
   });
 
@@ -349,7 +393,7 @@ describe('A1 strategy package end to end against the real database', () => {
       ['s3', 'reviewed'],
       ['s4', 'reviewed'],
       ['s5', 'reviewed'],
-      ['s6', 'reviewed_with_gaps'],
+      ['s6', 'reviewed'],
       ['s7', 'ready'],
     ]);
     expect(status.draft_changed).toBe(true);
@@ -403,7 +447,7 @@ describe('A1 strategy package end to end against the real database', () => {
         });
       } else expect(entry).toEqual(original);
     }
-    expect(v2.gaps).toEqual(['2.1', '6.2']);
+    expect(v2.gaps).toEqual(['2.1']);
     for (const id of ['s3', 's4', 's5', 's6'])
       expect(v2.sections.find((s) => s.section_id === id)?.review).toEqual(
         v1.sections.find((s) => s.section_id === id)?.review,
@@ -428,7 +472,7 @@ describe('A1 strategy package end to end against the real database', () => {
         id: v.id,
         number: v.number,
         published_at: v.published_at,
-        gap_count: 2,
+        gap_count: 1,
       })),
     });
     expect(

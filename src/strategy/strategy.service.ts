@@ -9,10 +9,13 @@ import type { strategyAnswerRevisions } from '../db/schema/strategy.js';
 import { FactsRepository } from '../knowledge/facts.repository.js';
 import { FollowUpQuestionsRepository } from '../knowledge/follow-up-questions.repository.js';
 import { usableText } from '../ingestion/ingestion.rules.js';
+import { SourcesRepository } from '../sources/sources.repository.js';
 import { findQuestion, strategyQuestions } from './question-catalog.js';
 import {
   answerState,
   answerValueSchema,
+  assetReferences,
+  assetLinkError,
   factReferences,
   hasAnswerContent,
 } from './question-fields.js';
@@ -55,6 +58,7 @@ export class StrategyService {
     private readonly evidence: StrategyEvidenceRepository,
     private readonly analysis: StrategyAnalysisScheduler,
     private readonly facts: FactsRepository,
+    private readonly sources: SourcesRepository,
   ) {}
 
   list(brandId: string): Promise<{ answers: PublicAnswer[] }> {
@@ -110,6 +114,23 @@ export class StrategyService {
         const existing = await this.facts.existingIds(brandId, refs, tx);
         if (refs.some((id) => !existing.has(id)))
           throw new ApiError(400, 'BAD_REQUEST', 'Unknown fact');
+      }
+
+      const links = assetReferences(question, parsed.data);
+      if (links.length) {
+        const found = new Map(
+          (
+            await this.sources.linkedFiles(
+              brandId,
+              links.map((l) => l.file_id),
+              tx,
+            )
+          ).map((row) => [row.file.id, row.file]),
+        );
+        for (const link of links) {
+          const error = assetLinkError(link, found.get(link.file_id));
+          if (error) throw new ApiError(400, 'BAD_REQUEST', error);
+        }
       }
 
       const previous = await this.repository.getCurrent(brandId, questionId, tx);

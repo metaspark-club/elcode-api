@@ -57,6 +57,27 @@ export class SourcesRepository {
     return this.db.transaction(run);
   }
 
+  /** The brand's files with their current stored revision, for strategy links (D-29). */
+  async linkedFiles(
+    brandId: string,
+    fileIds: readonly string[],
+    db: DbExecutor = this.db,
+  ): Promise<Array<{ file: SourceFile; revision: SourceRevision }>> {
+    if (!fileIds.length) return [];
+    return db
+      .select({ file: sourceFiles, revision: sourceRevisions })
+      .from(sourceFiles)
+      .innerJoin(
+        sourceRevisions,
+        and(
+          eq(sourceRevisions.brandId, sourceFiles.brandId),
+          eq(sourceRevisions.fileId, sourceFiles.id),
+          eq(sourceRevisions.revision, sourceFiles.currentRevision),
+        ),
+      )
+      .where(and(eq(sourceFiles.brandId, brandId), inArray(sourceFiles.id, fileIds)));
+  }
+
   list(brandId: string, archived: boolean) {
     return this.db
       .select()

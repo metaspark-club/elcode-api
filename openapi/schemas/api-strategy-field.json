@@ -359,7 +359,7 @@
     {
       "type": "object",
       "additionalProperties": false,
-      "required": ["key", "label", "required", "kind"],
+      "required": ["key", "label", "required", "kind", "accepts"],
       "properties": {
         "key": {
           "type": "string",
@@ -376,6 +376,9 @@
         },
         "kind": {
           "const": "asset"
+        },
+        "accepts": {
+          "enum": ["image", "font"]
         }
       }
     }

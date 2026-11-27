@@ -57,6 +57,13 @@
       "when": 1795643439237,
       "tag": "0007_ingestion",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795814091840,
+      "tag": "0008_strong_sabretooth",
+      "breakpoints": true
     }
   ]
 }

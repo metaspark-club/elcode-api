@@ -27,6 +27,16 @@ const versionSchema = z.object({
   id: z.uuid(),
   number: z.number(),
   published_at: z.string(),
+  assets: z.array(
+    z.object({
+      file_id: z.uuid(),
+      revision: z.number(),
+      kind: z.enum(['photo', 'font']),
+      name: z.string(),
+      mime_type: z.string(),
+      sha256: z.string(),
+    }),
+  ),
   facts: z.array(
     z.object({
       fact_id: z.uuid(),
@@ -381,7 +391,7 @@ describe('strategy review and publishing against the real database', () => {
       .select()
       .from(strategyPackageVersions)
       .where(eq(strategyPackageVersions.brandId, brand.id));
-    expect(stored[0]?.content.schema_version).toBe(2);
+    expect(stored[0]?.content.schema_version).toBe(3);
   });
   it('rejects a second publish without changes and a stale expected_version', async () => {
     const brand = await createBrand();

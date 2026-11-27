@@ -63,7 +63,12 @@ it('takes the summary from the latest published basics or the draft and bounds i
     currentAnswers([
       { questionId: 'B2', revision: 1, state: 'answered', value: { 'p.offer.oneliner': text } },
     ]);
-  const published = buildDraftPackageContent(answers('Published offer'), new Map(), new Map());
+  const published = buildDraftPackageContent(
+    answers('Published offer'),
+    new Map(),
+    new Map(),
+    new Map(),
+  );
   expect(brandSummary('Brand', answers('Draft offer'), published)).toContain('Published offer');
   expect(brandSummary('Brand', answers('Draft offer'), published)).not.toContain('Draft offer');
   expect(brandSummary('Brand', answers('Draft offer'))).toContain('Draft offer');

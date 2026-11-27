@@ -141,6 +141,43 @@ describe('source files against real Postgres and S3', () => {
     return fileList.parse((await api().get(queuePath(brandId)).expect(200)).body).files;
   }
 
+  it('stores fonts without analysis and rejects an image uploaded as a font', async () => {
+    const brandId = await createBrand();
+    const bytes = Buffer.from('000100000000000000000000', 'hex');
+    const initial = await create(brandId, bytes, 'font');
+    const fileId = initial.file.id;
+    const revisionPath = revPath(`${files(brandId)}/${fileId}`, 1);
+    await put(initial.upload_url, bytes);
+    await api()
+      .post(`${revisionPath}/complete`)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ processing_state: 'stored', mime_type: 'font/ttf' });
+      });
+    // Replaying completion must also leave the font without an ingestion job.
+    await api().post(`${revisionPath}/complete`).expect(200);
+    const db = app.get<Db>(DATABASE);
+    expect(await db.select().from(ingestionJobs).where(eq(ingestionJobs.brandId, brandId))).toEqual(
+      [],
+    );
+    await api().get(`/brands/${brandId}/processing`).expect(200, { files: [] });
+    await api()
+      .post(`${revisionPath}/replacement-text`)
+      .send({ text: 'Font text' })
+      .expect(409)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ error: { code: 'NOT_APPLICABLE_FOR_FONTS' } });
+      });
+    const invalid = await create(brandId, png, 'font');
+    await put(invalid.upload_url, png);
+    await api()
+      .post(`${revPath(`${files(brandId)}/${invalid.file.id}`, 1)}/complete`)
+      .expect(422)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ error: { code: 'UNSUPPORTED_FILE_TYPE' } });
+      });
+  });
+
   async function assertRemoved(key: string) {
     await expect(
       s3.send(
