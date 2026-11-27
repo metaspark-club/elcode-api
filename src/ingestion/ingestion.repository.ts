@@ -444,6 +444,7 @@ export class IngestionRepository {
           eq(sourceFiles.brandId, brandId),
           eq(sourceFiles.archived, false),
           isNotNull(sourceFiles.currentRevision),
+          ne(sourceFiles.kind, 'font'),
         ),
       )
       .orderBy(desc(sourceFiles.createdAt), asc(sourceFiles.id));

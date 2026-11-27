@@ -1,5 +1,6 @@
 import { strategySections } from './question-catalog.js';
-import { factReferences } from './question-fields.js';
+import { assetReferences, factReferences } from './question-fields.js';
+import type { SourceFile, SourceRevision } from '../sources/sources.repository.js';
 import type { CurrentFact } from '../db/schema/facts.js';
 import { factSource } from '../knowledge/facts.response.js';
 import type { PublicFactSource } from '../knowledge/facts.response.js';
@@ -26,6 +27,7 @@ export type PublishBlocker =
   | { code: 'BASICS_INCOMPLETE'; question_id: string }
   | { code: 'SECTION_NOT_REVIEWED'; section_id: string }
   | { code: 'UNSUPPORTED_CLAIM'; question_id: string; fact_id: string }
+  | { code: 'ASSET_ARCHIVED'; question_id: string; file_id: string }
   | { code: 'NO_CHANGES' };
 export interface PackageContentV1 {
   schema_version: 1;
@@ -55,23 +57,44 @@ export interface FrozenFact {
   evidence_id: string | null;
   needs_recheck: boolean;
 }
-export interface PackageContent {
+export interface PackageContentV2 {
   schema_version: 2;
   sections: PackageContentV1['sections'];
   gaps: string[];
   facts: FrozenFact[];
 }
-export type StoredPackageContent = PackageContentV1 | PackageContent;
+export interface LinkedAsset {
+  file: SourceFile;
+  revision: SourceRevision;
+}
+export interface FrozenAsset {
+  file_id: string;
+  revision: number;
+  kind: 'photo' | 'font';
+  name: string;
+  mime_type: string;
+  sha256: string;
+}
+export interface PackageContent {
+  schema_version: 3;
+  sections: PackageContentV1['sections'];
+  gaps: string[];
+  facts: FrozenFact[];
+  assets: FrozenAsset[];
+}
+export type StoredPackageContent = PackageContentV1 | PackageContentV2 | PackageContent;
 export interface VersionContent {
   sections: PackageContent['sections'];
   gaps: string[];
   facts: FrozenFact[];
+  assets: FrozenAsset[];
 }
 export function readPackageContent(stored: StoredPackageContent): VersionContent {
   return {
     sections: stored.sections,
     gaps: stored.gaps,
     facts: stored.schema_version === 1 ? [] : stored.facts,
+    assets: stored.schema_version === 3 ? stored.assets : [],
   };
 }
 export function freezeFacts(facts: readonly CurrentFact[]): FrozenFact[] {
@@ -121,12 +144,14 @@ export function unsupportedClaims(
 export function draftChanged(
   answers: ReadonlyMap<string, CurrentAnswer>,
   facts: ReadonlyMap<string, CurrentFact>,
+  assets: ReadonlyMap<string, LinkedAsset>,
   latest: VersionContent | null,
 ): boolean {
   return (
     latest === null ||
     !sameRevisions(allRevisions(answers), versionRevisions(latest)) ||
-    !sameRevisions(confirmedFactRevisions(facts), versionFactRevisions(latest))
+    !sameRevisions(confirmedFactRevisions(facts), versionFactRevisions(latest)) ||
+    !sameRevisions(currentAssetRevisions(answers, assets), versionAssetRevisions(latest))
   );
 }
 
@@ -212,6 +237,7 @@ export function publishBlockers(
   answers: ReadonlyMap<string, CurrentAnswer>,
   reviews: ReadonlyMap<string, ReviewRecord>,
   facts: ReadonlyMap<string, CurrentFact>,
+  assets: ReadonlyMap<string, LinkedAsset>,
   latest: VersionContent | null,
 ): PublishBlocker[] {
   const blockers: PublishBlocker[] = [];
@@ -232,19 +258,27 @@ export function publishBlockers(
       ...claim,
     })),
   );
-  if (latest && !draftChanged(answers, facts, latest)) blockers.push({ code: 'NO_CHANGES' });
+  blockers.push(
+    ...archivedAssets(answers, assets).map((link) => ({
+      code: 'ASSET_ARCHIVED' as const,
+      ...link,
+    })),
+  );
+  if (latest && !draftChanged(answers, facts, assets, latest))
+    blockers.push({ code: 'NO_CHANGES' });
   return blockers;
 }
 export function buildPackageContent(
   answers: ReadonlyMap<string, CurrentAnswer>,
   reviews: ReadonlyMap<string, ReviewRecord>,
   facts: ReadonlyMap<string, CurrentFact>,
+  assets: ReadonlyMap<string, LinkedAsset>,
 ): PackageContent {
   for (const section of strategySections) {
     if (section.id !== 'basics' && !isReviewCurrent(section, answers, reviews.get(section.id)))
       throw new Error('Section has no current review');
   }
-  return buildDraftPackageContent(answers, reviews, facts);
+  return buildDraftPackageContent(answers, reviews, facts, assets);
 }
 
 /** The package as it would be published now; sections without a current review get none. */
@@ -252,6 +286,7 @@ export function buildDraftPackageContent(
   answers: ReadonlyMap<string, CurrentAnswer>,
   reviews: ReadonlyMap<string, ReviewRecord>,
   facts: ReadonlyMap<string, CurrentFact>,
+  assets: ReadonlyMap<string, LinkedAsset>,
 ): PackageContent {
   const gaps: string[] = [];
   const sections = strategySections.map((section) => {
@@ -279,5 +314,79 @@ export function buildDraftPackageContent(
       }),
     };
   });
-  return { schema_version: 2, sections, gaps, facts: freezeFacts([...facts.values()]) };
+  return {
+    schema_version: 3,
+    sections,
+    gaps,
+    facts: freezeFacts([...facts.values()]),
+    assets: freezeAssets(assets, linkedFileIds(answers)),
+  };
+}
+
+export function linkedFileIds(answers: ReadonlyMap<string, CurrentAnswer>): string[] {
+  return [
+    ...new Set(
+      strategySections.flatMap((section) =>
+        section.questions.flatMap((question) => {
+          const answer = answers.get(question.id);
+          return answer ? assetReferences(question, answer.value).map((link) => link.file_id) : [];
+        }),
+      ),
+    ),
+  ].sort();
+}
+
+export function freezeAssets(
+  assets: ReadonlyMap<string, LinkedAsset>,
+  ids: readonly string[],
+): FrozenAsset[] {
+  return [...ids].sort().flatMap((id) => {
+    const asset = assets.get(id);
+    if (!asset) return [];
+    const { file, revision } = asset;
+    if (file.kind !== 'photo' && file.kind !== 'font') throw new Error('Invalid linked asset kind');
+    if (!revision.mimeType) throw new Error('Linked asset has no stored MIME type');
+    return [
+      {
+        file_id: file.id,
+        revision: revision.revision,
+        kind: file.kind,
+        name: file.name,
+        mime_type: revision.mimeType,
+        sha256: revision.sha256,
+      },
+    ];
+  });
+}
+
+export function archivedAssets(
+  answers: ReadonlyMap<string, CurrentAnswer>,
+  assets: ReadonlyMap<string, LinkedAsset>,
+): Array<{ question_id: string; file_id: string }> {
+  return strategySections.flatMap((section) =>
+    section.questions.flatMap((question) => {
+      const answer = answers.get(question.id);
+      return answer?.state === 'answered'
+        ? assetReferences(question, answer.value)
+            .filter((link) => assets.get(link.file_id)?.file.archived)
+            .map((link) => ({ question_id: question.id, file_id: link.file_id }))
+        : [];
+    }),
+  );
+}
+
+export function currentAssetRevisions(
+  answers: ReadonlyMap<string, CurrentAnswer>,
+  assets: ReadonlyMap<string, LinkedAsset>,
+): Record<string, number> {
+  return Object.fromEntries(
+    linkedFileIds(answers).flatMap((id) => {
+      const asset = assets.get(id);
+      return asset ? [[id, asset.revision.revision]] : [];
+    }),
+  );
+}
+
+export function versionAssetRevisions(content: VersionContent): Record<string, number> {
+  return Object.fromEntries(content.assets.map((asset) => [asset.file_id, asset.revision]));
 }

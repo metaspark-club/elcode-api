@@ -1,3 +1,4 @@
+import { isComplete } from '../src/strategy/question-fields.js';
 import type { AnswerValue, Field, Question } from '../src/strategy/question-fields.js';
 
 export type SampleVariant = 'initial' | 'edited';
@@ -12,11 +13,14 @@ export function sampleField(
   questionId: string,
   variant: SampleVariant,
   factId = SAMPLE_FACT_ID,
+  logoId?: string,
 ): unknown {
   const children = (fields: readonly Field[]): AnswerValue =>
     Object.fromEntries<unknown>(
       fields
-        .map((child) => [child.key, sampleField(child, questionId, variant, factId)] as const)
+        .map(
+          (child) => [child.key, sampleField(child, questionId, variant, factId, logoId)] as const,
+        )
         .filter(([, value]) => value !== undefined),
     );
   switch (field.kind) {
@@ -58,7 +62,7 @@ export function sampleField(
     case 'fact':
       return factId;
     case 'asset':
-      return undefined;
+      return field.accepts === 'image' ? logoId : undefined;
   }
 }
 
@@ -66,17 +70,17 @@ export function sampleAnswer(
   question: Question,
   variant: SampleVariant = 'initial',
   factId = SAMPLE_FACT_ID,
+  logoId?: string,
 ): AnswerValue {
   return Object.fromEntries<unknown>(
     question.fields
-      .map((field) => [field.key, sampleField(field, question.id, variant, factId)] as const)
+      .map(
+        (field) => [field.key, sampleField(field, question.id, variant, factId, logoId)] as const,
+      )
       .filter(([, value]) => value !== undefined),
   );
 }
 
 export function answerable(question: Question): boolean {
-  const blocked = (field: Field): boolean =>
-    (field.kind === 'asset' && field.required) ||
-    ((field.kind === 'list' || field.kind === 'group') && field.fields.some(blocked));
-  return !question.fields.some(blocked);
+  return isComplete(question, sampleAnswer(question, 'initial', SAMPLE_FACT_ID, SAMPLE_FACT_ID));
 }

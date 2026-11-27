@@ -110,6 +110,19 @@ it('names every top-level field key of the list', () => {
   ).toEqual(keys);
 });
 
+it.each([
+  ['6.2', 'image'],
+  ['6.4', 'font'],
+] as const)('declares the asset type accepted by %s', (id, accepts) => {
+  const rows = findQuestion(id)?.fields[0];
+  expect(rows?.kind).toBe('list');
+  if (rows?.kind !== 'list') throw new Error('Missing asset list');
+  expect(rows.fields.find((field) => field.key === 'asset_id')).toMatchObject({
+    kind: 'asset',
+    accepts,
+  });
+});
+
 it('points every reference at a list field of an earlier question', () => {
   const visit = (fields: readonly Field[], index: number) => {
     for (const field of fields) {

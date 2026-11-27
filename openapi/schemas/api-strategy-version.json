@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "api-strategy-version.json",
-  "x-schema-version": 2,
+  "x-schema-version": 3,
   "title": "ApiStrategyVersion",
-  "description": "An immutable published strategy package with frozen answers, reviews, gaps and confirmed facts.",
+  "description": "An immutable published strategy package with frozen answers, reviews, gaps, confirmed facts and linked assets.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "number", "published_at", "sections", "gaps", "facts"],
+  "required": ["id", "number", "published_at", "sections", "gaps", "facts", "assets"],
   "properties": {
     "id": {
       "$ref": "uuid.json"
@@ -151,6 +151,36 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 8
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file_id", "revision", "kind", "name", "mime_type", "sha256"],
+        "properties": {
+          "file_id": {
+            "$ref": "uuid.json"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "enum": ["photo", "font"]
+          },
+          "name": {
+            "type": "string"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
       }
     }
   }

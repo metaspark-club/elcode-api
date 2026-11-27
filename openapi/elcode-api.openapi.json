@@ -5549,7 +5549,8 @@
                     "type": "string",
                     "enum": [
                       "document",
-                      "photo"
+                      "photo",
+                      "font"
                     ]
                   },
                   "original_filename": {
@@ -12219,6 +12220,7 @@
             "enum": [
               "document",
               "photo",
+              "font",
               "note"
             ]
           },
@@ -12472,7 +12474,11 @@
               "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
               "text/plain",
               "image/jpeg",
-              "image/png"
+              "image/png",
+              "font/ttf",
+              "font/otf",
+              "font/woff",
+              "font/woff2"
             ]
           },
           "size_bytes": {
@@ -13297,7 +13303,8 @@
               "key",
               "label",
               "required",
-              "kind"
+              "kind",
+              "accepts"
             ],
             "properties": {
               "key": {
@@ -13315,6 +13322,12 @@
               },
               "kind": {
                 "const": "asset"
+              },
+              "accepts": {
+                "enum": [
+                  "image",
+                  "font"
+                ]
               }
             }
           }
@@ -13515,6 +13528,28 @@
                       "maxLength": 8
                     },
                     "fact_id": {
+                      "$ref": "#/components/schemas/uuid"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "question_id",
+                    "file_id"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "ASSET_ARCHIVED"
+                    },
+                    "question_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 8
+                    },
+                    "file_id": {
                       "$ref": "#/components/schemas/uuid"
                     }
                   }
@@ -13827,9 +13862,9 @@
         }
       },
       "api-strategy-version": {
-        "x-schema-version": 2,
+        "x-schema-version": 3,
         "title": "ApiStrategyVersion",
-        "description": "An immutable published strategy package with frozen answers, reviews, gaps and confirmed facts.",
+        "description": "An immutable published strategy package with frozen answers, reviews, gaps, confirmed facts and linked assets.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -13838,7 +13873,8 @@
           "published_at",
           "sections",
           "gaps",
-          "facts"
+          "facts",
+          "assets"
         ],
         "properties": {
           "id": {
@@ -14006,6 +14042,46 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 8
+            }
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file_id",
+                "revision",
+                "kind",
+                "name",
+                "mime_type",
+                "sha256"
+              ],
+              "properties": {
+                "file_id": {
+                  "$ref": "#/components/schemas/uuid"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "kind": {
+                  "enum": [
+                    "photo",
+                    "font"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "mime_type": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
             }
           }
         }

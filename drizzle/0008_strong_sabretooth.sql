@@ -1,0 +1,2 @@
+ALTER TABLE "source_files" DROP CONSTRAINT "source_files_kind_check";--> statement-breakpoint
+ALTER TABLE "source_files" ADD CONSTRAINT "source_files_kind_check" CHECK ("source_files"."kind" in ('document', 'photo', 'font', 'note'));

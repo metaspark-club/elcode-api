@@ -1,0 +1,302 @@
+{
+  "id": "019a8f00-0000-7000-8000-000000000001",
+  "number": 1,
+  "published_at": "2026-11-24T00:00:00.000Z",
+  "facts": [
+    {
+      "fact_id": "019a8f00-0000-7000-8000-000000000010",
+      "revision": 2,
+      "statement": "Made locally",
+      "type": "proof",
+      "source": "user_statement",
+      "public_use": "conditional",
+      "condition": "Only with permission",
+      "valid_from": "2026-01-01",
+      "valid_to": "2027-01-01",
+      "support_level": "stated",
+      "evidence_id": null,
+      "needs_recheck": false
+    }
+  ],
+  "sections": [
+    {
+      "section_id": "basics",
+      "review": null,
+      "questions": [
+        {
+          "question_id": "B1",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "B2",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "B3",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        }
+      ]
+    },
+    {
+      "section_id": "s1",
+      "review": {
+        "review_id": "019a8f00-0000-7000-8000-000000000001",
+        "reviewed_at": "2026-11-24T00:00:00.000Z",
+        "with_gaps": false
+      },
+      "questions": [
+        {
+          "question_id": "1.1",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "1.2",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "1.3",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        }
+      ]
+    },
+    {
+      "section_id": "s2",
+      "review": {
+        "review_id": "019a8f00-0000-7000-8000-000000000001",
+        "reviewed_at": "2026-11-24T00:00:00.000Z",
+        "with_gaps": false
+      },
+      "questions": [
+        {
+          "question_id": "2.1",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "2.2",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "2.3",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        }
+      ]
+    },
+    {
+      "section_id": "s3",
+      "review": {
+        "review_id": "019a8f00-0000-7000-8000-000000000001",
+        "reviewed_at": "2026-11-24T00:00:00.000Z",
+        "with_gaps": false
+      },
+      "questions": [
+        {
+          "question_id": "3.1",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "3.2",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "3.3",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        }
+      ]
+    },
+    {
+      "section_id": "s4",
+      "review": {
+        "review_id": "019a8f00-0000-7000-8000-000000000001",
+        "reviewed_at": "2026-11-24T00:00:00.000Z",
+        "with_gaps": false
+      },
+      "questions": [
+        {
+          "question_id": "4.1",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "4.2",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "4.3",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "4.4",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "4.5",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        }
+      ]
+    },
+    {
+      "section_id": "s5",
+      "review": {
+        "review_id": "019a8f00-0000-7000-8000-000000000001",
+        "reviewed_at": "2026-11-24T00:00:00.000Z",
+        "with_gaps": false
+      },
+      "questions": [
+        {
+          "question_id": "5.1",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "5.2",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "5.3",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "5.4",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "5.5",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "5.6",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        }
+      ]
+    },
+    {
+      "section_id": "s6",
+      "review": {
+        "review_id": "019a8f00-0000-7000-8000-000000000001",
+        "reviewed_at": "2026-11-24T00:00:00.000Z",
+        "with_gaps": false
+      },
+      "questions": [
+        {
+          "question_id": "6.1",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "6.2",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "6.3",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "6.4",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "6.5",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "6.6",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        }
+      ]
+    },
+    {
+      "section_id": "s7",
+      "review": {
+        "review_id": "019a8f00-0000-7000-8000-000000000001",
+        "reviewed_at": "2026-11-24T00:00:00.000Z",
+        "with_gaps": false
+      },
+      "questions": [
+        {
+          "question_id": "7.1",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "7.2",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        },
+        {
+          "question_id": "7.3",
+          "revision": 1,
+          "state": "answered",
+          "value": {}
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "assets": [
+    {
+      "file_id": "019a8f00-0000-7000-8000-000000000020",
+      "revision": 1,
+      "kind": "photo",
+      "name": "Primary logo",
+      "mime_type": "image/png",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

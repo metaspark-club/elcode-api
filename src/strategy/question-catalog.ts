@@ -1476,6 +1476,7 @@ export const strategySections: readonly Section[] = [
                 label: 'Logo file',
                 required: true,
                 kind: 'asset',
+                accepts: 'image',
               },
               {
                 key: 'variant',
@@ -1635,6 +1636,7 @@ export const strategySections: readonly Section[] = [
                 label: 'Font file',
                 required: false,
                 kind: 'asset',
+                accepts: 'font',
               },
             ],
           },

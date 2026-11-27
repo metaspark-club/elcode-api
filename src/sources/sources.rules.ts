@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const LINK_EXPIRY_SECONDS = 5 * 60;
-export const uploadKinds = ['document', 'photo'] as const;
+export const uploadKinds = ['document', 'photo', 'font'] as const;
+type UploadKind = (typeof uploadKinds)[number];
+export type SourceKind = (typeof sourceKinds)[number];
 export const sourceKinds = [...uploadKinds, 'note'] as const;
 export const sourceStates = ['pending', 'stored', 'abandoned'] as const;
 
@@ -13,14 +15,25 @@ const documentMimes = [
   'text/plain',
 ] as const;
 const photoMimes = ['image/jpeg', 'image/png'] as const;
-export const sourceMimes = [...documentMimes, ...photoMimes] as const;
+const fontMimes = ['font/ttf', 'font/otf', 'font/woff', 'font/woff2'] as const;
+export const sourceMimes = [...documentMimes, ...photoMimes, ...fontMimes] as const;
 type SourceMime = (typeof sourceMimes)[number];
+const acceptedMimes: Record<UploadKind, readonly SourceMime[]> = {
+  photo: photoMimes,
+  font: fontMimes,
+  document: documentMimes,
+};
 
 const pdf = Buffer.from('%PDF-');
 const zip = Buffer.from('504b0304', 'hex');
 const emptyZip = Buffer.from('504b0506', 'hex');
 const jpeg = Buffer.from('ffd8ff', 'hex');
 const png = Buffer.from('89504e470d0a1a0a', 'hex');
+const ttf = Buffer.from('00010000', 'hex');
+const trueType = Buffer.from('true');
+const otf = Buffer.from('OTTO');
+const woff = Buffer.from('wOFF');
+const woff2 = Buffer.from('wOF2');
 const wordDocument = Buffer.from('word/document.xml');
 
 function startsWith(bytes: Buffer, signature: Buffer): boolean {
@@ -80,6 +93,14 @@ export function detectSourceMime(bytes: Buffer): SourceMime | undefined {
   if (startsWith(bytes, pdf)) return 'application/pdf';
   if (startsWith(bytes, png)) return 'image/png';
   if (startsWith(bytes, jpeg)) return 'image/jpeg';
+  // Every font header holds NUL bytes (table counts, offsets), so text that merely
+  // starts with "true", "OTTO" or "wOFF" stays text.
+  if (bytes.length >= 12 && bytes.includes(0)) {
+    if (startsWith(bytes, ttf) || startsWith(bytes, trueType)) return 'font/ttf';
+    if (startsWith(bytes, otf)) return 'font/otf';
+    if (startsWith(bytes, woff)) return 'font/woff';
+    if (startsWith(bytes, woff2)) return 'font/woff2';
+  }
   if (startsWith(bytes, zip))
     return hasWordDocument(bytes)
       ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -102,7 +123,7 @@ export function verifySourceUpload(
   if (bytes.length > MAX_FILE_BYTES) return { error: 'limit' };
   if (bytes.length !== declared.sizeBytes || bytes.length === 0) return { error: 'size' };
   const mime = detectSourceMime(bytes);
-  const accepted: readonly SourceMime[] = kind === 'photo' ? photoMimes : documentMimes;
+  const accepted = acceptedMimes[kind];
   if (!mime || !accepted.includes(mime)) return { error: 'type' };
   if (sha256(bytes) !== declared.sha256) return { error: 'checksum' };
   return { mime };

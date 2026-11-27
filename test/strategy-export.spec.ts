@@ -97,7 +97,7 @@ it('exports a published package with readable answers, gaps and grouped facts', 
         },
       ]),
   );
-  const packaged = buildPackageContent(answers, reviews, new Map());
+  const packaged = buildPackageContent(answers, reviews, new Map(), new Map());
   const facts = [
     fact(1),
     fact(2, {
@@ -192,7 +192,7 @@ it('exports a draft with escaped user text, a documented deferral and empty ques
     version: null,
     generatedAt,
     content: {
-      ...buildDraftPackageContent(answers, new Map(), new Map()),
+      ...buildDraftPackageContent(answers, new Map(), new Map(), new Map()),
       facts: [fact(1, { statement: hostile })],
     },
     sources,
@@ -220,6 +220,7 @@ it('treats separator-only answers as empty and drops empty list rows', () => {
         value: { 'p.offer.items': [{ id: 'draft', name: emptyText }] },
       },
     ]),
+    new Map(),
     new Map(),
     new Map(),
   );

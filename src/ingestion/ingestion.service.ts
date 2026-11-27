@@ -63,6 +63,7 @@ export class IngestionService {
   ) {}
 
   async onStored(file: SourceFile, revision: SourceRevision, tx: Transaction) {
+    if (file.kind === 'font') return;
     const previous = file.currentRevision;
     if (previous !== null && previous > revision.revision) return;
     if (previous !== null && previous < revision.revision) {
@@ -127,6 +128,8 @@ export class IngestionService {
           'NOT_APPLICABLE_FOR_PHOTOS',
           'Upload a new photo to replace this revision.',
         );
+      if (file.kind === 'font')
+        throw new ApiError(409, 'NOT_APPLICABLE_FOR_FONTS', 'Font files are not analysed.');
       if (job?.replacementText === text) return processingItem(fileId, file.name, revision, job);
       if (job?.state === 'ready_for_review')
         await this.facts.flagThroughSourceRevision(brandId, fileId, revision, tx);

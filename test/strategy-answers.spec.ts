@@ -1,5 +1,12 @@
 import { findQuestion } from '../src/strategy/question-catalog.js';
-import { answerState, answerValueSchema, factReferences } from '../src/strategy/question-fields.js';
+import {
+  answerState,
+  answerValueSchema,
+  factReferences,
+  assetReferences,
+  assetLinkError,
+  hasValue,
+} from '../src/strategy/question-fields.js';
 import type { AnswerValue } from '../src/strategy/question-fields.js';
 
 function question(id: string) {
@@ -10,6 +17,71 @@ function question(id: string) {
 function state(id: string, value: AnswerValue, deferred = false) {
   return answerState(question(id), answerValueSchema(question(id)).parse(value), deferred);
 }
+
+const assetId = '019a8f00-0000-7000-8000-000000000010';
+it('accepts UUID and null asset links and counts linked logos as answered', () => {
+  const logo = { id: 'r', variant: 'primary', asset_id: assetId };
+  for (const asset_id of [assetId, null])
+    expect(
+      answerValueSchema(question('6.2')).safeParse({ 's6.logos': [{ ...logo, asset_id }] }).success,
+    ).toBe(true);
+  for (const asset_id of ['', 'not-a-uuid', 1])
+    expect(
+      answerValueSchema(question('6.2')).safeParse({ 's6.logos': [{ ...logo, asset_id }] }).success,
+    ).toBe(false);
+  expect(state('6.2', { 's6.logos': [logo] })).toBe('answered');
+  expect(state('6.2', { 's6.logos': [{ ...logo, asset_id: null }] })).toBe('empty');
+  const field = {
+    kind: 'asset' as const,
+    key: 'asset_id',
+    label: 'Logo',
+    required: true,
+    accepts: 'image' as const,
+  };
+  expect(hasValue(field, assetId)).toBe(true);
+  for (const value of [null, undefined, 1]) expect(hasValue(field, value)).toBe(false);
+});
+it.each([
+  ['6.2', 's6.logos', 'image'],
+  ['6.4', 's6.fonts', 'font'],
+] as const)(
+  'collects %s links in row order, de-duplicated and ignoring null',
+  (id, key, accepts) => {
+    const second = '019a8f00-0000-7000-8000-000000000011';
+    const value = {
+      [key]: [second, null, assetId, second].map((asset_id, i) => ({ id: String(i), asset_id })),
+    };
+    expect(assetReferences(question(id), value)).toEqual([
+      { file_id: second, accepts },
+      { file_id: assetId, accepts },
+    ]);
+    const grouped = {
+      ...question(id),
+      fields: [
+        {
+          kind: 'group' as const,
+          key: 'group',
+          label: 'Group',
+          required: true,
+          fields: question(id).fields,
+        },
+      ],
+    };
+    expect(assetReferences(grouped, { group: value })).toEqual(
+      assetReferences(question(id), value),
+    );
+  },
+);
+it('reports the four asset link errors and accepts current images and fonts', () => {
+  const image = { file_id: assetId, accepts: 'image' as const };
+  const font = { ...image, accepts: 'font' as const };
+  expect(assetLinkError(image, undefined)).toBe('Unknown file');
+  expect(assetLinkError(image, { kind: 'photo', archived: true })).toBe('File is archived');
+  expect(assetLinkError(image, { kind: 'font', archived: false })).toBe('Choose an image file');
+  expect(assetLinkError(font, { kind: 'photo', archived: false })).toBe('Choose a font file');
+  expect(assetLinkError(image, { kind: 'photo', archived: false })).toBeUndefined();
+  expect(assetLinkError(font, { kind: 'font', archived: false })).toBeUndefined();
+});
 
 it.each([
   ['B1', { unknown: '' }],

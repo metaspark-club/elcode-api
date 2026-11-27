@@ -29,7 +29,7 @@
       "maxLength": 255
     },
     "kind": {
-      "enum": ["document", "photo", "note"]
+      "enum": ["document", "photo", "font", "note"]
     },
     "archived": {
       "type": "boolean"
