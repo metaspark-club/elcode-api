@@ -1,3 +1,4 @@
+import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-application-context-options.interface.js';
 import 'reflect-metadata';
 import { Controller, Get } from '@nestjs/common';
@@ -175,6 +176,20 @@ describe('HTTP foundation', () => {
       imports: [AppModule.register(config, stream)],
       controllers: [ErrorController],
     })
+      .overrideProvider(WorkspaceSettingsRepository)
+      .useValue({
+        get: () =>
+          Promise.resolve({
+            id: 'workspace',
+            timezone: 'Europe/London',
+            defaultCustomerAction: 'message',
+            revision: 1,
+            createdAt: new Date('2026-11-24T10:00:00Z'),
+            updatedAt: new Date('2026-11-24T10:00:00Z'),
+          }),
+        update: () => Promise.resolve(),
+        today: () => Promise.resolve('2026-11-24'),
+      })
       .overrideProvider(BrandsRepository)
       .useValue({
         getById: findBrand,

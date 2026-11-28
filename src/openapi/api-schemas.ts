@@ -48,6 +48,7 @@ export const apiSchemaNames = [
   'api-strategy-section-review',
   'api-strategy-version',
   'api-strategy-version-list',
+  'api-workspace-settings',
 ] as const;
 
 export type ApiSchemaName = (typeof apiSchemaNames)[number];

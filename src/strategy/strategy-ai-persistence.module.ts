@@ -1,3 +1,4 @@
+import { WorkspaceSettingsModule } from '../db/workspace-settings.module.js';
 import { Module } from '@nestjs/common';
 import { AiIntegrationModule } from '../ai-integration/ai-integration.module.js';
 import { DatabaseModule } from '../db/database.module.js';
@@ -9,7 +10,12 @@ import { StrategyPersistenceModule } from './strategy-persistence.module.js';
 
 const providers = [StrategyAiRepository, StrategyEvidenceRepository, StrategyAnalysisScheduler];
 @Module({
-  imports: [DatabaseModule, AiIntegrationModule, StrategyPersistenceModule],
+  imports: [
+    WorkspaceSettingsModule,
+    DatabaseModule,
+    AiIntegrationModule,
+    StrategyPersistenceModule,
+  ],
   providers,
   exports: [...providers, StrategyPersistenceModule],
 })

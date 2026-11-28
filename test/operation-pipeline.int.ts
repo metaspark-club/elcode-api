@@ -1,3 +1,4 @@
+import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { parseConfig } from '../src/config/config.js';
 import { validEnv } from './fixtures.js';
 import { followUpGeneration } from './follow-up-generation.js';
@@ -62,7 +63,7 @@ const results = new OperationResultsService(
     brandsRepository,
     new StrategyAnswersRepository(db),
     new StrategyAiRepository(db),
-    new StrategyEvidenceRepository(db),
+    new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
 );
 const brandB = randomUUID();

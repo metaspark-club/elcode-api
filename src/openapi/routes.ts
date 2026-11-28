@@ -1,3 +1,4 @@
+import { updateSettingsBody } from '../settings/settings.schemas.js';
 import { z } from 'zod';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
 import { createBrandBody } from '../brands/brands.schemas.js';
@@ -61,6 +62,7 @@ export interface ApiRoute {
   description?: string;
   tag:
     | 'Brands'
+    | 'Settings'
     | 'Strategy'
     | 'Facts'
     | 'Operations'
@@ -618,6 +620,26 @@ export const routes: readonly ApiRoute[] = [
     tag: 'Brands',
     body: createBrandBody,
     responses: { 201: 'api-brand', ...parserErrors, 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/settings',
+    operationId: 'getSettings',
+    summary: 'Read the workspace settings',
+    description: 'Workspace-wide, the same in every brand (D-32).',
+    tag: 'Settings',
+    responses: { 200: 'api-workspace-settings', ...parserErrors },
+  },
+  {
+    method: 'put',
+    path: '/settings',
+    operationId: 'updateSettings',
+    summary: 'Save the workspace settings',
+    description:
+      'Returns 409 REVISION_CONFLICT when expected_revision is not the current revision; nothing is saved.',
+    tag: 'Settings',
+    body: updateSettingsBody,
+    responses: { 200: 'api-workspace-settings', ...parserErrors, 409: 'api-error' },
   },
   {
     method: 'get',

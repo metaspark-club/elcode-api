@@ -10,7 +10,7 @@ export const factsQuery = z.strictObject({
     .literal('true')
     .optional()
     .describe(
-      'Return only facts usable in posts today (`eligible_now`): confirmed, not internal, within their inclusive UTC dates, not waiting for a re-check, and, when source-backed, from the current revision of an unarchived file marked use_in_posts. Any condition is returned for the content flow to evaluate.',
+      'Return only facts usable in posts today (`eligible_now`): confirmed, not internal, within their inclusive dates (today in the workspace timezone, D-32), not waiting for a re-check, and, when source-backed, from the current revision of an unarchived file marked use_in_posts. Any condition is returned for the content flow to evaluate.',
     ),
 });
 

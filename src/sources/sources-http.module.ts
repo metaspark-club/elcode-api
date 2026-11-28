@@ -1,3 +1,4 @@
+import { WorkspaceSettingsModule } from '../db/workspace-settings.module.js';
 import { Module } from '@nestjs/common';
 import { BrandsModule } from '../db/brands.module.js';
 import { DatabaseModule } from '../db/database.module.js';
@@ -15,6 +16,7 @@ import { SourcesService } from './sources.service.js';
 
 @Module({
   imports: [
+    WorkspaceSettingsModule,
     DatabaseModule,
     BrandsModule,
     AiIntegrationModule,

@@ -1,3 +1,4 @@
+import { WorkspaceSettingsRepository } from '../db/workspace-settings.repository.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
@@ -115,7 +116,10 @@ export function evidenceInput({ id, text, quote, fileName, condition }: Candidat
 
 @Injectable()
 export class StrategyEvidenceRepository {
-  constructor(@Inject(DATABASE) private readonly db: Db) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    private readonly settings: WorkspaceSettingsRepository,
+  ) {}
 
   async selectForFields(brandId: string, fields: string[], tx: Transaction) {
     const keys = [...new Set(fields.flatMap(evidenceFieldKeys))];
@@ -130,6 +134,8 @@ export class StrategyEvidenceRepository {
           and ${evidenceItems.fieldHints} @> jsonb_build_array(jsonb_build_object('key', hint.key))
       )`);
     const hinted = new Set(hints.map(({ key }) => key));
+    // One workspace date for every field, read once (D-32).
+    const today = await this.settings.today(new Date(), tx);
     const ranked = new Map<string, Candidate[]>();
     const byField = new Map<string, Candidate[]>();
     for (const field of fields) {
@@ -137,7 +143,7 @@ export class StrategyEvidenceRepository {
       const key = matching.join(',');
       let selected = ranked.get(key);
       if (!selected) {
-        selected = await this.select(brandId, tx, matching);
+        selected = await this.select(brandId, tx, matching, today);
         ranked.set(key, selected);
       }
       byField.set(field, selected);
@@ -145,8 +151,8 @@ export class StrategyEvidenceRepository {
     return byField;
   }
 
-  async select(brandId: string, tx: Transaction, keys: string[] = []) {
-    const today = new Date().toISOString().slice(0, 10);
+  async select(brandId: string, tx: Transaction, keys: string[] = [], date?: string) {
+    const today = date ?? (await this.settings.today(new Date(), tx));
     let selected: Candidate[] = [];
     // The database returns ranked pages. Filter raw text before truncating so a price
     // never takes the place of a usable item deeper in the result.
@@ -199,7 +205,7 @@ export class StrategyEvidenceRepository {
     const factIds = [
       ...new Set(sources.filter((row) => row.kind === 'fact').map((row) => row.evidence_id)),
     ];
-    const today = new Date().toISOString().slice(0, 10);
+    const today = await this.settings.today(new Date(), db);
     const evidenceQuery = extracted.length
       ? this.extractedEvidence(brandId, [], today, db, inArray(evidenceItems.id, extracted))
       : undefined;

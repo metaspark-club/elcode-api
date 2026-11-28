@@ -1,3 +1,4 @@
+import { SettingsHttpModule } from './settings/settings-http.module.js';
 import { OperationsHttpModule } from './ai-integration/operations-http.module.js';
 import { BrandsHttpModule } from './brands/brands-http.module.js';
 import { StrategyHttpModule } from './strategy/strategy-http.module.js';
@@ -25,6 +26,7 @@ export class AppModule {
         HealthModule,
         OperationsHttpModule,
         BrandsHttpModule,
+        SettingsHttpModule,
         StrategyHttpModule,
         SourcesHttpModule,
         ConflictsHttpModule,
