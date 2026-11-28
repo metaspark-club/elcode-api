@@ -64,6 +64,20 @@
       "when": 1795814091840,
       "tag": "0008_strong_sabretooth",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795831384549,
+      "tag": "0009_workspace-settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795831388082,
+      "tag": "0010_workspace-settings-row",
+      "breakpoints": true
     }
   ]
 }

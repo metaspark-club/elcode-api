@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-workspace-settings.json",
+  "x-schema-version": 1,
+  "title": "ApiWorkspaceSettings",
+  "description": "Workspace-wide settings (D-32): the timezone for today's date and displayed times, and the default customer action for new briefs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["timezone", "default_customer_action", "revision", "updated_at"],
+  "properties": {
+    "timezone": {
+      "type": "string",
+      "enum": [
+        "Europe/London",
+        "Europe/Dublin",
+        "Europe/Lisbon",
+        "Europe/Paris",
+        "Europe/Berlin",
+        "Europe/Amsterdam",
+        "Europe/Madrid",
+        "Europe/Rome",
+        "Europe/Athens",
+        "Africa/Cairo",
+        "Asia/Riyadh"
+      ]
+    },
+    "default_customer_action": {
+      "type": "string",
+      "enum": ["book", "call", "message", "visit", "none"]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

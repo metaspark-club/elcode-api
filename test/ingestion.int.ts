@@ -1,3 +1,4 @@
+import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -89,7 +90,7 @@ const results = new OperationResultsService(
     new BrandsRepository(db),
     new StrategyAnswersRepository(db),
     new StrategyAiRepository(db),
-    new StrategyEvidenceRepository(db),
+    new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
 );
 const recovery = new OperationRecoveryService(db, operations, outbox, jobs);

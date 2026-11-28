@@ -32,6 +32,8 @@ interface StrategyExport {
   brandName: string;
   version: { number: number; publishedAt: Date } | null;
   generatedAt: Date;
+  /** Today's date in the workspace timezone (D-32), for the Expired and Not yet valid notes. */
+  today: string;
   content: Pick<PackageContent, 'sections' | 'gaps'> & { facts?: readonly ExportFact[] };
   sources?: ReadonlyMap<string, ExportFactSource>;
   sourceRestricted?: ReadonlySet<string>;
@@ -153,7 +155,7 @@ function renderFacts(input: StrategyExport) {
     { use: 'internal', heading: 'Internal only' },
     { use: 'restricted', heading: 'Source restricted' },
   ] as const;
-  const today = input.generatedAt.toISOString().slice(0, 10);
+  const today = input.today;
   const lines = ['## Facts', ''];
   if (facts.length === 0) return [...lines, 'No confirmed facts.', ''];
   for (const { use, heading } of groups) {

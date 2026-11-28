@@ -1,3 +1,5 @@
+import { updateSettingsBody } from '../src/settings/settings.schemas.js';
+import { customerActions, workspaceTimeZones } from '../src/settings/workspace-settings.rules.js';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { schemas } from '@elcode-org/contracts';
@@ -257,4 +259,21 @@ it('shares the exact fact schemas with the controller', () => {
     expect(route?.params).toBe(factPath);
     expect(route?.body).toBe(factActionBody);
   }
+});
+
+it('shares the exact settings schema with the controller', () => {
+  expect(routes.find((r) => r.operationId === 'updateSettings')?.body).toBe(updateSettingsBody);
+});
+
+it('lists exactly the timezones and customer actions the API accepts', () => {
+  const settings = z
+    .object({
+      properties: z.object({
+        timezone: z.object({ enum: z.array(z.string()) }),
+        default_customer_action: z.object({ enum: z.array(z.string()) }),
+      }),
+    })
+    .parse(apiSchema('api-workspace-settings'));
+  expect(settings.properties.timezone.enum).toEqual([...workspaceTimeZones]);
+  expect(settings.properties.default_customer_action.enum).toEqual([...customerActions]);
 });

@@ -1,3 +1,4 @@
+import { WorkspaceSettingsRepository } from '../db/workspace-settings.repository.js';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
@@ -81,6 +82,7 @@ export class StrategyPackageService {
     private readonly repository: StrategyPackageRepository,
     private readonly facts: FactsRepository,
     private readonly sources: SourcesRepository,
+    private readonly settings: WorkspaceSettingsRepository,
   ) {}
 
   async packageStatus(brandId: string): Promise<PublicPackageStatus> {
@@ -192,6 +194,7 @@ export class StrategyPackageService {
           )
         ).map((fact) => [fact.id, fact.needsRecheck]),
       );
+      const generatedAt = new Date();
       return {
         brandName: brand.name,
         content: {
@@ -214,7 +217,8 @@ export class StrategyPackageService {
         version: version ?? null,
         sourceRestricted,
         sources,
-        generatedAt: new Date(),
+        generatedAt,
+        today: await this.settings.today(generatedAt, tx),
       };
     });
     return renderBrandStrategy(input);

@@ -4,7 +4,6 @@ import {
   FactRetiredError,
   isFactEligible,
   isValidFactContent,
-  utcToday,
 } from '../src/knowledge/facts.rules.js';
 import type {
   FactContent,
@@ -97,7 +96,4 @@ it.each<Partial<FactState> & { expected: boolean }>([
   expect(isFactEligible({ ...confirmed, publicUse: 'yes', ...changes }, '2026-12-01')).toBe(
     expected,
   );
-});
-it('uses the UTC date across a year boundary', () => {
-  expect(utcToday(new Date('2026-12-31T23:30:00-02:00'))).toBe('2027-01-01');
 });

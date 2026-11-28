@@ -1,3 +1,4 @@
+import { WorkspaceSettingsModule } from '../db/workspace-settings.module.js';
 import { Module } from '@nestjs/common';
 import { AiIntegrationModule } from '../ai-integration/ai-integration.module.js';
 import { BrandsModule } from '../db/brands.module.js';
@@ -15,6 +16,7 @@ import { StrategyPackageService } from './strategy-package.service.js';
 
 @Module({
   imports: [
+    WorkspaceSettingsModule,
     AiIntegrationModule,
     DatabaseModule,
     BrandsModule,

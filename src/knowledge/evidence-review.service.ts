@@ -1,3 +1,4 @@
+import { WorkspaceSettingsRepository } from '../db/workspace-settings.repository.js';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
@@ -13,7 +14,7 @@ import type {
   evidenceQuery,
 } from './evidence-review.schemas.js';
 import { FactsRepository } from './facts.repository.js';
-import { factTypes, utcToday, validatePublicUse } from './facts.rules.js';
+import { factTypes, validatePublicUse } from './facts.rules.js';
 import { presentFact, validateDates, validatePrice } from './facts.service.js';
 
 type DecisionBody = z.infer<typeof evidenceDecisionBody>;
@@ -89,6 +90,7 @@ export class EvidenceReviewService {
     private readonly sources: SourcesRepository,
     private readonly ingestion: IngestionRepository,
     private readonly facts: FactsRepository,
+    private readonly settings: WorkspaceSettingsRepository,
   ) {}
 
   async list(brandId: string, filters: z.infer<typeof evidenceQuery>) {
@@ -151,7 +153,7 @@ export class EvidenceReviewService {
       const created = await this.facts.create(brandId, factInput, tx);
       const fact = await this.facts.getForDisplay(brandId, created.id, tx);
       if (!fact) throw revisionConflict();
-      return { evidence, fact: presentFact(fact, utcToday(new Date())) };
+      return { evidence, fact: presentFact(fact, await this.settings.today(new Date(), tx)) };
     });
   }
 }

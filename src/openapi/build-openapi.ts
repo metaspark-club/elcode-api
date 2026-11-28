@@ -117,7 +117,7 @@ interface DocumentOperation {
  * Version of the public HTTP API (semver), independent of the package version.
  * Bump it whenever a route, request or referenced response schema changes.
  */
-export const PUBLIC_API_VERSION = '0.11.0';
+export const PUBLIC_API_VERSION = '0.12.0';
 
 /** Pure, deterministic description of the public HTTP app, independent of Nest startup. */
 export function buildOpenApi() {
@@ -206,6 +206,10 @@ export function buildOpenApi() {
     },
     tags: [
       { name: 'Brands', description: 'Brand workspaces: list and create (D-25).' },
+      {
+        name: 'Settings',
+        description: 'Workspace settings: timezone and default customer action (D-32).',
+      },
       { name: 'Strategy', description: 'Strategy questions and answers (D-26).' },
       {
         name: 'Facts',

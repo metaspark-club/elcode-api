@@ -142,6 +142,7 @@ it('exports a published package with readable answers, gaps and grouped facts', 
     brandName: 'EL-OS',
     version: { number: 3, publishedAt },
     generatedAt,
+    today: '2026-11-25',
     content: { ...packaged, facts },
     sources,
   };
@@ -191,6 +192,7 @@ it('exports a draft with escaped user text, a documented deferral and empty ques
     brandName: 'EL-OS\n# Forged title',
     version: null,
     generatedAt,
+    today: '2026-11-25',
     content: {
       ...buildDraftPackageContent(answers, new Map(), new Map(), new Map()),
       facts: [fact(1, { statement: hostile })],
@@ -230,6 +232,7 @@ it('treats separator-only answers as empty and drops empty list rows', () => {
       brandName: 'EL-OS',
       version: null,
       generatedAt,
+      today: '2026-11-25',
       content: { sections: content.sections, gaps: content.gaps },
     }),
   ).not.toMatch(/What you do and for whom:\*\*|^\s*(?:- ?|1\. ?)$/m);
@@ -242,7 +245,19 @@ it('shows all unanswered questions and supports snapshots that predate facts', (
       brandName: 'EL-OS',
       version: null,
       generatedAt,
+      today: '2026-11-25',
       content: { sections: [], gaps: [] },
     }),
   );
+});
+
+it('marks expiry against the workspace date, not the generation time', () => {
+  const input = {
+    brandName: 'EL-OS',
+    version: null,
+    generatedAt: new Date('2026-11-25T23:30:00Z'),
+    content: { sections: [], gaps: [], facts: [fact(1, { valid_to: '2026-11-25' })] },
+  };
+  expect(renderBrandStrategy({ ...input, today: '2026-11-26' })).toContain('**Expired.**');
+  expect(renderBrandStrategy({ ...input, today: '2026-11-25' })).not.toContain('**Expired.**');
 });

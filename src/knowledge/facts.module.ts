@@ -1,3 +1,4 @@
+import { WorkspaceSettingsModule } from '../db/workspace-settings.module.js';
 import { Module } from '@nestjs/common';
 import { BrandsModule } from '../db/brands.module.js';
 import { DatabaseModule } from '../db/database.module.js';
@@ -7,7 +8,7 @@ import { FACTS_CLOCK, FactsService } from './facts.service.js';
 import type { FactsClock } from './facts.service.js';
 
 @Module({
-  imports: [DatabaseModule, BrandsModule],
+  imports: [WorkspaceSettingsModule, DatabaseModule, BrandsModule],
   controllers: [FactsController],
   providers: [
     FactsRepository,

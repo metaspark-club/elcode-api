@@ -1,3 +1,4 @@
+import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -56,7 +57,7 @@ const results = new OperationResultsService(
     brands,
     new StrategyAnswersRepository(db),
     new StrategyAiRepository(db),
-    new StrategyEvidenceRepository(db),
+    new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
 );
 const brandB = randomUUID();

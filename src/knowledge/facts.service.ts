@@ -1,3 +1,4 @@
+import { WorkspaceSettingsRepository } from '../db/workspace-settings.repository.js';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
@@ -16,7 +17,6 @@ import {
   editedStatus,
   FactRetiredError,
   isFactEligible,
-  utcToday,
   validateFactDates,
   validatePublicUse,
 } from './facts.rules.js';
@@ -86,19 +86,21 @@ export class FactsService {
     private readonly brands: BrandsRepository,
     private readonly repository: FactsRepository,
     @Inject(FACTS_CLOCK) private readonly clock: FactsClock,
+    private readonly settings: WorkspaceSettingsRepository,
   ) {}
 
   async list(brandId: string, query: z.infer<typeof factsQuery>): Promise<{ facts: PublicFact[] }> {
     await this.requireBrand(brandId);
+    const today = await this.today();
     const facts = (await this.repository.listForDisplay(brandId, query.status)).map((row) =>
-      this.present(row),
+      this.present(row, today),
     );
     return { facts: query.eligible === 'true' ? facts.filter((f) => f.eligible_now) : facts };
   }
 
   async get(brandId: string, factId: string): Promise<PublicFact> {
     await this.requireBrand(brandId);
-    return this.present(await this.requireDisplayed(brandId, factId));
+    return this.present(await this.requireDisplayed(brandId, factId), await this.today());
   }
 
   async create(brandId: string, body: z.infer<typeof createFactBody>): Promise<PublicFact> {
@@ -182,11 +184,15 @@ export class FactsService {
         throw new ApiError(404, 'NOT_FOUND', 'Fact not found');
       throw error;
     }
-    return this.present(await this.requireDisplayed(brandId, factId));
+    return this.present(await this.requireDisplayed(brandId, factId), await this.today());
   }
 
-  private present(row: DisplayedFact): PublicFact {
-    return presentFact(row, utcToday(this.clock.now()));
+  private today(): Promise<string> {
+    return this.settings.today(this.clock.now());
+  }
+
+  private present(row: DisplayedFact, today: string): PublicFact {
+    return presentFact(row, today);
   }
 
   private async requireBrand(brandId: string) {

@@ -93,10 +93,6 @@ export function actionStatus(
   }
 }
 
-export function utcToday(now: Date): string {
-  return now.toISOString().slice(0, 10);
-}
-
 interface EligibilityInput {
   status: FactStatus;
   publicUse: PublicUse;
@@ -110,7 +106,7 @@ interface EligibilityInput {
 }
 
 /**
- * Usable in posts today: confirmed, not internal, within its inclusive UTC dates, not
+ * Usable in posts today: confirmed, not internal, within its inclusive dates, compared with today's date in the workspace timezone (D-32), not
  * waiting for a re-check, and with no price in its statement, condition or source quote
  * (D-23). A source-backed fact must also come
  * from the current, unarchived revision of a file marked `use_in_posts`; the repository
