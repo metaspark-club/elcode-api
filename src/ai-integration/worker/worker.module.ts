@@ -18,6 +18,7 @@ import { SourceStorageProvider } from '../../sources/source-storage.provider.js'
 import { SourcesRepository } from '../../sources/sources.repository.js';
 import { StrategyAiPersistenceModule } from '../../strategy/strategy-ai-persistence.module.js';
 import { StrategyAiResultsService } from '../../strategy/strategy-ai-results.service.js';
+import { ContextPersistenceModule } from '../../context/context-persistence.module.js';
 import { AiIntegrationModule } from '../ai-integration.module.js';
 import { FreshnessChecker } from '../freshness-checker.js';
 import { OperationDiagnosticsRepository } from '../operation-diagnostics.repository.js';
@@ -34,6 +35,7 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
   imports: [
     AiIntegrationModule,
     BrandsModule,
+    ContextPersistenceModule,
     DatabaseModule,
     IngestionPersistenceModule,
     ConflictsModule,

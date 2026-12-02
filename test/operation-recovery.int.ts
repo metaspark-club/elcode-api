@@ -10,6 +10,7 @@ import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
 import { ProposalsRepository } from '../src/ai-integration/proposals.repository.js';
 import { OperationDiagnosticsRepository } from '../src/ai-integration/operation-diagnostics.repository.js';
 import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
+import { ContextRepository } from '../src/context/context.repository.js';
 import { OperationRecoveryRepository } from '../src/ai-integration/worker/operation-recovery.repository.js';
 import { OperationRecoveryService } from '../src/ai-integration/worker/operation-recovery.service.js';
 import { OperationReaper } from '../src/ai-integration/worker/operation-reaper.js';
@@ -47,7 +48,7 @@ const results = new OperationResultsService(
   operations,
   proposals,
   new OperationDiagnosticsRepository(),
-  new FreshnessChecker(brands, ingestion, new ConflictsRepository(db)),
+  new FreshnessChecker(brands, ingestion, new ConflictsRepository(db), new ContextRepository(db)),
   ingestion,
   new IngestionProgressService(ingestion, creator, new OperationDiagnosticsRepository(), config),
   config,

@@ -10,6 +10,7 @@ import { Pool } from 'pg';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
 import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
+import { ContextRepository } from '../src/context/context.repository.js';
 import type { Dependency } from '../src/ai-integration/input-hash.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
 import { OperationDiagnosticsRepository } from '../src/ai-integration/operation-diagnostics.repository.js';
@@ -47,7 +48,12 @@ const results = new OperationResultsService(
   operations,
   proposals,
   diagnostics,
-  new FreshnessChecker(brandsRepository, ingestion, new ConflictsRepository(db)),
+  new FreshnessChecker(
+    brandsRepository,
+    ingestion,
+    new ConflictsRepository(db),
+    new ContextRepository(db),
+  ),
   ingestion,
   new IngestionProgressService(ingestion, creator, diagnostics, parseConfig(validEnv)),
   parseConfig(validEnv),

@@ -23,6 +23,7 @@ export const apiSchemaNames = [
   'api-operation',
   'api-operation-created',
   'api-post',
+  'api-post-context',
   'api-post-list',
   'api-processing-file',
   'api-processing-list',

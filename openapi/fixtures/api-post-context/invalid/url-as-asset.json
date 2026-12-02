@@ -1,0 +1,121 @@
+{
+  "post_id": "019a8f00-0000-7000-8000-0000000000c1",
+  "brief_revision": 3,
+  "package_version": {
+    "id": "019a8f00-0000-7000-8000-0000000000d1",
+    "number": 2
+  },
+  "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "depends_on": [
+    {
+      "record_type": "brief_revision",
+      "record_id": "019a8f00-0000-7000-8000-0000000000c1",
+      "revision": 3
+    },
+    {
+      "record_type": "package_version",
+      "record_id": "019a8f00-0000-7000-8000-0000000000d1",
+      "revision": 2
+    },
+    {
+      "record_type": "fact",
+      "record_id": "019a8f00-0000-7000-8000-000000000011",
+      "revision": 1
+    },
+    {
+      "record_type": "source_revision",
+      "record_id": "019a8f00-0000-7000-8000-0000000000e4",
+      "revision": 1
+    }
+  ],
+  "snapshot": {
+    "schema_version": 1,
+    "brand_id": "019a8f00-0000-7000-8000-0000000000b1",
+    "language": "en",
+    "package_version": 2,
+    "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "fields": {
+      "p.name.display": "EL-OS Sport",
+      "s3.segments": [
+        {
+          "id": "a1",
+          "name": "Young professionals"
+        }
+      ],
+      "s4.objectives": [
+        {
+          "id": "o1",
+          "statement": "Get trial bookings"
+        }
+      ],
+      "s7.pillars": [
+        {
+          "id": "p1",
+          "name": "Training tips"
+        }
+      ]
+    },
+    "fact_ledger": [
+      {
+        "fact_id": "019a8f00-0000-7000-8000-000000000011",
+        "brand_id": "019a8f00-0000-7000-8000-0000000000b1",
+        "statement": "Free first session",
+        "type": "offer",
+        "source": {
+          "source_id": "019a8f00-0000-7000-8000-0000000000e1",
+          "source_revision_id": "019a8f00-0000-7000-8000-0000000000e2",
+          "locator": "P2 \u00b7 page 1"
+        },
+        "status": "confirmed",
+        "public_use": "conditional",
+        "condition": "Until 31 December",
+        "valid_to": "2026-12-31",
+        "support_level": "documented"
+      }
+    ],
+    "retrieval_candidates": {
+      "facts": [
+        {
+          "fact_id": "019a8f00-0000-7000-8000-000000000011",
+          "brand_id": "019a8f00-0000-7000-8000-0000000000b1",
+          "statement": "Free first session",
+          "type": "offer",
+          "source": {
+            "source_id": "019a8f00-0000-7000-8000-0000000000e1",
+            "source_revision_id": "019a8f00-0000-7000-8000-0000000000e2",
+            "locator": "P2 \u00b7 page 1"
+          },
+          "status": "confirmed",
+          "public_use": "conditional",
+          "condition": "Until 31 December",
+          "valid_to": "2026-12-31",
+          "support_level": "documented"
+        }
+      ],
+      "passages": [],
+      "photos": [
+        {
+          "asset_id": "https://example.test/photo.png",
+          "brand_id": "019a8f00-0000-7000-8000-0000000000b1",
+          "kind": "photo",
+          "source_revision_id": "019a8f00-0000-7000-8000-0000000000e4",
+          "description": "Members training at sunrise",
+          "mood": ["energetic"],
+          "tags": ["gym"],
+          "flags": [],
+          "people_consent": "yes"
+        }
+      ],
+      "logos": []
+    },
+    "exemplars": [],
+    "recent_posts": [],
+    "voice_anchors": {
+      "golden": [],
+      "off_brand": []
+    },
+    "template_catalogue_version": "none",
+    "missing_context": ["s4.ctas"],
+    "learned_rules": []
+  }
+}

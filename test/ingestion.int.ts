@@ -9,6 +9,7 @@ import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repo
 import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
 import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
+import { ContextRepository } from '../src/context/context.repository.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
 import { OperationDiagnosticsRepository } from '../src/ai-integration/operation-diagnostics.repository.js';
 import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
@@ -71,7 +72,12 @@ const jobs = new IngestionRepository(db);
 const operations = new AiOperationsRepository(db, config);
 const snapshots = new InputSnapshotsRepository(db);
 const proposals = new ProposalsRepository(db);
-const freshness = new FreshnessChecker(new BrandsRepository(db), jobs, new ConflictsRepository(db));
+const freshness = new FreshnessChecker(
+  new BrandsRepository(db),
+  jobs,
+  new ConflictsRepository(db),
+  new ContextRepository(db),
+);
 const diagnostics = new OperationDiagnosticsRepository();
 const outbox = new OutboxRepository(db);
 const creator = new AiOperationsService(db, snapshots, operations, outbox);
