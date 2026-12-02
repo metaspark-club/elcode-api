@@ -78,6 +78,27 @@
       "when": 1795831388082,
       "tag": "0010_workspace-settings-row",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796247253671,
+      "tag": "0011_package-version-brand-key",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796247261408,
+      "tag": "0012_posts-and-briefs",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796248511035,
+      "tag": "0013_post-brief-revisions-immutable",
+      "breakpoints": true
     }
   ]
 }

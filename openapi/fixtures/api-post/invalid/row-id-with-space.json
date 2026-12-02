@@ -1,0 +1,33 @@
+{
+  "id": "019a9000-0000-7000-8000-000000000001",
+  "brand_id": "019a9000-0000-7000-8000-000000000002",
+  "name": "Spring trial week",
+  "state": "drafting",
+  "created_at": "2026-12-02T10:00:00Z",
+  "brief": {
+    "revision": 2,
+    "package_version": {
+      "id": "019a9000-0000-7000-8000-000000000003",
+      "number": 2
+    },
+    "objective_id": "obj-1",
+    "segment_id": "seg_1",
+    "pillar_id": "p 1",
+    "campaign_id": null,
+    "cta_id": "cta-1",
+    "customer_action": "book",
+    "prices": [
+      {
+        "item": "Trial class",
+        "amount": 15,
+        "currency": "EUR"
+      }
+    ],
+    "platform": "instagram",
+    "format": "instagram_static_4_5",
+    "language": "en",
+    "complete": true,
+    "missing": [],
+    "created_at": "2026-12-02T10:00:00Z"
+  }
+}

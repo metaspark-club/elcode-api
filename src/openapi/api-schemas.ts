@@ -22,6 +22,8 @@ export const apiSchemaNames = [
   'api-health-ready',
   'api-operation',
   'api-operation-created',
+  'api-post',
+  'api-post-list',
   'api-processing-file',
   'api-processing-list',
   'api-source-file',

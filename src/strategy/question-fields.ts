@@ -72,7 +72,7 @@ export function hasAnswerContent(value: unknown): boolean {
     (typeof value === 'string' && value.replaceAll('\u0085', ' ').trim() !== '')
   );
 }
-const rowId = z
+export const rowId = z
   .string()
   .min(1)
   .max(64)

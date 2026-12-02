@@ -1,4 +1,5 @@
 import { updateSettingsBody } from '../settings/settings.schemas.js';
+import { createPostBody, postPath, postsPath, saveBriefBody } from '../content/posts.schemas.js';
 import { z } from 'zod';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
 import { createBrandBody } from '../brands/brands.schemas.js';
@@ -69,7 +70,8 @@ export interface ApiRoute {
     | 'Health'
     | 'Sources'
     | 'Follow-ups'
-    | 'Dashboard';
+    | 'Dashboard'
+    | 'Posts';
   params?: z.ZodObject<Record<string, z.ZodType>>;
   query?: z.ZodObject<Record<string, z.ZodType>>;
   body?: z.ZodType;
@@ -620,6 +622,48 @@ export const routes: readonly ApiRoute[] = [
     tag: 'Brands',
     body: createBrandBody,
     responses: { 201: 'api-brand', ...parserErrors, 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts',
+    operationId: 'listPosts',
+    summary: "List a brand's posts with their current briefs",
+    tag: 'Posts',
+    params: postsPath,
+    responses: { 200: 'api-post-list', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts',
+    operationId: 'createPost',
+    summary: 'Create a post pinned to a published package version',
+    description:
+      'The first brief revision has empty fields and the workspace default customer action (D-32, D-33). Returns 404 when the brand or the package version is not found.',
+    tag: 'Posts',
+    params: postsPath,
+    body: createPostBody,
+    responses: { 201: 'api-post', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}',
+    operationId: 'getPost',
+    summary: 'Read a post and its current brief',
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-post', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'put',
+    path: '/brands/{brandId}/posts/{postId}/brief',
+    operationId: 'saveBrief',
+    summary: 'Save the whole brief as its next revision',
+    description:
+      'Every chosen row ID must exist in the given published package version, which may be newer than the current one; otherwise 400 BRIEF_REFERENCE_NOT_FOUND names the fields and nothing is saved. Returns 409 REVISION_CONFLICT when expected_revision is not the current brief revision.',
+    tag: 'Posts',
+    params: postPath,
+    body: saveBriefBody,
+    responses: { 200: 'api-post', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {
     method: 'get',

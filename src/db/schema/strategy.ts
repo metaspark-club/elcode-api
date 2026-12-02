@@ -85,6 +85,7 @@ export const strategyPackageVersions = pgTable(
   },
   (t) => [
     unique('strategy_package_versions_brand_number_unique').on(t.brandId, t.number),
+    unique('strategy_package_versions_id_brand_unique').on(t.id, t.brandId),
     check('strategy_package_versions_number_check', sql`${t.number} >= 1`),
   ],
 );
