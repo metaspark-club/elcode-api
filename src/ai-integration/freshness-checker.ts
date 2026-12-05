@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ContextRepository } from '../context/context.repository.js';
 import { BrandsRepository } from '../db/brands.repository.js';
 import type { Transaction } from '../db/db.js';
 import { IngestionRepository } from '../ingestion/ingestion.repository.js';
@@ -19,12 +20,15 @@ export class FreshnessChecker {
     brands: BrandsRepository,
     ingestion: IngestionRepository,
     conflicts: ConflictsRepository,
+    context: ContextRepository,
   ) {
     this.resolvers = new Map([
       ['brand', brands.getRevisionForShare.bind(brands)],
       ['source_revision', ingestion.currentRevisionForShare.bind(ingestion)],
       ['fact', conflicts.factRevision.bind(conflicts)],
       ['evidence', conflicts.evidenceRevision.bind(conflicts)],
+      ['package_version', context.packageVersionForShare.bind(context)],
+      ['brief_revision', context.briefRevisionForShare.bind(context)],
     ]);
   }
 

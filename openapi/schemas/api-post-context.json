@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-post-context.json",
+  "x-schema-version": 1,
+  "title": "ApiPostContext",
+  "description": "What a content operation would receive for the post's current brief revision (D-35): the contract `context-snapshot` without its `snapshot_id`, which belongs to the operation that stores it, and the exact revisions it depends on. Nothing is stored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "post_id",
+    "brief_revision",
+    "package_version",
+    "content_hash",
+    "depends_on",
+    "snapshot"
+  ],
+  "properties": {
+    "post_id": {
+      "$ref": "uuid.json"
+    },
+    "brief_revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "package_version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "number"],
+      "properties": {
+        "id": {
+          "$ref": "uuid.json"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "content_hash": {
+      "$ref": "content-hash.json"
+    },
+    "depends_on": {
+      "type": "array",
+      "items": {
+        "$ref": "revision-ref.json"
+      }
+    },
+    "snapshot": {
+      "description": "`context-snapshot` from contracts 0.3.0, without `snapshot_id`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "brand_id",
+        "language",
+        "package_version",
+        "content_hash",
+        "fields",
+        "fact_ledger",
+        "retrieval_candidates",
+        "exemplars",
+        "recent_posts",
+        "voice_anchors",
+        "template_catalogue_version",
+        "missing_context",
+        "learned_rules"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "brand_id": {
+          "$ref": "uuid.json"
+        },
+        "language": {
+          "$ref": "content-language.json"
+        },
+        "package_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "content_hash": {
+          "$ref": "content-hash.json"
+        },
+        "fields": {
+          "$ref": "context-snapshot-fields.json"
+        },
+        "fact_ledger": {
+          "type": "array",
+          "items": {
+            "$ref": "context-snapshot-fact.json"
+          }
+        },
+        "retrieval_candidates": {
+          "$ref": "context-snapshot-retrieval-candidates.json"
+        },
+        "exemplars": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "context-snapshot-exemplar.json"
+              },
+              "maxItems": 0
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "context-snapshot-exemplar.json"
+              },
+              "minItems": 2,
+              "maxItems": 4
+            }
+          ]
+        },
+        "recent_posts": {
+          "type": "array",
+          "items": {
+            "$ref": "context-snapshot-recent-post.json"
+          },
+          "maxItems": 10
+        },
+        "voice_anchors": {
+          "$ref": "context-snapshot-voice-anchors.json"
+        },
+        "template_catalogue_version": {
+          "$ref": "content-id.json"
+        },
+        "missing_context": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "proposed_keys": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Doc 13 keys (same path style as missing_context) whose values are present but PROPOSED, not yet confirmed by the brand (decision #11: 'with proposed values marked'). Distinct from missing_context: a proposed value is usable but renderers may flag it; a missing key is a gap."
+        },
+        "learned_rules": {
+          "type": "array",
+          "maxItems": 0
+        }
+      }
+    }
+  }
+}

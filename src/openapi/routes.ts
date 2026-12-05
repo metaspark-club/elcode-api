@@ -654,6 +654,17 @@ export const routes: readonly ApiRoute[] = [
     responses: { 200: 'api-post', ...parserErrors, 404: 'api-error' },
   },
   {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}/context',
+    operationId: 'getPostContext',
+    summary: 'Preview the context a content operation would receive for the post',
+    description:
+      "Built for the post's current brief revision from its published package version and the facts, photos and logos eligible today (D-13, D-31, D-35), with the known gaps and the exact revisions it depends on. Nothing is stored.",
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-post-context', ...parserErrors, 404: 'api-error' },
+  },
+  {
     method: 'put',
     path: '/brands/{brandId}/posts/{postId}/brief',
     operationId: 'saveBrief',

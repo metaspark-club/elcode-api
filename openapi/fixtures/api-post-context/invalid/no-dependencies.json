@@ -1,0 +1,53 @@
+{
+  "post_id": "019a8f00-0000-7000-8000-0000000000c1",
+  "brief_revision": 3,
+  "package_version": {
+    "id": "019a8f00-0000-7000-8000-0000000000d1",
+    "number": 2
+  },
+  "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "snapshot": {
+    "schema_version": 1,
+    "brand_id": "019a8f00-0000-7000-8000-0000000000b1",
+    "language": "en",
+    "package_version": 2,
+    "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "fields": {
+      "p.name.display": "EL-OS Sport",
+      "s3.segments": [
+        {
+          "id": "a1",
+          "name": "Young professionals"
+        }
+      ],
+      "s4.objectives": [
+        {
+          "id": "o1",
+          "statement": "Get trial bookings"
+        }
+      ],
+      "s7.pillars": [
+        {
+          "id": "p1",
+          "name": "Training tips"
+        }
+      ]
+    },
+    "fact_ledger": [],
+    "retrieval_candidates": {
+      "facts": [],
+      "passages": [],
+      "photos": [],
+      "logos": []
+    },
+    "exemplars": [],
+    "recent_posts": [],
+    "voice_anchors": {
+      "golden": [],
+      "off_brand": []
+    },
+    "template_catalogue_version": "none",
+    "missing_context": ["s4.ctas"],
+    "learned_rules": []
+  }
+}
