@@ -648,8 +648,9 @@ describe('strategy review and publishing against the real database', () => {
     } catch (error) {
       expect(rejected(error)).toBe(true);
     }
+    // CASCADE: the posts foreign key (D-33) refuses a plain truncate before the trigger runs.
     try {
-      await db.execute(sql`TRUNCATE strategy_package_versions`);
+      await db.execute(sql`TRUNCATE strategy_package_versions CASCADE`);
       throw new Error('Truncate succeeded');
     } catch (error) {
       expect(rejected(error)).toBe(true);

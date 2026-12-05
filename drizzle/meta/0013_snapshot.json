@@ -1,0 +1,4157 @@
+{
+  "id": "766548f5-09f7-499b-b523-12634cf56209",
+  "prevId": "9554e76b-52c1-4692-9a08-1d65e18b251d",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.ai_operation_diagnostics": {
+      "name": "ai_operation_diagnostics",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_operation_diagnostics_brand_id_index": {
+          "name": "ai_operation_diagnostics_brand_id_index",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ai_operation_diagnostics_operation_id_index": {
+          "name": "ai_operation_diagnostics_operation_id_index",
+          "columns": [
+            {
+              "expression": "operation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "ai_operation_diagnostics_brand_id_brands_id_fk": {
+          "name": "ai_operation_diagnostics_brand_id_brands_id_fk",
+          "tableFrom": "ai_operation_diagnostics",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "ai_operation_diagnostics_operation_id_brand_id_ai_operations_id_brand_id_fk": {
+          "name": "ai_operation_diagnostics_operation_id_brand_id_ai_operations_id_brand_id_fk",
+          "tableFrom": "ai_operation_diagnostics",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_operation_diagnostics_kind_check": {
+          "name": "ai_operation_diagnostics_kind_check",
+          "value": "\"ai_operation_diagnostics\".\"kind\" in ('ai_failed', 'invalid_output', 'invalid_content', 'dropped_evidence')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_operations": {
+      "name": "ai_operations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "step": {
+          "name": "step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "snapshot_id": {
+          "name": "snapshot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input_hash": {
+          "name": "input_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ai_operation_id": {
+          "name": "ai_operation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_expires_at": {
+          "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deadline_at": {
+          "name": "deadline_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "failure_code": {
+          "name": "failure_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failure_reason": {
+          "name": "failure_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_operations_brand_id_index": {
+          "name": "ai_operations_brand_id_index",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ai_operations_state_index": {
+          "name": "ai_operations_state_index",
+          "columns": [
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "ai_operations_brand_id_brands_id_fk": {
+          "name": "ai_operations_brand_id_brands_id_fk",
+          "tableFrom": "ai_operations",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "ai_operations_snapshot_id_brand_id_ai_input_snapshots_id_brand_id_fk": {
+          "name": "ai_operations_snapshot_id_brand_id_ai_input_snapshots_id_brand_id_fk",
+          "tableFrom": "ai_operations",
+          "columnsFrom": [
+            "snapshot_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_input_snapshots",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ai_operations_request_id_unique": {
+          "name": "ai_operations_request_id_unique",
+          "columns": [
+            "request_id"
+          ],
+          "nullsNotDistinct": false
+        },
+        "ai_operations_id_brand_id_unique": {
+          "name": "ai_operations_id_brand_id_unique",
+          "columns": [
+            "id",
+            "brand_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "ai_operations_state_check": {
+          "name": "ai_operations_state_check",
+          "value": "\"ai_operations\".\"state\" in ('queued', 'running', 'succeeded', 'failed', 'cancelled')"
+        },
+        "ai_operations_step_check": {
+          "name": "ai_operations_step_check",
+          "value": "\"ai_operations\".\"step\" in ('submitted', 'checking', 'accepting')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_proposals": {
+      "name": "ai_proposals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'available'"
+        },
+        "output": {
+          "name": "output",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provenance": {
+          "name": "provenance",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_proposals_brand_id_index": {
+          "name": "ai_proposals_brand_id_index",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ai_proposals_operation_id_unique": {
+          "name": "ai_proposals_operation_id_unique",
+          "columns": [
+            {
+              "expression": "operation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ai_proposals_state_index": {
+          "name": "ai_proposals_state_index",
+          "columns": [
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "ai_proposals_brand_id_brands_id_fk": {
+          "name": "ai_proposals_brand_id_brands_id_fk",
+          "tableFrom": "ai_proposals",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "ai_proposals_operation_id_brand_id_ai_operations_id_brand_id_fk": {
+          "name": "ai_proposals_operation_id_brand_id_ai_operations_id_brand_id_fk",
+          "tableFrom": "ai_proposals",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_proposals_state_check": {
+          "name": "ai_proposals_state_check",
+          "value": "\"ai_proposals\".\"state\" in ('available', 'applied', 'rejected', 'stale')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_input_snapshots": {
+      "name": "ai_input_snapshots",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input": {
+          "name": "input",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "depends_on": {
+          "name": "depends_on",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input_hash": {
+          "name": "input_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_input_snapshots_brand_id_index": {
+          "name": "ai_input_snapshots_brand_id_index",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "ai_input_snapshots_brand_id_brands_id_fk": {
+          "name": "ai_input_snapshots_brand_id_brands_id_fk",
+          "tableFrom": "ai_input_snapshots",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ai_input_snapshots_id_brand_id_unique": {
+          "name": "ai_input_snapshots_id_brand_id_unique",
+          "columns": [
+            "id",
+            "brand_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.outbox_events": {
+      "name": "outbox_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "dispatch_sequence": {
+          "name": "dispatch_sequence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "identity": {
+            "name": "outbox_events_dispatch_sequence_seq",
+            "increment": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "startWith": "1",
+            "cache": "1",
+            "cycle": false,
+            "schema": "public",
+            "type": "always"
+          }
+        },
+        "dispatched_at": {
+          "name": "dispatched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "outbox_events_brand_id_index": {
+          "name": "outbox_events_brand_id_index",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "outbox_events_operation_id_index": {
+          "name": "outbox_events_operation_id_index",
+          "columns": [
+            {
+              "expression": "operation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "outbox_pending_sequence_idx": {
+          "name": "outbox_pending_sequence_idx",
+          "columns": [
+            {
+              "expression": "dispatch_sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"outbox_events\".\"state\" = 'pending'",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "outbox_events_brand_id_brands_id_fk": {
+          "name": "outbox_events_brand_id_brands_id_fk",
+          "tableFrom": "outbox_events",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "outbox_events_operation_id_brand_id_ai_operations_id_brand_id_fk": {
+          "name": "outbox_events_operation_id_brand_id_ai_operations_id_brand_id_fk",
+          "tableFrom": "outbox_events",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "outbox_events_dispatch_sequence_unique": {
+          "name": "outbox_events_dispatch_sequence_unique",
+          "columns": [
+            "dispatch_sequence"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "outbox_events_state_check": {
+          "name": "outbox_events_state_check",
+          "value": "\"outbox_events\".\"state\" in ('pending', 'dispatched')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.brands": {
+      "name": "brands",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "brands_slug_unique": {
+          "name": "brands_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "brands_revision_check": {
+          "name": "brands_revision_check",
+          "value": "\"brands\".\"revision\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conflict_detection_cursors": {
+      "name": "conflict_detection_cursors",
+      "schema": "",
+      "columns": {
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "next_offset": {
+          "name": "next_offset",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "conflict_detection_cursors_brand_id_brands_id_fk": {
+          "name": "conflict_detection_cursors_brand_id_brands_id_fk",
+          "tableFrom": "conflict_detection_cursors",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.fact_conflicts": {
+      "name": "fact_conflicts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statement_key": {
+          "name": "statement_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statements": {
+          "name": "statements",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "topic": {
+          "name": "topic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "explanation": {
+          "name": "explanation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "severity": {
+          "name": "severity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suggested_question": {
+          "name": "suggested_question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "resolution": {
+          "name": "resolution",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "fact_conflicts_brand_status_idx": {
+          "name": "fact_conflicts_brand_status_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "fact_conflicts_operation_fk": {
+          "name": "fact_conflicts_operation_fk",
+          "tableFrom": "fact_conflicts",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "fact_conflicts_brand_statement_key_unique": {
+          "name": "fact_conflicts_brand_statement_key_unique",
+          "columns": [
+            "brand_id",
+            "statement_key"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "fact_conflicts_statement_count_check": {
+          "name": "fact_conflicts_statement_count_check",
+          "value": "jsonb_array_length(\"fact_conflicts\".\"statements\") between 2 and 8"
+        },
+        "fact_conflicts_status_check": {
+          "name": "fact_conflicts_status_check",
+          "value": "\"fact_conflicts\".\"status\" in ('open', 'resolved', 'dismissed')"
+        },
+        "fact_conflicts_severity_check": {
+          "name": "fact_conflicts_severity_check",
+          "value": "\"fact_conflicts\".\"severity\" in ('material', 'minor')"
+        },
+        "fact_conflicts_revision_check": {
+          "name": "fact_conflicts_revision_check",
+          "value": "\"fact_conflicts\".\"revision\" >= 1"
+        },
+        "fact_conflicts_decision_check": {
+          "name": "fact_conflicts_decision_check",
+          "value": "(\n      (\"fact_conflicts\".\"status\" = 'open' and \"fact_conflicts\".\"decided_at\" is null and \"fact_conflicts\".\"decided_by\" is null) or\n      (\"fact_conflicts\".\"status\" <> 'open' and \"fact_conflicts\".\"decided_at\" is not null and \"fact_conflicts\".\"decided_by\" is not null)\n    ) and ((\"fact_conflicts\".\"status\" = 'resolved') = (\"fact_conflicts\".\"resolution\" is not null))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.fact_revisions": {
+      "name": "fact_revisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fact_id": {
+          "name": "fact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statement": {
+          "name": "statement",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'user_statement'"
+        },
+        "source_locator": {
+          "name": "source_locator",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "public_use": {
+          "name": "public_use",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "condition": {
+          "name": "condition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_to": {
+          "name": "valid_to",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "support_level": {
+          "name": "support_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'stated'"
+        },
+        "linked_fields": {
+          "name": "linked_fields",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "needs_recheck": {
+          "name": "needs_recheck",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "fact_revisions_brand_fact_idx": {
+          "name": "fact_revisions_brand_fact_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "revision",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "fact_revisions_brand_source_revision_idx": {
+          "name": "fact_revisions_brand_source_revision_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(\"source_locator\"->>'source_revision_id')",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "fact_revisions_brand_id_brands_id_fk": {
+          "name": "fact_revisions_brand_id_brands_id_fk",
+          "tableFrom": "fact_revisions",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "fact_revisions_fact_brand_fk": {
+          "name": "fact_revisions_fact_brand_fk",
+          "tableFrom": "fact_revisions",
+          "columnsFrom": [
+            "fact_id",
+            "brand_id"
+          ],
+          "tableTo": "facts",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "fact_revisions_fact_revision_unique": {
+          "name": "fact_revisions_fact_revision_unique",
+          "columns": [
+            "fact_id",
+            "revision"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "fact_revisions_revision_check": {
+          "name": "fact_revisions_revision_check",
+          "value": "\"fact_revisions\".\"revision\" >= 1"
+        },
+        "fact_revisions_status_check": {
+          "name": "fact_revisions_status_check",
+          "value": "\"fact_revisions\".\"status\" in ('unconfirmed', 'confirmed', 'retired')"
+        },
+        "fact_revisions_type_check": {
+          "name": "fact_revisions_type_check",
+          "value": "\"fact_revisions\".\"type\" in ('offer', 'number', 'proof', 'policy', 'credential', 'partnership', 'testimonial', 'claim_of_belief', 'date')"
+        },
+        "fact_revisions_source_check": {
+          "name": "fact_revisions_source_check",
+          "value": "(\"fact_revisions\".\"source\" = 'user_statement' and \"fact_revisions\".\"source_locator\" is null) or (\"fact_revisions\".\"source\" = 'evidence' and \"fact_revisions\".\"source_locator\" is not null)"
+        },
+        "fact_revisions_public_use_check": {
+          "name": "fact_revisions_public_use_check",
+          "value": "\"fact_revisions\".\"public_use\" in ('yes', 'internal', 'conditional')"
+        },
+        "fact_revisions_condition_check": {
+          "name": "fact_revisions_condition_check",
+          "value": "(\"fact_revisions\".\"public_use\" = 'conditional') = (\"fact_revisions\".\"condition\" is not null)"
+        },
+        "fact_revisions_dates_check": {
+          "name": "fact_revisions_dates_check",
+          "value": "\"fact_revisions\".\"valid_from\" is null or \"fact_revisions\".\"valid_to\" is null or \"fact_revisions\".\"valid_from\" <= \"fact_revisions\".\"valid_to\""
+        },
+        "fact_revisions_support_level_check": {
+          "name": "fact_revisions_support_level_check",
+          "value": "\"fact_revisions\".\"support_level\" in ('documented', 'stated', 'aspirational')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.facts": {
+      "name": "facts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_id": {
+          "name": "evidence_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_revision": {
+          "name": "current_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "facts_brand_id_brands_id_fk": {
+          "name": "facts_brand_id_brands_id_fk",
+          "tableFrom": "facts",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "facts_evidence_fk": {
+          "name": "facts_evidence_fk",
+          "tableFrom": "facts",
+          "columnsFrom": [
+            "brand_id",
+            "evidence_id"
+          ],
+          "tableTo": "evidence_items",
+          "columnsTo": [
+            "brand_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "facts_id_brand_unique": {
+          "name": "facts_id_brand_unique",
+          "columns": [
+            "id",
+            "brand_id"
+          ],
+          "nullsNotDistinct": false
+        },
+        "facts_brand_evidence_unique": {
+          "name": "facts_brand_evidence_unique",
+          "columns": [
+            "brand_id",
+            "evidence_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "facts_current_revision_check": {
+          "name": "facts_current_revision_check",
+          "value": "\"facts\".\"current_revision\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.follow_up_question_batches": {
+      "name": "follow_up_question_batches",
+      "schema": "",
+      "columns": {
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "scheduled_at": {
+          "name": "scheduled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "follow_up_question_batches_brand_id_brands_id_fk": {
+          "name": "follow_up_question_batches_brand_id_brands_id_fk",
+          "tableFrom": "follow_up_question_batches",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.follow_up_questions": {
+      "name": "follow_up_questions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field_keys": {
+          "name": "field_keys",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "answer_revision": {
+          "name": "answer_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "follow_up_questions_brand_status_idx": {
+          "name": "follow_up_questions_brand_status_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "follow_up_questions_brand_id_brands_id_fk": {
+          "name": "follow_up_questions_brand_id_brands_id_fk",
+          "tableFrom": "follow_up_questions",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "follow_up_questions_operation_fk": {
+          "name": "follow_up_questions_operation_fk",
+          "tableFrom": "follow_up_questions",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "follow_up_questions_answer_fk": {
+          "name": "follow_up_questions_answer_fk",
+          "tableFrom": "follow_up_questions",
+          "columnsFrom": [
+            "brand_id",
+            "question_id",
+            "answer_revision"
+          ],
+          "tableTo": "strategy_answer_revisions",
+          "columnsTo": [
+            "brand_id",
+            "question_id",
+            "revision"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "follow_up_questions_fields_check": {
+          "name": "follow_up_questions_fields_check",
+          "value": "cardinality(\"follow_up_questions\".\"field_keys\") > 0"
+        },
+        "follow_up_questions_revision_check": {
+          "name": "follow_up_questions_revision_check",
+          "value": "\"follow_up_questions\".\"revision\" >= 1"
+        },
+        "follow_up_questions_status_check": {
+          "name": "follow_up_questions_status_check",
+          "value": "(\"follow_up_questions\".\"status\" = 'answered' and \"follow_up_questions\".\"answer_revision\" is not null)\n        or (\"follow_up_questions\".\"status\" in ('open', 'dismissed') and \"follow_up_questions\".\"answer_revision\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.evidence_items": {
+      "name": "evidence_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "passage_ordinal": {
+          "name": "passage_ordinal",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_number": {
+          "name": "run_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'proposed'"
+        },
+        "review_revision": {
+          "name": "review_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "reviewed_by": {
+          "name": "reviewed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_at": {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statement": {
+          "name": "statement",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quote": {
+          "name": "quote",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "support_level": {
+          "name": "support_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "condition": {
+          "name": "condition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_to": {
+          "name": "valid_to",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "entities": {
+          "name": "entities",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field_hints": {
+          "name": "field_hints",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sensitivity": {
+          "name": "sensitivity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "evidence_items_revision_idx": {
+          "name": "evidence_items_revision_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "file_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "revision",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "passage_ordinal",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "evidence_items_brand_status_id_idx": {
+          "name": "evidence_items_brand_status_id_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "evidence_items_passage_fk": {
+          "name": "evidence_items_passage_fk",
+          "tableFrom": "evidence_items",
+          "columnsFrom": [
+            "brand_id",
+            "file_id",
+            "revision",
+            "run_number",
+            "passage_ordinal"
+          ],
+          "tableTo": "source_passages",
+          "columnsTo": [
+            "brand_id",
+            "file_id",
+            "revision",
+            "run_number",
+            "ordinal"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "evidence_items_operation_fk": {
+          "name": "evidence_items_operation_fk",
+          "tableFrom": "evidence_items",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "evidence_items_brand_id_unique": {
+          "name": "evidence_items_brand_id_unique",
+          "columns": [
+            "brand_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "evidence_items_status_check": {
+          "name": "evidence_items_status_check",
+          "value": "\"evidence_items\".\"status\" in ('proposed', 'confirmed', 'rejected')"
+        },
+        "evidence_items_review_revision_check": {
+          "name": "evidence_items_review_revision_check",
+          "value": "\"evidence_items\".\"review_revision\" >= 1"
+        },
+        "evidence_items_validity_check": {
+          "name": "evidence_items_validity_check",
+          "value": "\"evidence_items\".\"valid_to\" >= \"evidence_items\".\"valid_from\""
+        },
+        "evidence_items_confidence_check": {
+          "name": "evidence_items_confidence_check",
+          "value": "\"evidence_items\".\"confidence\" between 0 and 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.evidence_review_log": {
+      "name": "evidence_review_log",
+      "schema": "",
+      "columns": {
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_id": {
+          "name": "evidence_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reviewed_by": {
+          "name": "reviewed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reviewed_at": {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "condition_decision": {
+          "name": "condition_decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confirmation": {
+          "name": "confirmation",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evidence_review_log_item_fk": {
+          "name": "evidence_review_log_item_fk",
+          "tableFrom": "evidence_review_log",
+          "columnsFrom": [
+            "brand_id",
+            "evidence_id"
+          ],
+          "tableTo": "evidence_items",
+          "columnsTo": [
+            "brand_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "evidence_review_log_brand_id_evidence_id_revision_pk": {
+          "name": "evidence_review_log_brand_id_evidence_id_revision_pk",
+          "columns": [
+            "brand_id",
+            "evidence_id",
+            "revision"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "evidence_review_log_condition_decision_check": {
+          "name": "evidence_review_log_condition_decision_check",
+          "value": "\"evidence_review_log\".\"condition_decision\" in ('keep', 'dismiss')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ingestion_jobs": {
+      "name": "ingestion_jobs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_number": {
+          "name": "run_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'stored'"
+        },
+        "step": {
+          "name": "step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'parse_document'"
+        },
+        "error_reason": {
+          "name": "error_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "warning": {
+          "name": "warning",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancelled": {
+          "name": "cancelled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "replacement_text": {
+          "name": "replacement_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parse_metadata": {
+          "name": "parse_metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provenance": {
+          "name": "provenance",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ingestion_jobs_revision_fk": {
+          "name": "ingestion_jobs_revision_fk",
+          "tableFrom": "ingestion_jobs",
+          "columnsFrom": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "tableTo": "source_revisions",
+          "columnsTo": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "ingestion_jobs_operation_fk": {
+          "name": "ingestion_jobs_operation_fk",
+          "tableFrom": "ingestion_jobs",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ingestion_jobs_revision_unique": {
+          "name": "ingestion_jobs_revision_unique",
+          "columns": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "nullsNotDistinct": false
+        },
+        "ingestion_jobs_operation_unique": {
+          "name": "ingestion_jobs_operation_unique",
+          "columns": [
+            "brand_id",
+            "operation_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "ingestion_jobs_run_number_check": {
+          "name": "ingestion_jobs_run_number_check",
+          "value": "\"ingestion_jobs\".\"run_number\" >= 1"
+        },
+        "ingestion_jobs_state_check": {
+          "name": "ingestion_jobs_state_check",
+          "value": "\"ingestion_jobs\".\"state\" in ('stored', 'analysing', 'ready_for_review', 'needs_english_text', 'needs_replacement_text', 'failed')"
+        },
+        "ingestion_jobs_step_check": {
+          "name": "ingestion_jobs_step_check",
+          "value": "\"ingestion_jobs\".\"step\" in ('parse_document', 'screen_passages', 'classify_source', 'extract_evidence', 'describe_photo')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ingestion_step_results": {
+      "name": "ingestion_step_results",
+      "schema": "",
+      "columns": {
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provenance": {
+          "name": "provenance",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ingestion_step_results_operation_fk": {
+          "name": "ingestion_step_results_operation_fk",
+          "tableFrom": "ingestion_step_results",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.pending_ingestion_batches": {
+      "name": "pending_ingestion_batches",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "activity_at": {
+          "name": "activity_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "settlement_failures": {
+          "name": "settlement_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_settlement_at": {
+          "name": "next_settlement_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "pending_ingestion_batches_brand_id_brands_id_fk": {
+          "name": "pending_ingestion_batches_brand_id_brands_id_fk",
+          "tableFrom": "pending_ingestion_batches",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "pending_ingestion_batches_brand_id_unique": {
+          "name": "pending_ingestion_batches_brand_id_unique",
+          "columns": [
+            "brand_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.photo_descriptions": {
+      "name": "photo_descriptions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "output": {
+          "name": "output",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "people_present": {
+          "name": "people_present",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "type": "stored",
+            "as": "(\"photo_descriptions\".\"output\"->'people'->>'count')::numeric > 0"
+          }
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "photo_descriptions_job_fk": {
+          "name": "photo_descriptions_job_fk",
+          "tableFrom": "photo_descriptions",
+          "columnsFrom": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "tableTo": "ingestion_jobs",
+          "columnsTo": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "photo_descriptions_operation_fk": {
+          "name": "photo_descriptions_operation_fk",
+          "tableFrom": "photo_descriptions",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "photo_descriptions_revision_unique": {
+          "name": "photo_descriptions_revision_unique",
+          "columns": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.source_classifications": {
+      "name": "source_classifications",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "classification": {
+          "name": "classification",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "source_classifications_job_fk": {
+          "name": "source_classifications_job_fk",
+          "tableFrom": "source_classifications",
+          "columnsFrom": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "tableTo": "ingestion_jobs",
+          "columnsTo": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "source_classifications_revision_unique": {
+          "name": "source_classifications_revision_unique",
+          "columns": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.source_passages": {
+      "name": "source_passages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ordinal": {
+          "name": "ordinal",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_number": {
+          "name": "run_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "retired": {
+          "name": "retired",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "locator": {
+          "name": "locator",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "language": {
+          "name": "language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "instruction_like": {
+          "name": "instruction_like",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "source_passages_job_fk": {
+          "name": "source_passages_job_fk",
+          "tableFrom": "source_passages",
+          "columnsFrom": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "tableTo": "ingestion_jobs",
+          "columnsTo": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "source_passages_run_ordinal_unique": {
+          "name": "source_passages_run_ordinal_unique",
+          "columns": [
+            "brand_id",
+            "file_id",
+            "revision",
+            "run_number",
+            "ordinal"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "source_passages_ordinal_check": {
+          "name": "source_passages_ordinal_check",
+          "value": "\"source_passages\".\"ordinal\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.post_brief_revisions": {
+      "name": "post_brief_revisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "post_id": {
+          "name": "post_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "package_version_id": {
+          "name": "package_version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "objective_id": {
+          "name": "objective_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "segment_id": {
+          "name": "segment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pillar_id": {
+          "name": "pillar_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cta_id": {
+          "name": "cta_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "customer_action": {
+          "name": "customer_action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prices": {
+          "name": "prices",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "post_brief_revisions_brand_id_brands_id_fk": {
+          "name": "post_brief_revisions_brand_id_brands_id_fk",
+          "tableFrom": "post_brief_revisions",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "post_brief_revisions_post_fk": {
+          "name": "post_brief_revisions_post_fk",
+          "tableFrom": "post_brief_revisions",
+          "columnsFrom": [
+            "post_id",
+            "brand_id"
+          ],
+          "tableTo": "posts",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "post_brief_revisions_package_version_fk": {
+          "name": "post_brief_revisions_package_version_fk",
+          "tableFrom": "post_brief_revisions",
+          "columnsFrom": [
+            "package_version_id",
+            "brand_id"
+          ],
+          "tableTo": "strategy_package_versions",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "post_brief_revisions_post_revision_unique": {
+          "name": "post_brief_revisions_post_revision_unique",
+          "columns": [
+            "post_id",
+            "revision"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "post_brief_revisions_revision_check": {
+          "name": "post_brief_revisions_revision_check",
+          "value": "\"post_brief_revisions\".\"revision\" >= 1"
+        },
+        "post_brief_revisions_customer_action_check": {
+          "name": "post_brief_revisions_customer_action_check",
+          "value": "\"post_brief_revisions\".\"customer_action\" in ('book', 'call', 'message', 'visit', 'none')"
+        },
+        "post_brief_revisions_prices_check": {
+          "name": "post_brief_revisions_prices_check",
+          "value": "jsonb_typeof(\"post_brief_revisions\".\"prices\") = 'array' and jsonb_array_length(\"post_brief_revisions\".\"prices\") <= 20"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.posts": {
+      "name": "posts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'drafting'"
+        },
+        "current_brief_revision": {
+          "name": "current_brief_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "posts_brand_id_brands_id_fk": {
+          "name": "posts_brand_id_brands_id_fk",
+          "tableFrom": "posts",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "posts_id_brand_unique": {
+          "name": "posts_id_brand_unique",
+          "columns": [
+            "id",
+            "brand_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "posts_current_brief_revision_check": {
+          "name": "posts_current_brief_revision_check",
+          "value": "\"posts\".\"current_brief_revision\" >= 1"
+        },
+        "posts_state_check": {
+          "name": "posts_state_check",
+          "value": "\"posts\".\"state\" in ('drafting', 'caption_approved', 'design_editing', 'final_review', 'approved')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.source_usage_decision_log": {
+      "name": "source_usage_decision_log",
+      "schema": "",
+      "columns": {
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_revision": {
+          "name": "source_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision": {
+          "name": "decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rights_confirmed": {
+          "name": "rights_confirmed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "people_present": {
+          "name": "people_present",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "people_consent": {
+          "name": "people_consent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reuse": {
+          "name": "reuse",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "avoid": {
+          "name": "avoid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "source_usage_decision_log_decision_fk": {
+          "name": "source_usage_decision_log_decision_fk",
+          "tableFrom": "source_usage_decision_log",
+          "columnsFrom": [
+            "brand_id",
+            "file_id",
+            "source_revision"
+          ],
+          "tableTo": "source_usage_decisions",
+          "columnsTo": [
+            "brand_id",
+            "file_id",
+            "source_revision"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "source_usage_decision_log_pk": {
+          "name": "source_usage_decision_log_pk",
+          "columns": [
+            "brand_id",
+            "file_id",
+            "source_revision",
+            "revision"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.source_usage_decisions": {
+      "name": "source_usage_decisions",
+      "schema": "",
+      "columns": {
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_revision": {
+          "name": "source_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision": {
+          "name": "decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rights_confirmed": {
+          "name": "rights_confirmed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "people_present": {
+          "name": "people_present",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "people_consent": {
+          "name": "people_consent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reuse": {
+          "name": "reuse",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "avoid": {
+          "name": "avoid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "source_usage_decisions_brand_file_revision_fk": {
+          "name": "source_usage_decisions_brand_file_revision_fk",
+          "tableFrom": "source_usage_decisions",
+          "columnsFrom": [
+            "brand_id",
+            "file_id",
+            "source_revision"
+          ],
+          "tableTo": "source_revisions",
+          "columnsTo": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "source_usage_decisions_pk": {
+          "name": "source_usage_decisions_pk",
+          "columns": [
+            "brand_id",
+            "file_id",
+            "source_revision"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "source_usage_decisions_revision_check": {
+          "name": "source_usage_decisions_revision_check",
+          "value": "\"source_usage_decisions\".\"revision\" >= 1"
+        },
+        "source_usage_decisions_decision_check": {
+          "name": "source_usage_decisions_decision_check",
+          "value": "\"source_usage_decisions\".\"decision\" in ('use_in_posts', 'reference_only', 'do_not_use')"
+        },
+        "source_usage_decisions_consent_check": {
+          "name": "source_usage_decisions_consent_check",
+          "value": "\"source_usage_decisions\".\"people_consent\" in ('yes', 'no', 'unknown')"
+        },
+        "source_usage_decisions_post_use_check": {
+          "name": "source_usage_decisions_post_use_check",
+          "value": "\"source_usage_decisions\".\"decision\" <> 'use_in_posts' or (\n        \"source_usage_decisions\".\"rights_confirmed\"\n        and \"source_usage_decisions\".\"people_consent\" is distinct from 'unknown'\n        and (\"source_usage_decisions\".\"people_present\" is not true or \"source_usage_decisions\".\"people_consent\" is not distinct from 'yes')\n      )"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.source_files": {
+      "name": "source_files",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "archived": {
+          "name": "archived",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "current_revision": {
+          "name": "current_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "source_files_brand_archive_idx": {
+          "name": "source_files_brand_archive_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "archived",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "source_files_brand_id_brands_id_fk": {
+          "name": "source_files_brand_id_brands_id_fk",
+          "tableFrom": "source_files",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "source_files_brand_id_unique": {
+          "name": "source_files_brand_id_unique",
+          "columns": [
+            "brand_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "source_files_kind_check": {
+          "name": "source_files_kind_check",
+          "value": "\"source_files\".\"kind\" in ('document', 'photo', 'font', 'note')"
+        },
+        "source_files_current_revision_check": {
+          "name": "source_files_current_revision_check",
+          "value": "\"source_files\".\"current_revision\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.source_revisions": {
+      "name": "source_revisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original_filename": {
+          "name": "original_filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mime_type": {
+          "name": "mime_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "upload_key": {
+          "name": "upload_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "s3_key": {
+          "name": "s3_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "processing_state": {
+          "name": "processing_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "replacement_text": {
+          "name": "replacement_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "source_revisions_upload_cleanup_idx": {
+          "name": "source_revisions_upload_cleanup_idx",
+          "columns": [
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"source_revisions\".\"processing_state\" in ('pending', 'abandoned') and \"source_revisions\".\"upload_key\" is not null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "source_revisions_brand_file_fk": {
+          "name": "source_revisions_brand_file_fk",
+          "tableFrom": "source_revisions",
+          "columnsFrom": [
+            "brand_id",
+            "file_id"
+          ],
+          "tableTo": "source_files",
+          "columnsTo": [
+            "brand_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "source_revisions_upload_key_unique": {
+          "name": "source_revisions_upload_key_unique",
+          "columns": [
+            "upload_key"
+          ],
+          "nullsNotDistinct": false
+        },
+        "source_revisions_s3_key_unique": {
+          "name": "source_revisions_s3_key_unique",
+          "columns": [
+            "s3_key"
+          ],
+          "nullsNotDistinct": false
+        },
+        "source_revisions_brand_file_revision_unique": {
+          "name": "source_revisions_brand_file_revision_unique",
+          "columns": [
+            "brand_id",
+            "file_id",
+            "revision"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "source_revisions_revision_check": {
+          "name": "source_revisions_revision_check",
+          "value": "\"source_revisions\".\"revision\" >= 1"
+        },
+        "source_revisions_size_check": {
+          "name": "source_revisions_size_check",
+          "value": "\"source_revisions\".\"size_bytes\" between 1 and 20971520"
+        },
+        "source_revisions_sha256_check": {
+          "name": "source_revisions_sha256_check",
+          "value": "\"source_revisions\".\"sha256\" ~ '^[0-9a-f]{64}$'"
+        },
+        "source_revisions_storage_check": {
+          "name": "source_revisions_storage_check",
+          "value": "(\n        \"source_revisions\".\"s3_key\" is not null and \"source_revisions\".\"upload_key\" is distinct from \"source_revisions\".\"s3_key\"\n        and \"source_revisions\".\"original_filename\" is not null and \"source_revisions\".\"replacement_text\" is null\n        and (\n          (\"source_revisions\".\"processing_state\" = 'abandoned' and \"source_revisions\".\"mime_type\" is null)\n          or (\"source_revisions\".\"upload_key\" is not null and (\n            (\"source_revisions\".\"processing_state\" = 'pending' and \"source_revisions\".\"mime_type\" is null)\n            or (\"source_revisions\".\"processing_state\" = 'stored' and \"source_revisions\".\"mime_type\" is not null)\n          ))\n        )\n      ) or (\n        \"source_revisions\".\"upload_key\" is null and \"source_revisions\".\"s3_key\" is null and \"source_revisions\".\"original_filename\" is null\n        and \"source_revisions\".\"replacement_text\" is not null and \"source_revisions\".\"processing_state\" = 'stored'\n        and \"source_revisions\".\"mime_type\" is not null and \"source_revisions\".\"mime_type\" = 'text/plain'\n      )"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.answer_analyses": {
+      "name": "answer_analyses",
+      "schema": "",
+      "columns": {
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer_revision": {
+          "name": "answer_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statements": {
+          "name": "statements",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claims": {
+          "name": "claims",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gaps": {
+          "name": "gaps",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "answer_analyses_answer_fk": {
+          "name": "answer_analyses_answer_fk",
+          "tableFrom": "answer_analyses",
+          "columnsFrom": [
+            "brand_id",
+            "question_id",
+            "answer_revision"
+          ],
+          "tableTo": "strategy_answer_revisions",
+          "columnsTo": [
+            "brand_id",
+            "question_id",
+            "revision"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "answer_analyses_operation_fk": {
+          "name": "answer_analyses_operation_fk",
+          "tableFrom": "answer_analyses",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "answer_analyses_brand_id_question_id_answer_revision_pk": {
+          "name": "answer_analyses_brand_id_question_id_answer_revision_pk",
+          "columns": [
+            "brand_id",
+            "question_id",
+            "answer_revision"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "answer_analyses_operation_unique": {
+          "name": "answer_analyses_operation_unique",
+          "columns": [
+            "operation_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.strategy_suggestion_batches": {
+      "name": "strategy_suggestion_batches",
+      "schema": "",
+      "columns": {
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "targets": {
+          "name": "targets",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gaps": {
+          "name": "gaps",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sources": {
+          "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "strategy_suggestion_batches_operation_fk": {
+          "name": "strategy_suggestion_batches_operation_fk",
+          "tableFrom": "strategy_suggestion_batches",
+          "columnsFrom": [
+            "operation_id",
+            "brand_id"
+          ],
+          "tableTo": "ai_operations",
+          "columnsTo": [
+            "id",
+            "brand_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "strategy_suggestion_batches_brand_operation_unique": {
+          "name": "strategy_suggestion_batches_brand_operation_unique",
+          "columns": [
+            "brand_id",
+            "operation_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.strategy_suggestions": {
+      "name": "strategy_suggestions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field_key": {
+          "name": "field_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer_revision": {
+          "name": "answer_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sources": {
+          "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "stale": {
+          "name": "stale",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "strategy_suggestions_brand_created_idx": {
+          "name": "strategy_suggestions_brand_created_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "strategy_suggestions_batch_fk": {
+          "name": "strategy_suggestions_batch_fk",
+          "tableFrom": "strategy_suggestions",
+          "columnsFrom": [
+            "brand_id",
+            "operation_id"
+          ],
+          "tableTo": "strategy_suggestion_batches",
+          "columnsTo": [
+            "brand_id",
+            "operation_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "strategy_suggestions_operation_field_unique": {
+          "name": "strategy_suggestions_operation_field_unique",
+          "columns": [
+            "operation_id",
+            "field_key"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "strategy_suggestions_revision_check": {
+          "name": "strategy_suggestions_revision_check",
+          "value": "\"strategy_suggestions\".\"answer_revision\" >= 0"
+        },
+        "strategy_suggestions_status_check": {
+          "name": "strategy_suggestions_status_check",
+          "value": "\"strategy_suggestions\".\"status\" in ('open', 'accepted', 'dismissed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.strategy_answer_revisions": {
+      "name": "strategy_answer_revisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "strategy_answer_revisions_brand_id_brands_id_fk": {
+          "name": "strategy_answer_revisions_brand_id_brands_id_fk",
+          "tableFrom": "strategy_answer_revisions",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "strategy_answer_revisions_brand_question_revision_unique": {
+          "name": "strategy_answer_revisions_brand_question_revision_unique",
+          "columns": [
+            "brand_id",
+            "question_id",
+            "revision"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "strategy_answer_revisions_revision_check": {
+          "name": "strategy_answer_revisions_revision_check",
+          "value": "\"strategy_answer_revisions\".\"revision\" >= 1"
+        },
+        "strategy_answer_revisions_state_check": {
+          "name": "strategy_answer_revisions_state_check",
+          "value": "\"strategy_answer_revisions\".\"state\" in ('empty', 'answered', 'decide_later', 'suggested', 'conflict')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.strategy_package_versions": {
+      "name": "strategy_package_versions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "strategy_package_versions_brand_id_brands_id_fk": {
+          "name": "strategy_package_versions_brand_id_brands_id_fk",
+          "tableFrom": "strategy_package_versions",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "strategy_package_versions_brand_number_unique": {
+          "name": "strategy_package_versions_brand_number_unique",
+          "columns": [
+            "brand_id",
+            "number"
+          ],
+          "nullsNotDistinct": false
+        },
+        "strategy_package_versions_id_brand_unique": {
+          "name": "strategy_package_versions_id_brand_unique",
+          "columns": [
+            "id",
+            "brand_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "strategy_package_versions_number_check": {
+          "name": "strategy_package_versions_number_check",
+          "value": "\"strategy_package_versions\".\"number\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.strategy_section_reviews": {
+      "name": "strategy_section_reviews",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "section_id": {
+          "name": "section_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer_revisions": {
+          "name": "answer_revisions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "with_gaps": {
+          "name": "with_gaps",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "strategy_section_reviews_brand_section_idx": {
+          "name": "strategy_section_reviews_brand_section_idx",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "section_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "strategy_section_reviews_brand_id_brands_id_fk": {
+          "name": "strategy_section_reviews_brand_id_brands_id_fk",
+          "tableFrom": "strategy_section_reviews",
+          "columnsFrom": [
+            "brand_id"
+          ],
+          "tableTo": "brands",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "strategy_section_reviews_section_check": {
+          "name": "strategy_section_reviews_section_check",
+          "value": "\"strategy_section_reviews\".\"section_id\" in ('s1', 's2', 's3', 's4', 's5', 's6', 's7')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.workspace_settings": {
+      "name": "workspace_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "'workspace'"
+        },
+        "timezone": {
+          "name": "timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "default_customer_action": {
+          "name": "default_customer_action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "workspace_settings_singleton_check": {
+          "name": "workspace_settings_singleton_check",
+          "value": "\"workspace_settings\".\"id\" = 'workspace'"
+        },
+        "workspace_settings_customer_action_check": {
+          "name": "workspace_settings_customer_action_check",
+          "value": "\"workspace_settings\".\"default_customer_action\" in ('book', 'call', 'message', 'visit', 'none')"
+        },
+        "workspace_settings_revision_check": {
+          "name": "workspace_settings_revision_check",
+          "value": "\"workspace_settings\".\"revision\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "views": {
+    "public.current_facts": {
+      "name": "current_facts",
+      "schema": "public",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_id": {
+          "name": "evidence_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statement": {
+          "name": "statement",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_locator": {
+          "name": "source_locator",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "public_use": {
+          "name": "public_use",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "condition": {
+          "name": "condition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_to": {
+          "name": "valid_to",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "support_level": {
+          "name": "support_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "linked_fields": {
+          "name": "linked_fields",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "needs_recheck": {
+          "name": "needs_recheck",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "definition": "select f.id, f.brand_id, f.evidence_id, r.revision, r.status, r.statement, r.type,\n  r.source, r.source_locator, r.public_use, r.condition, r.valid_from, r.valid_to,\n  r.support_level, r.linked_fields, r.needs_recheck, f.created_at, r.created_at as updated_at\n  from \"facts\" f\n  join \"fact_revisions\" r\n    on r.fact_id = f.id and r.brand_id = f.brand_id and r.revision = f.current_revision",
+      "materialized": false,
+      "isExisting": false
+    }
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-post.json",
+  "x-schema-version": 1,
+  "title": "ApiPost",
+  "description": "A post and its current brief revision (D-33). The brief's row IDs point at rows of its pinned published package version; `missing` lists the required fields still empty, and captions need a complete brief.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "brand_id", "name", "state", "created_at", "brief"],
+  "properties": {
+    "id": {
+      "$ref": "uuid.json"
+    },
+    "brand_id": {
+      "$ref": "uuid.json"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "state": {
+      "type": "string",
+      "enum": ["drafting", "caption_approved", "design_editing", "final_review", "approved"]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "package_version",
+        "objective_id",
+        "segment_id",
+        "pillar_id",
+        "campaign_id",
+        "cta_id",
+        "customer_action",
+        "prices",
+        "platform",
+        "format",
+        "language",
+        "complete",
+        "missing",
+        "created_at"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "package_version": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "number"],
+          "properties": {
+            "id": {
+              "$ref": "uuid.json"
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "objective_id": {
+          "description": "A row id in the pinned package version, or null.",
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "segment_id": {
+          "description": "A row id in the pinned package version, or null.",
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "pillar_id": {
+          "description": "A row id in the pinned package version, or null.",
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "campaign_id": {
+          "description": "A row id in the pinned package version, or null.",
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "cta_id": {
+          "description": "A row id in the pinned package version, or null.",
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "customer_action": {
+          "type": "string",
+          "enum": ["book", "call", "message", "visit", "none"]
+        },
+        "prices": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "content-price.json"
+          }
+        },
+        "platform": {
+          "const": "instagram"
+        },
+        "format": {
+          "const": "instagram_static_4_5"
+        },
+        "language": {
+          "const": "en"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "missing": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["objective_id", "segment_id", "pillar_id"]
+          }
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

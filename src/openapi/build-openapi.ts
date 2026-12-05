@@ -72,6 +72,7 @@ const pathParameterDescriptions: Readonly<Record<string, string>> = {
   evidenceId: 'Evidence item UUID.',
   conflictId: 'Fact conflict UUID.',
   factId: 'Fact UUID.',
+  postId: 'Post UUID.',
   fileId: 'Source file UUID.',
   followUpId: 'Follow-up question UUID.',
   operationId: 'Operation UUID.',
@@ -217,6 +218,7 @@ export function buildOpenApi() {
       },
       { name: 'Follow-ups', description: 'Follow-up questions about strategy gaps.' },
       { name: 'Dashboard', description: 'The next action for the brand workspace.' },
+      { name: 'Posts', description: 'Posts and their brief revisions (D-33).' },
       {
         name: 'Sources',
         description: 'Source files, revisions, usage decisions and the file review queue (D-13).',

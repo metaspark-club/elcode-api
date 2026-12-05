@@ -1,0 +1,1 @@
+ALTER TABLE "strategy_package_versions" ADD CONSTRAINT "strategy_package_versions_id_brand_unique" UNIQUE("id","brand_id");

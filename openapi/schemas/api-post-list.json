@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-post-list.json",
+  "x-schema-version": 1,
+  "title": "ApiPostList",
+  "description": "Posts of the requested brand with their current briefs, most recently changed first.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["posts"],
+  "properties": {
+    "posts": { "type": "array", "items": { "$ref": "api-post.json" } }
+  }
+}
