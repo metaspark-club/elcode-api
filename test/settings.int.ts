@@ -53,16 +53,21 @@ describe('workspace settings against the real database', () => {
       validateResponses();
     }
   });
+  // Other suites (posts) save and restore the settings, so revisions count from where this
+  // suite starts rather than from 1.
+  let start = 1;
   it('starts with the workspace defaults', async () => {
-    expect(await get()).toMatchObject({
+    const initial = await get();
+    expect(initial).toMatchObject({
       timezone: 'Europe/London',
       default_customer_action: 'message',
-      revision: 1,
     });
+    expect(initial.revision).toBeGreaterThanOrEqual(1);
+    start = initial.revision;
   });
   it('saves a change and refuses a stale revision', async () => {
     const body = {
-      expected_revision: 1,
+      expected_revision: start,
       timezone: 'Africa/Cairo',
       default_customer_action: 'call',
     };
@@ -70,7 +75,7 @@ describe('workspace settings against the real database', () => {
     expect(saved).toMatchObject({
       timezone: 'Africa/Cairo',
       default_customer_action: 'call',
-      revision: 2,
+      revision: start + 1,
     });
     expect(await get()).toEqual(saved);
     expect(
@@ -86,11 +91,11 @@ describe('workspace settings against the real database', () => {
       ['Europe/Paris', 'Asia/Riyadh'].map((timezone) =>
         http()
           .put('/settings')
-          .send({ ...body, expected_revision: 2, timezone }),
+          .send({ ...body, expected_revision: start + 1, timezone }),
       ),
     );
     expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect((await get()).revision).toBe(3);
+    expect((await get()).revision).toBe(start + 2);
   });
   it('rejects invalid settings and saves nothing', async () => {
     const before = await get();
