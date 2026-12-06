@@ -12,6 +12,7 @@ import { MOCK_CLOCK } from './clock.js';
 import type { Clock } from './clock.js';
 import { MOCK_CONFIG } from './config.js';
 import type { MockAiConfig } from './config.js';
+import { buildContentOutput, isContentOperation } from './content.js';
 import { MockAiError } from './errors.js';
 import { buildIngestionOutput, ingestionFileError, isIngestionOperation } from './ingestion.js';
 import { MockAiStore } from './store.js';
@@ -108,9 +109,12 @@ export class MockAiService {
       });
     }
     const { request } = operation;
-    const output = isIngestionOperation(request.operation_type)
-      ? buildIngestionOutput(request.operation_type, request.input)
-      : echoOutput(request);
+    const type = request.operation_type;
+    const output = isIngestionOperation(type)
+      ? buildIngestionOutput(type, request.input)
+      : isContentOperation(type)
+        ? buildContentOutput(type, request.input)
+        : echoOutput(request);
     return {
       ...this.identity(operation),
       brand_id: request.brand_id,

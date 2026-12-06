@@ -1,0 +1,290 @@
+import { fixtures, validateOperationOutput } from '@elcode-org/contracts';
+import type {
+  ContentClarifyOutput,
+  ContentGenerateCaptionsAudit,
+  ContentGenerateCaptionsInput,
+  ContentGenerateCaptionsOutput,
+  ContentGenerateCaptionsOutputClarifyingQuestion,
+  ContentGenerateCaptionsOutputNeedsInput,
+  ContentGenerateCaptionsOutputProposals,
+  ContentGenerateCaptionsPassingAudit,
+  ContentRewriteCaptionFieldInput,
+  ContentRewriteCaptionFieldOutput,
+  ContextSnapshotFact,
+  OperationType,
+  SchemaName,
+} from '@elcode-org/contracts';
+
+// Pure builders from a text content operation's input to its output (D-36). The brief IDs,
+// platform, format, language and cited facts come from the input; everything else comes from the
+// contract's output fixture. A `mock:<scenario>` marker in the captions request text picks one of
+// the contract's caption variants.
+
+export const contentOperationTypes = [
+  'content.generate_captions',
+  'content.rewrite_caption_field',
+  'content.clarify',
+] as const;
+export type ContentOperationType = (typeof contentOperationTypes)[number];
+
+const captionVariants = {
+  happy_path: 'happy-path',
+  clarifying_question: 'clarifying-question',
+  needs_input: 'needs-input',
+  two_candidates: 'two-valid-candidates',
+  unsupported_claim_removed: 'unsupported-claim-removed',
+} as const;
+type CaptionScenario = keyof typeof captionVariants;
+const MARKER = /\bmock:([a-z_]+)/;
+
+/** An output fixture, checked against the operation's schema. */
+function loadFixture(type: ContentOperationType, name: SchemaName, variant: string): unknown {
+  const fixture = fixtures[name]?.valid[variant];
+  if (fixture === undefined || !validateOperationOutput(type, fixture).valid) {
+    throw new Error(`Missing or invalid ${name} ${variant} fixture`);
+  }
+  return fixture;
+}
+
+const captionOutput = (variant: string) =>
+  loadFixture(
+    'content.generate_captions',
+    'content-generate-captions-output',
+    variant,
+  ) as ContentGenerateCaptionsOutput;
+
+// Checked once when the mock starts, so a bad contracts package fails at startup.
+const templates = {
+  captions: Object.fromEntries(
+    Object.entries(captionVariants).map(([scenario, variant]) => [
+      scenario,
+      captionOutput(variant),
+    ]),
+  ) as Record<CaptionScenario, ContentGenerateCaptionsOutput>,
+  rewrite: loadFixture(
+    'content.rewrite_caption_field',
+    'content-rewrite-caption-field-output',
+    'happy-path',
+  ) as ContentRewriteCaptionFieldOutput,
+  clarify: loadFixture(
+    'content.clarify',
+    'content-clarify-output',
+    'happy-path',
+  ) as ContentClarifyOutput,
+};
+
+function captionScenario(input: ContentGenerateCaptionsInput): CaptionScenario {
+  const text = [input.revision_instructions, 'user_request' in input ? input.user_request : '']
+    .filter((part) => part !== undefined)
+    .join(' ');
+  const name = MARKER.exec(text)?.[1];
+  return name !== undefined && Object.hasOwn(captionVariants, name)
+    ? (name as CaptionScenario)
+    : 'happy_path';
+}
+
+/** The rows of a snapshot list field that are objects. */
+function rowsOf(fields: object, key: string): object[] {
+  const rows: unknown = Object.entries(fields).find(([name]) => name === key)?.[1];
+  return Array.isArray(rows)
+    ? rows.filter((row: unknown): row is object => typeof row === 'object' && row !== null)
+    : [];
+}
+
+/** The `id` of the first row of a snapshot list field, if it has one. */
+function firstRowId(fields: object, key: string): string | undefined {
+  const [row] = rowsOf(fields, key);
+  return row && 'id' in row && typeof row.id === 'string' ? row.id : undefined;
+}
+
+/** The wording of a 4.4 CTA row, if the snapshot holds it. */
+function ctaWording(fields: object, ctaId: string): string | undefined {
+  const row = rowsOf(fields, 's4.ctas').find((cta) => 'id' in cta && cta.id === ctaId);
+  return row && 'wording' in row && typeof row.wording === 'string' ? row.wording : undefined;
+}
+
+/** The IDs the request gives, and those a resolved brief needs, from the brief or the package. */
+function briefIds(input: ContentGenerateCaptionsInput) {
+  const given = 'brief' in input ? input.brief : undefined;
+  const fields = input.snapshot.fields;
+  return {
+    platform: given?.platform ?? null,
+    format: given?.format ?? null,
+    segment_id: given?.segment_id ?? null,
+    pillar_id: given?.pillar_id ?? null,
+    campaign_id: given?.campaign_id ?? null,
+    objective_id: given?.objective_id ?? null,
+    cta_id: given?.cta_id ?? null,
+    resolved: {
+      segment_id: given?.segment_id ?? firstRowId(fields, 's3.segments'),
+      pillar_id: given?.pillar_id ?? firstRowId(fields, 's7.pillars'),
+      objective_id: given?.objective_id ?? firstRowId(fields, 's4.objectives'),
+      message_id: firstRowId(fields, 's4.key_messages'),
+      // A structured brief may choose no CTA (D-33); only an open request leaves it to the AI.
+      cta_id: given ? (given.cta_id ?? null) : (firstRowId(fields, 's4.ctas') ?? null),
+    },
+  };
+}
+
+type Intent =
+  | ContentGenerateCaptionsOutputProposals['intent']
+  | ContentGenerateCaptionsOutputClarifyingQuestion['intent'];
+
+function applyIntent(intent: Intent, input: ContentGenerateCaptionsInput) {
+  const ids = briefIds(input);
+  // A field the template asks about stays unresolved, as in the fixture's question.
+  const asked = new Set(intent.ambiguities.map((ambiguity) => ambiguity.field));
+  intent.platform = asked.has('platform') ? null : ids.platform;
+  intent.format = asked.has('format') ? null : ids.format;
+  intent.language = input.language;
+  intent.segment_id = ids.segment_id;
+  intent.pillar_id = ids.pillar_id;
+  intent.campaign_id = ids.campaign_id;
+  intent.objective_id = ids.objective_id;
+  intent.cta_id = ids.cta_id;
+}
+
+/** The fact an audited claim cites; price and belief claims cite none. */
+const citedFact = (claim: object): string[] =>
+  'fact_id' in claim && typeof claim.fact_id === 'string' ? [claim.fact_id] : [];
+
+/** Every fact ID the template's claims and angles cite, in first-seen order. */
+function templateFacts(output: ContentGenerateCaptionsOutputProposals): string[] {
+  const audits: (ContentGenerateCaptionsAudit | ContentGenerateCaptionsPassingAudit)[] = [
+    ...output.audits,
+    ...(output.prior_audits ?? []),
+  ];
+  return [
+    ...new Set([
+      ...output.candidates.flatMap((c) => c.claims_used.map((claim) => claim.fact_id)),
+      ...audits.flatMap((audit) => audit.claims.flatMap(citedFact)),
+      ...output.brief.angles.flatMap((angle) => angle.allowed_fact_ids),
+    ]),
+  ];
+}
+
+/** Moves the template's fact claims onto the input's ledger facts, or drops them without any. */
+function applyFacts(output: ContentGenerateCaptionsOutputProposals, ledger: ContextSnapshotFact[]) {
+  const ids = templateFacts(output);
+  const factFor = new Map(ids.map((id, index) => [id, ledger[index % ledger.length]]));
+  // Each candidate's claim spans, and the statement that replaces each (empty: removed).
+  const spans = new Map(
+    output.candidates.map((candidate) => [
+      candidate.angle_id,
+      candidate.claims_used.map(
+        (claim) => [claim.text_span, factFor.get(claim.fact_id)?.statement ?? ''] as const,
+      ),
+    ]),
+  );
+  const rewrite = (candidateId: string, text: string) => {
+    let result = text;
+    for (const [span, statement] of spans.get(candidateId) ?? [])
+      result = result.replaceAll(span, statement);
+    // A removed sentence leaves an empty paragraph behind.
+    return result.replace(/\n{3,}/g, '\n\n').trim();
+  };
+
+  for (const candidate of output.candidates) {
+    candidate.caption = rewrite(candidate.angle_id, candidate.caption);
+    candidate.char_count = candidate.caption.length;
+    candidate.claims_used = candidate.claims_used.flatMap((claim) => {
+      const fact = factFor.get(claim.fact_id);
+      return fact ? [{ fact_id: fact.fact_id, text_span: fact.statement }] : [];
+    });
+  }
+  const audits: (ContentGenerateCaptionsAudit | ContentGenerateCaptionsPassingAudit)[] = [
+    ...output.audits,
+    ...(output.prior_audits ?? []),
+  ];
+  for (const audit of audits) {
+    audit.claims = audit.claims.flatMap((claim) => {
+      const [cited] = citedFact(claim);
+      if (cited === undefined) return [claim];
+      const fact = factFor.get(cited);
+      return fact
+        ? [{ ...claim, fact_id: fact.fact_id, span: rewrite(audit.candidate, claim.span) }]
+        : [];
+    });
+  }
+  for (const angle of output.brief.angles) {
+    angle.allowed_fact_ids = [
+      ...new Set(angle.allowed_fact_ids.flatMap((id) => factFor.get(id)?.fact_id ?? [])),
+    ];
+  }
+  if (ledger.length === 0) output.evidence_selection.selected = [];
+  for (const item of output.evidence_selection.selected)
+    item.id = factFor.get(item.id)?.fact_id ?? item.id;
+}
+
+function proposals(
+  template: ContentGenerateCaptionsOutputProposals,
+  input: ContentGenerateCaptionsInput,
+): ContentGenerateCaptionsOutputProposals {
+  const output = structuredClone(template);
+  applyIntent(output.intent, input);
+  const { resolved } = briefIds(input);
+  output.brief.segment_id = resolved.segment_id ?? output.brief.segment_id;
+  output.brief.pillar_id = resolved.pillar_id ?? output.brief.pillar_id;
+  output.brief.objective_id = resolved.objective_id ?? output.brief.objective_id;
+  output.brief.message_id = resolved.message_id ?? output.brief.message_id;
+  output.brief.cta_id = resolved.cta_id;
+  const cta = resolved.cta_id === null ? null : ctaWording(input.snapshot.fields, resolved.cta_id);
+  for (const candidate of output.candidates) {
+    candidate.cta_id = resolved.cta_id;
+    candidate.cta = cta === undefined ? candidate.cta : cta;
+    candidate.language = input.language;
+  }
+  applyFacts(output, input.snapshot.fact_ledger);
+  return output;
+}
+
+function generateCaptions(input: ContentGenerateCaptionsInput): ContentGenerateCaptionsOutput {
+  const template = templates.captions[captionScenario(input)];
+  if ('candidates' in template) return proposals(template, input);
+  if ('intent' in template) {
+    const output = structuredClone(template);
+    applyIntent(output.intent, input);
+    return output;
+  }
+  const output: ContentGenerateCaptionsOutputNeedsInput = structuredClone(template);
+  const [first, ...rest] = input.snapshot.missing_context;
+  if (first !== undefined) output.needs_input = [first, ...rest];
+  return output;
+}
+
+/** The text cut to at most `max` characters, at a word boundary where there is one. */
+function fit(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  const word = space > 0 ? cut.slice(0, space).trimEnd() : '';
+  return word.length > 0 ? word : cut;
+}
+
+function rewriteCaptionField(
+  input: ContentRewriteCaptionFieldInput,
+): ContentRewriteCaptionFieldOutput {
+  const output = structuredClone(templates.rewrite);
+  for (const option of output.options) {
+    option.text = fit(option.text, input.max_chars);
+    option.claims_used = [];
+  }
+  for (const audit of output.audits) audit.claims = [];
+  return output;
+}
+
+export function isContentOperation(type: OperationType): type is ContentOperationType {
+  return (contentOperationTypes as readonly string[]).includes(type);
+}
+
+/** The operation's output, built from an input that already passed schema validation. */
+export function buildContentOutput(type: ContentOperationType, input: object): object {
+  switch (type) {
+    case 'content.generate_captions':
+      return generateCaptions(input as ContentGenerateCaptionsInput);
+    case 'content.rewrite_caption_field':
+      return rewriteCaptionField(input as ContentRewriteCaptionFieldInput);
+    case 'content.clarify':
+      return structuredClone(templates.clarify);
+  }
+}

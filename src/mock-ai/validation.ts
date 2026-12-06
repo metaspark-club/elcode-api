@@ -5,6 +5,7 @@ import {
   parseDocument,
   signedFileInputForSchema,
 } from '../ingestion/ingestion.rules.js';
+import { isContentOperation } from './content.js';
 import { MockAiError } from './errors.js';
 import { isIngestionOperation } from './ingestion.js';
 
@@ -27,10 +28,14 @@ function inputForSchema(request: OperationRequest) {
   return type === parseDocument || type === describePhoto ? signedFileInputForSchema(input) : input;
 }
 
-/** The mock answers `system.echo` and the ingestion operations; others are not built yet. */
+/** The mock answers `system.echo`, the ingestion and the text content operations (D-36). */
 export function assertMockRequest(body: unknown): asserts body is MockRequest {
   assertRequest(body);
-  if (body.operation_type !== 'system.echo' && !isIngestionOperation(body.operation_type)) {
+  if (
+    body.operation_type !== 'system.echo' &&
+    !isIngestionOperation(body.operation_type) &&
+    !isContentOperation(body.operation_type)
+  ) {
     throw new MockAiError(400, {
       code: 'unsupported_operation',
       message: 'The mock does not answer this operation type',
