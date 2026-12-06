@@ -1,10 +1,13 @@
 name: CI
 
+# Minutes are limited on GitHub Free: CI runs on pull requests only (a PR run already tests the
+# merge result), never for Markdown-only changes, and on demand from the Actions tab.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**/*.md']
   workflow_call:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -39,10 +42,13 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
-  integration:
-    name: Real Postgres, Redis and SeaweedFS
+  stack:
+    name: Integration and end to end (Postgres, Redis, SeaweedFS)
+    # Heavy job: only after the quick checks pass, and not for draft pull requests.
+    needs: checks
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       # pnpm checks dependencies against the registry before every script, not only on install.
       NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -101,70 +107,6 @@ jobs:
       - run: pnpm db:seed
       - run: pnpm db:seed
       - run: pnpm test:int
-      - name: SeaweedFS diagnostics
-        if: failure()
-        run: docker logs elcode-s3
-      - name: Stop SeaweedFS
-        if: always()
-        run: docker rm -f elcode-s3
-
-  e2e:
-    name: Operation pipeline end to end
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      # pnpm checks dependencies against the registry before every script, not only on install.
-      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      DATABASE_URL: postgresql://elcode:local-only-password@127.0.0.1:5432/elcode
-      REDIS_URL: redis://127.0.0.1:6379
-      S3_ENDPOINT: http://127.0.0.1:8333
-      S3_BUCKET: elcode-local
-      AWS_ACCESS_KEY_ID: elcode-local-access
-      AWS_SECRET_ACCESS_KEY: elcode-local-secret
-      AWS_REGION: us-east-1
-      AI_SERVICE_URL: http://127.0.0.1:8000
-      AI_SHARED_SECRET: local-only-ai-secret-change-for-hosting
-      LOG_LEVEL: info
-    services:
-      postgres:
-        image: pgvector/pgvector:0.8.7-pg18-trixie
-        env:
-          POSTGRES_USER: elcode
-          POSTGRES_PASSWORD: local-only-password
-          POSTGRES_DB: elcode
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U elcode -d elcode"
-          --health-interval 3s --health-timeout 2s --health-retries 20
-      redis:
-        image: redis:7.4.12-alpine
-        ports: ['6379:6379']
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 3s --health-timeout 2s --health-retries 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          registry-url: https://npm.pkg.github.com
-      - run: pnpm install --frozen-lockfile
-      - name: Configure persistent Redis with no eviction
-        run: |
-          docker exec "${{ job.services.redis.id }}" redis-cli CONFIG SET appendonly yes
-          docker exec "${{ job.services.redis.id }}" redis-cli CONFIG SET maxmemory-policy noeviction
-      - name: Start authenticated SeaweedFS
-        run: |
-          docker run -d --name elcode-s3 -p 127.0.0.1:8333:8333 -v elcode-ci-s3:/data \
-            -v "$PWD/infra/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro" \
-            chrislusf/seaweedfs:4.54 server -s3 -s3.config=/etc/seaweedfs/s3.json \
-            -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=100 -volume.max=40
-      - name: Create local bucket and wait for signed readiness
-        run: node infra/init-s3.mjs
       - run: pnpm test:e2e
       - name: SeaweedFS diagnostics
         if: failure()
