@@ -1,0 +1,16 @@
+{
+  "post_state": "drafting",
+  "brief_revision": 2,
+  "generation": null,
+  "caption": null,
+  "rewrite": {
+    "id": "019a8f00-0000-7000-8000-0000000000a1",
+    "operation_id": "019a8f00-0000-7000-8000-0000000000a2",
+    "state": "queued",
+    "caption_revision": 1,
+    "field_role": "body",
+    "current_text": "Need more than one skill?",
+    "failure": null,
+    "result": null
+  }
+}

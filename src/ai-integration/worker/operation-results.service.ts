@@ -38,7 +38,7 @@ export const failureReasons = {
 };
 type Failure =
   | { code: 'internal' | 'timeout' | 'retries_exhausted' }
-  | { code: 'ai_failed'; details: { code: string; retryable: boolean } }
+  | { code: 'ai_failed'; details: { code: string; retryable: boolean; needs_input?: string[] } }
   | {
       code: 'invalid_output' | 'invalid_content';
       details: { errors: ValidationIssue[]; output: Json };

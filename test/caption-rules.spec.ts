@@ -1,0 +1,108 @@
+import {
+  audienceOutsidePillar,
+  candidateFacts,
+  checkRewriteOutput,
+  optionFacts,
+  replaceTarget,
+  rewriteTarget,
+} from '../src/content/caption.rules.js';
+
+const fact = '019a8f00-0000-7000-8000-0000000000f1';
+const other = '019a8f00-0000-7000-8000-0000000000f2';
+
+describe('caption rules', () => {
+  describe('rewriteTarget', () => {
+    it('gives the room left under 2,200 characters', () => {
+      expect(rewriteTarget('Hook. Body text.', 'Hook.')).toEqual({ maxChars: 2200 - 11 });
+    });
+
+    it('refuses text that is missing or appears more than once', () => {
+      expect(rewriteTarget('Hook. Body.', 'Nope')).toEqual({ error: 'missing' });
+      expect(rewriteTarget('Go. Go.', 'Go.')).toEqual({ error: 'repeated' });
+    });
+  });
+
+  it('replaces the exact text once, without replacement patterns', () => {
+    expect(replaceTarget('Hook. Body.', 'Hook.', 'New $& hook.')).toBe('New $& hook. Body.');
+  });
+
+  describe('checkRewriteOutput', () => {
+    const input = {
+      max_chars: 20,
+      snapshot: { fact_ledger: [{ fact_id: fact }] },
+    };
+    const output = (texts: string[], cited?: string) => ({
+      options: texts.map((text) => ({
+        text,
+        why: 'Short.',
+        claims_used: cited ? [{ fact_id: cited, text_span: text }] : [],
+      })),
+      audits: texts.map((_, i) => ({ candidate: String(i + 1), claims: [], pass: true })),
+    });
+
+    it('accepts options within max_chars citing sent facts', () => {
+      expect(checkRewriteOutput(input, output(['One', 'Two', 'Three'], fact))).toBeUndefined();
+    });
+
+    it('refuses an over-long option', () => {
+      expect(checkRewriteOutput(input, output(['One', 'x'.repeat(21), 'Three']))?.path).toBe(
+        '/options/1/text',
+      );
+    });
+
+    it('refuses a fact that was not sent, in an option or an audit', () => {
+      expect(checkRewriteOutput(input, output(['One', 'Two', 'Three'], other))?.path).toBe(
+        '/options',
+      );
+      const audited = output(['One', 'Two', 'Three']);
+      audited.audits[0] = {
+        candidate: '1',
+        claims: [{ fact_id: other }] as never[],
+        pass: true,
+      };
+      expect(checkRewriteOutput(input, audited)?.path).toBe('/audits');
+    });
+  });
+
+  it('collects the facts a candidate or an option states', () => {
+    const captions = {
+      candidates: [
+        { angle_id: 'a', claims_used: [{ fact_id: fact, text_span: 'x' }] },
+        { angle_id: 'b', claims_used: [] },
+      ],
+      audits: [
+        { candidate: 'a', claims: [{ fact_id: fact }, { fact_id: other }, { verdict: 'price' }] },
+        { candidate: 'b', claims: [] },
+      ],
+    };
+    expect(candidateFacts(captions, 'a')).toEqual([fact, other]);
+    expect(candidateFacts(captions, 'b')).toEqual([]);
+    expect(candidateFacts(captions, 'c')).toBeUndefined();
+
+    const rewrite = {
+      options: [{ claims_used: [] }, { claims_used: [{ fact_id: fact }] }, { claims_used: [] }],
+      audits: [
+        { candidate: '1', claims: [] },
+        { candidate: '2', claims: [{ fact_id: other }] },
+      ],
+    };
+    expect(optionFacts(rewrite, 1)).toEqual([fact, other]);
+    expect(optionFacts(rewrite, 0)).toEqual([]);
+  });
+
+  describe('audienceOutsidePillar', () => {
+    const fields = (audiences?: string[]) => ({
+      's7.pillars': [{ id: 'p1', name: 'Tips', ...(audiences ? { audiences } : {}) }],
+    });
+
+    it('allows any audience when the pillar lists none', () => {
+      expect(audienceOutsidePillar(fields(), 'p1', 'a1')).toBe(false);
+      expect(audienceOutsidePillar(fields([]), 'p1', 'a1')).toBe(false);
+    });
+
+    it('refuses an audience the pillar does not list', () => {
+      expect(audienceOutsidePillar(fields(['a1']), 'p1', 'a1')).toBe(false);
+      expect(audienceOutsidePillar(fields(['a1']), 'p1', 'a2')).toBe(true);
+    });
+  });
+});

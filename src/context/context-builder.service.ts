@@ -128,6 +128,18 @@ export class ContextBuilder {
     };
   }
 
+  /** The statements of those facts that are no longer eligible for posts (D-37). */
+  async ineligibleStatements(brandId: string, factIds: readonly string[]): Promise<string[]> {
+    if (factIds.length === 0) return [];
+    const eligible = new Set((await this.eligibleFacts(brandId)).map((fact) => fact.factId));
+    const missing = factIds.filter((id) => !eligible.has(id));
+    return Promise.all(
+      missing.map(
+        async (id) => (await this.facts.getForDisplay(brandId, id))?.statement ?? 'A deleted fact',
+      ),
+    );
+  }
+
   /** Facts eligible for posts today (D-13, D-23, D-31), today in the workspace timezone. */
   private async eligibleFacts(brandId: string): Promise<SnapshotFact[]> {
     const today = await this.settings.today(this.clock.now());

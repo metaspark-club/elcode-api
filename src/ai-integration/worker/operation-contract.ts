@@ -23,7 +23,9 @@ import type {
 import { z } from 'zod';
 import {
   checkCaptionOutput,
+  checkRewriteOutput,
   generateCaptions,
+  rewriteCaptionField,
   withSnapshotId,
 } from '../../content/caption.rules.js';
 import { checkScreening } from '../../ingestion/evidence.rules.js';
@@ -60,6 +62,12 @@ interface SnapshotContents {
   dependsOn: Dependency[];
 }
 
+/** Content operations whose input embeds the context snapshot under the stored snapshot's ID. */
+const embedsSnapshot = (
+  type: string,
+): type is typeof generateCaptions | typeof rewriteCaptionField =>
+  type === generateCaptions || type === rewriteCaptionField;
+
 export function buildOperationRequest(
   operation: Pick<AiOperation, 'brandId' | 'requestId' | 'type' | 'snapshotId' | 'inputHash'>,
   snapshot: SnapshotContents,
@@ -72,15 +80,14 @@ export function buildOperationRequest(
     snapshot_id: operation.snapshotId,
     input_hash: `sha256:${operation.inputHash}`,
     depends_on: snapshot.dependsOn,
-    input:
-      operation.type === generateCaptions
-        ? (withSnapshotId(snapshot.input, operation.snapshotId) as Json)
-        : snapshot.input,
+    input: embedsSnapshot(operation.type)
+      ? (withSnapshotId(snapshot.input, operation.snapshotId) as Json)
+      : snapshot.input,
   };
   if (!validate('operation-request', request).valid) return;
   if (
-    operation.type === generateCaptions &&
-    !validateOperationInput(generateCaptions, request.input).valid
+    embedsSnapshot(operation.type) &&
+    !validateOperationInput(operation.type, request.input).valid
   )
     return;
   if (operation.type === detectConflicts) {
@@ -363,10 +370,12 @@ export function validateResult(
     }
     return { valid: true as const, output, strategyResult, provenance: result.provenance };
   }
-  if (result.operation_type === generateCaptions) {
+  if (embedsSnapshot(result.operation_type)) {
     const output = diagnosticOutput(result.output);
     if (output === null) return unsafeOutput(result.output);
-    const issue = checkCaptionOutput(request.input, result.output);
+    const issue = (
+      result.operation_type === generateCaptions ? checkCaptionOutput : checkRewriteOutput
+    )(request.input, result.output);
     if (issue) return invalidResult('invalid_content', [issue], result.output);
     return { valid: true as const, output, provenance: result.provenance };
   }

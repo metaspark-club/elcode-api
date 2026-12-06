@@ -19,12 +19,14 @@ const db = drizzle(pool);
 const captions = z.object({
   generation: z
     .object({
+      operation_id: z.uuid(),
       state: z.string(),
       failure: z.string().nullable(),
       result: z
         .object({
           candidates: z.array(
             z.object({
+              id: z.string(),
               caption: z.string(),
               claims: z.array(z.object({ text: z.string(), support: z.string().nullable() })),
             }),
@@ -32,6 +34,22 @@ const captions = z.object({
           question: z.string().nullable(),
         })
         .nullable(),
+    })
+    .nullable(),
+  caption: z
+    .object({
+      revision: z.number(),
+      text: z.string(),
+      approved: z.boolean(),
+      fact_ids: z.array(z.string()),
+    })
+    .nullable(),
+  rewrite: z
+    .object({
+      id: z.uuid(),
+      state: z.string(),
+      failure: z.string().nullable(),
+      result: z.object({ options: z.array(z.object({ text: z.string() })) }).nullable(),
     })
     .nullable(),
 });
@@ -158,4 +176,81 @@ it('writes captions for a complete brief that cite only the facts sent', async (
   expect(asked.generation).toMatchObject({ state: 'succeeded', failure: null });
   expect(asked.generation?.result?.question).toEqual(expect.any(String));
   expect(asked.generation?.result?.candidates).toEqual([]);
+});
+
+it('saves a candidate, rewrites its hook, applies an option and approves it', async () => {
+  const brandId = await ingestionBrand(harness, 'Caption rewrite e2e brand');
+  const fact = await insertFact(db, {
+    brandId,
+    statement: 'Our coaches hold national certificates.',
+    type: 'credential',
+    status: 'confirmed',
+    publicUse: 'yes',
+  });
+  const { postId, briefRevision } = await postWithBrief(brandId);
+  const { generation } = await generate(brandId, postId, briefRevision);
+  const candidate = generation?.result?.candidates[0];
+  if (!generation || !candidate) throw new Error('No candidate');
+
+  const send = async (path: string, body: unknown, method = 'POST', status = 200) =>
+    captions.parse(
+      await contractBody(
+        await harness.requestBrand(brandId, `/posts/${postId}${path}`, {
+          ...postJson(body),
+          method,
+        }),
+        status,
+        'api-post-captions',
+      ),
+    );
+  const hook = 'Start your week strong.';
+  const saved = await send(
+    '/caption',
+    {
+      expected_revision: 0,
+      text: `${hook} ${candidate.caption}`,
+      candidate: {
+        operation_id: generation.operation_id,
+        candidate_id: candidate.id,
+      },
+    },
+    'PUT',
+  );
+  expect(saved.caption?.fact_ids).toEqual([fact.id]);
+
+  const requested = await send(
+    '/caption/rewrites',
+    { expected_revision: 1, field_role: 'hook', current_text: hook, comment: 'Warmer, please.' },
+    'POST',
+    202,
+  );
+  const rewriteId = requested.rewrite?.id ?? '';
+  const done = await poll(
+    async () =>
+      captions.parse(
+        await contractBody(
+          await harness.requestBrand(brandId, `/posts/${postId}/captions`),
+          200,
+          'api-post-captions',
+        ),
+      ),
+    ({ rewrite }) => rewrite !== null && !['queued', 'running'].includes(rewrite.state),
+    10_000,
+    100,
+  );
+  expect(done.rewrite).toMatchObject({ state: 'succeeded', failure: null });
+  const option = done.rewrite?.result?.options[0]?.text ?? '';
+  expect(option.length).toBeGreaterThan(0);
+
+  const applied = await send(`/caption/rewrites/${rewriteId}/apply`, {
+    expected_revision: 1,
+    option: 0,
+  });
+  expect(applied.caption).toMatchObject({
+    revision: 2,
+    text: `${option} ${candidate.caption}`,
+    approved: false,
+  });
+  const approved = await send('/caption/approve', { expected_revision: 2 });
+  expect(approved.caption).toMatchObject({ revision: 3, approved: true, fact_ids: [fact.id] });
 });
