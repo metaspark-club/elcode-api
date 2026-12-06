@@ -425,8 +425,12 @@ describe('mock AI HTTP contract', () => {
   }
 
   it.each(
-    Object.keys(operationSchemas).filter((type): type is OperationType =>
-      type.startsWith('ingestion.'),
+    Object.keys(operationSchemas).filter(
+      (type): type is OperationType =>
+        type.startsWith('ingestion.') ||
+        ['content.generate_captions', 'content.rewrite_caption_field', 'content.clarify'].includes(
+          type,
+        ),
     ),
   )('answers %s with a contract result built from its input', async (type) => {
     const body = ingestionRequest(type);
@@ -468,11 +472,15 @@ describe('mock AI HTTP contract', () => {
     },
   );
 
-  it('rejects an operation type the mock does not answer yet', async () => {
+  it.each([
+    ['content.generate_visual_draft', 'content-generate-visual-draft-input'],
+    ['content.regenerate_background', 'content-regenerate-background-input'],
+    ['content.interpret_feedback', 'content-interpret-feedback-input'],
+  ] as const)('rejects %s, which the mock does not answer yet', async (type, schema) => {
     const body = {
       ...echoRequest(),
-      operation_type: 'content.clarify',
-      input: fixtures['content-clarify-input']?.valid['happy-path'],
+      operation_type: type,
+      input: fixtures[schema]?.valid['happy-path'],
     };
     const rejected = error(await submit(body).expect(400), 'unsupported_operation', false);
     expect(rejected.details).toBeUndefined();
