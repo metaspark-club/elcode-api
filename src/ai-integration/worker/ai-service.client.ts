@@ -13,6 +13,10 @@ import { validateResultEnvelope } from './operation-contract.js';
 
 const CALL_TIMEOUT_MS = 10_000;
 
+/** Extra client argument naming a `content.*` operation, so its calls reach the content service. */
+export const contentRoute = (type: string): [] | [string] =>
+  type.startsWith('content.') ? [type] : [];
+
 export class AiServiceError extends Error {
   constructor(
     readonly code: string,
@@ -48,21 +52,36 @@ function checkedResponse<Schema extends keyof Responses>(
 export class AiServiceClient {
   constructor(
     @Inject(APP_CONFIG)
-    private readonly config: Pick<AppConfig, 'AI_SERVICE_URL' | 'AI_SHARED_SECRET'>,
+    private readonly config: Pick<
+      AppConfig,
+      'AI_SERVICE_URL' | 'AI_SHARED_SECRET' | 'CONTENT_AI_SERVICE_URL'
+    >,
   ) {}
 
   async submit(operation: OperationRequest, shutdown?: AbortSignal) {
-    const body = await this.request('/v1/operations', 'POST', shutdown, operation);
+    const body = await this.request(
+      operation.operation_type,
+      '/v1/operations',
+      'POST',
+      shutdown,
+      operation,
+    );
     return checkedResponse('operation-submission', body);
   }
 
-  async status(id: string, shutdown?: AbortSignal) {
-    const body = await this.request(`/v1/operations/${encodeURIComponent(id)}`, 'GET', shutdown);
+  async status(id: string, shutdown?: AbortSignal, type = 'system.echo') {
+    const body = await this.request(
+      type,
+      `/v1/operations/${encodeURIComponent(id)}`,
+      'GET',
+      shutdown,
+    );
     return checkedResponse('operation-status', body);
   }
 
-  async result(id: string, shutdown?: AbortSignal) {
+  async result(id: string, shutdown?: AbortSignal, type = 'system.echo') {
     const body = await this.request(
+      type,
       `/v1/operations/${encodeURIComponent(id)}/result`,
       'GET',
       shutdown,
@@ -70,8 +89,9 @@ export class AiServiceClient {
     return validateResultEnvelope(body);
   }
 
-  async cancel(id: string, shutdown?: AbortSignal) {
+  async cancel(id: string, shutdown?: AbortSignal, type = 'system.echo') {
     const body = await this.request(
+      type,
       `/v1/operations/${encodeURIComponent(id)}/cancel`,
       'POST',
       shutdown,
@@ -80,6 +100,7 @@ export class AiServiceClient {
   }
 
   private async request(
+    type: string,
     path: string,
     method: 'GET' | 'POST',
     shutdown?: AbortSignal,
@@ -87,9 +108,12 @@ export class AiServiceClient {
   ) {
     shutdown?.throwIfAborted();
     const timeout = AbortSignal.timeout(CALL_TIMEOUT_MS);
+    const base =
+      (type.startsWith('content.') ? this.config.CONTENT_AI_SERVICE_URL : undefined) ??
+      this.config.AI_SERVICE_URL;
     let response: Response;
     try {
-      response = await fetch(new URL(path, this.config.AI_SERVICE_URL), {
+      response = await fetch(new URL(path, base), {
         method,
         redirect: 'manual',
         headers: {

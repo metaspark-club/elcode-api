@@ -1,6 +1,7 @@
 import { z } from 'zod';
 export const operationTypes = [
   'system.echo',
+  'content.generate_captions',
   'ingestion.parse_document',
   'ingestion.screen_passages',
   'ingestion.classify_source',

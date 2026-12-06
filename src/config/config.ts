@@ -62,6 +62,8 @@ const configSchema = z.object({
   AWS_SECRET_ACCESS_KEY: nonempty,
   AWS_REGION: nonempty,
   AI_SERVICE_URL: url(['http:', 'https:']),
+  // `content.*` operations go here when set; otherwise to AI_SERVICE_URL.
+  CONTENT_AI_SERVICE_URL: url(['http:', 'https:']).optional(),
   AI_SHARED_SECRET: nonempty,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),

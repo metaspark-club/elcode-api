@@ -1,4 +1,9 @@
 import { updateSettingsBody } from '../settings/settings.schemas.js';
+import {
+  approveCaptionBody,
+  generateCaptionsBody,
+  saveCaptionBody,
+} from '../content/captions.schemas.js';
 import { createPostBody, postPath, postsPath, saveBriefBody } from '../content/posts.schemas.js';
 import { z } from 'zod';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
@@ -675,6 +680,45 @@ export const routes: readonly ApiRoute[] = [
     params: postPath,
     body: saveBriefBody,
     responses: { 200: 'api-post', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}/captions',
+    operationId: 'getPostCaptions',
+    summary: "Read a post's captions",
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/captions',
+    operationId: 'generateCaptions',
+    summary: 'Ask the content service for captions',
+    tag: 'Posts',
+    params: postPath,
+    body: generateCaptionsBody,
+    responses: { 202: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'put',
+    path: '/brands/{brandId}/posts/{postId}/caption',
+    operationId: 'saveCaption',
+    summary: 'Save the caption text as a new revision',
+    tag: 'Posts',
+    params: postPath,
+    body: saveCaptionBody,
+    responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/caption/approve',
+    operationId: 'approveCaption',
+    summary: 'Approve the exact saved caption',
+    tag: 'Posts',
+    params: postPath,
+    body: approveCaptionBody,
+    responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {
     method: 'get',
