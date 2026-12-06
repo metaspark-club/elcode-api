@@ -184,6 +184,7 @@ it('describes every path parameter', () => {
     'postId',
     'questionId',
     'revision',
+    'rewriteId',
     'sectionId',
     'suggestionId',
     'versionNumber',

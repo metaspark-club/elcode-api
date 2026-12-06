@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
 import type { Db, Transaction } from '../db/db.js';
+import { postCaptionRevisions } from '../db/schema/captions.js';
 import { photoDescriptions } from '../db/schema/ingestion.js';
 import { posts } from '../db/schema/posts.js';
 import { sourceUsageDecisions } from '../db/schema/source-usage.js';
@@ -119,6 +120,25 @@ export class ContextRepository {
       .from(posts)
       .where(and(eq(posts.brandId, brandId), eq(posts.id, postId)))
       .for('share');
+    return row?.revision;
+  }
+
+  /** A post's latest caption revision, after the lock caption writes take (D-37). */
+  async captionRevisionForShare(brandId: string, postId: string, tx: Transaction) {
+    const [post] = await tx
+      .select({ id: posts.id })
+      .from(posts)
+      .where(and(eq(posts.brandId, brandId), eq(posts.id, postId)))
+      .for('share');
+    if (!post) return undefined;
+    const [row] = await tx
+      .select({ revision: postCaptionRevisions.revision })
+      .from(postCaptionRevisions)
+      .where(
+        and(eq(postCaptionRevisions.brandId, brandId), eq(postCaptionRevisions.postId, postId)),
+      )
+      .orderBy(desc(postCaptionRevisions.revision))
+      .limit(1);
     return row?.revision;
   }
 }

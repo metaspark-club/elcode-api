@@ -290,6 +290,48 @@ describe('operation job lifecycle', () => {
     },
   );
 
+  it('keeps the items a needs_input failure asks for, trimmed and capped', async () => {
+    const asked = [
+      ' s4.ctas ',
+      '',
+      42,
+      'x'.repeat(250),
+      ...Array.from({ length: 30 }, (_, i) => `k${String(i)}`),
+    ];
+    ai.status.mockResolvedValue({
+      ...identity,
+      state: 'failed',
+      error: {
+        code: 'needs_input',
+        message: 'Hidden',
+        retryable: false,
+        details: { needs_input: asked },
+      },
+    });
+    await processor.run(job);
+    const calls = results.fail.mock.calls as [
+      unknown,
+      { details: { code: string; needs_input: string[] } },
+    ][];
+    const failure = calls[0]?.[1];
+    if (!failure) throw new Error('Not failed');
+    expect(failure.details.code).toBe('needs_input');
+    expect(failure.details.needs_input).toHaveLength(20);
+    expect(failure.details.needs_input[0]).toBe('s4.ctas');
+    expect(failure.details.needs_input[1]).toHaveLength(200);
+  });
+
+  it('keeps needs_input items from a call error', async () => {
+    ai.submit.mockRejectedValueOnce(
+      new AiServiceError('needs_input', false, 422, { needs_input: ['s3.segments'] }),
+    );
+    await processor.run(job);
+    expect(results.fail).toHaveBeenCalledWith(operation, {
+      code: 'ai_failed',
+      details: { code: 'needs_input', retryable: false, needs_input: ['s3.segments'] },
+    });
+  });
+
   it('sanitizes unexpected database errors and leaves the running operation for the reaper', async () => {
     operations.saveRunningStep.mockRejectedValueOnce(new Error('private SQL and input'));
     await expect(processor.run(job)).rejects.toThrow('Operation job failed');

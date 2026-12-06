@@ -22,6 +22,7 @@ export class AiServiceError extends Error {
     readonly code: string,
     readonly retryable: boolean,
     readonly status: number,
+    readonly details?: unknown,
   ) {
     super('AI service returned an error');
     this.name = 'AiServiceError';
@@ -137,7 +138,7 @@ export class AiServiceClient {
     }
     if (response.ok) return body;
     if (!validate('error', body).valid) throw new AiTransportError('invalid_response');
-    const { code, retryable } = body as ErrorInfo;
-    throw new AiServiceError(code, retryable, response.status);
+    const { code, retryable, details } = body as ErrorInfo;
+    throw new AiServiceError(code, retryable, response.status, details);
   }
 }

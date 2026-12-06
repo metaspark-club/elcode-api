@@ -18,6 +18,7 @@ import {
   AiTransportError,
   contentRoute,
 } from './ai-service.client.js';
+import { needsInputItems } from './needs-input.js';
 import { buildOperationRequest, validateResult } from './operation-contract.js';
 import { OperationRecoveryService } from './operation-recovery.service.js';
 import { OperationResultsService } from './operation-results.service.js';
@@ -107,7 +108,7 @@ export class OperationJobProcessor {
               expectedAttempts: operation.attempts,
               delayMs: transientBackoff(operation.attempts),
             });
-          } else await this.failAi(operation, error.code, error.retryable);
+          } else await this.failAi(operation, error.code, error.retryable, error.details);
         } else throw error;
       }
     } catch (error) {
@@ -266,7 +267,12 @@ export class OperationJobProcessor {
       );
       if (status.state === 'succeeded') return true;
       if (status.state === 'failed') {
-        await this.failAi(run.operation, status.error.code, status.error.retryable);
+        await this.failAi(
+          run.operation,
+          status.error.code,
+          status.error.retryable,
+          status.error.details,
+        );
         return false;
       }
       if (status.state === 'cancelled') {
@@ -334,8 +340,12 @@ export class OperationJobProcessor {
     }
   }
 
-  private failAi(operation: AiOperation, code: string, retryable: boolean) {
-    return this.results.fail(operation, { code: 'ai_failed', details: { code, retryable } });
+  private failAi(operation: AiOperation, code: string, retryable: boolean, details?: unknown) {
+    const asked = code === 'needs_input' ? needsInputItems(details) : [];
+    return this.results.fail(operation, {
+      code: 'ai_failed',
+      details: { code, retryable, ...(asked.length > 0 ? { needs_input: asked } : {}) },
+    });
   }
 
   private failUnexpected(context: {

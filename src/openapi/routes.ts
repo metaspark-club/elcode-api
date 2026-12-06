@@ -1,7 +1,10 @@
 import { updateSettingsBody } from '../settings/settings.schemas.js';
 import {
+  applyRewriteBody,
   approveCaptionBody,
   generateCaptionsBody,
+  rewriteCaptionBody,
+  rewritePath,
   saveCaptionBody,
 } from '../content/captions.schemas.js';
 import { createPostBody, postPath, postsPath, saveBriefBody } from '../content/posts.schemas.js';
@@ -695,16 +698,31 @@ export const routes: readonly ApiRoute[] = [
     path: '/brands/{brandId}/posts/{postId}/captions',
     operationId: 'generateCaptions',
     summary: 'Ask the content service for captions',
+    description:
+      "Returns 400 BRIEF_INCOMPLETE for an incomplete brief and 400 AUDIENCE_NOT_IN_PILLAR when the pillar lists audience groups that don't include the brief's (D-37); 409 CAPTIONS_IN_PROGRESS while a request runs. Answering a clarifying question is a new request with the answer as instructions.",
     tag: 'Posts',
     params: postPath,
     body: generateCaptionsBody,
     responses: { 202: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/captions/cancel',
+    operationId: 'cancelCaptions',
+    summary: 'Cancel the captions being written',
+    description:
+      'Cancels the latest captions request while it is queued or running (D-18). Returns 409 OPERATION_FINISHED once it has finished; an already cancelled request is returned as it is.',
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
     method: 'put',
     path: '/brands/{brandId}/posts/{postId}/caption',
     operationId: 'saveCaption',
     summary: 'Save the caption text as a new revision',
+    description:
+      "With candidate, the caption keeps the facts that generated candidate states (400 CANDIDATE_NOT_FOUND unless it is in the post's latest captions result); without it, the previous revision's facts are kept. Saving cancels caption approval.",
     tag: 'Posts',
     params: postPath,
     body: saveCaptionBody,
@@ -715,9 +733,46 @@ export const routes: readonly ApiRoute[] = [
     path: '/brands/{brandId}/posts/{postId}/caption/approve',
     operationId: 'approveCaption',
     summary: 'Approve the exact saved caption',
+    description:
+      'Returns 409 REVISION_CONFLICT for a stale revision, 409 BRIEF_CHANGED when the brief changed after the caption was saved, and 409 CLAIM_NOT_ELIGIBLE when a fact the caption states can no longer be used in posts (D-37).',
     tag: 'Posts',
     params: postPath,
     body: approveCaptionBody,
+    responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/caption/rewrites',
+    operationId: 'rewriteCaptionField',
+    summary: "Ask for three rewrites of the saved caption's hook or CTA",
+    description:
+      'current_text must appear exactly once in the latest caption revision (400 REWRITE_TARGET_INVALID); each option fits the room left under 2,200 characters (D-37). Returns 400 NO_CAPTION without a saved caption, 409 REVISION_CONFLICT for a stale revision and 409 REWRITE_IN_PROGRESS while a rewrite runs.',
+    tag: 'Posts',
+    params: postPath,
+    body: rewriteCaptionBody,
+    responses: { 202: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/caption/rewrites/{rewriteId}/apply',
+    operationId: 'applyCaptionRewrite',
+    summary: 'Put one rewrite option in place of the rewritten text',
+    description:
+      'Appends a caption revision with the text replaced, not approved, keeping the facts the option states. Allowed only for the caption revision the options were written for (409 REVISION_CONFLICT) and a finished, current result (409 REWRITE_NOT_AVAILABLE).',
+    tag: 'Posts',
+    params: rewritePath,
+    body: applyRewriteBody,
+    responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/caption/rewrites/{rewriteId}/cancel',
+    operationId: 'cancelCaptionRewrite',
+    summary: 'Cancel a rewrite being written',
+    description:
+      'Returns 409 OPERATION_FINISHED once it has finished; an already cancelled rewrite is returned as it is.',
+    tag: 'Posts',
+    params: rewritePath,
     responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {

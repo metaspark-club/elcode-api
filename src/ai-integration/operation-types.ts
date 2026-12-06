@@ -2,6 +2,7 @@ import { z } from 'zod';
 export const operationTypes = [
   'system.echo',
   'content.generate_captions',
+  'content.rewrite_caption_field',
   'ingestion.parse_document',
   'ingestion.screen_passages',
   'ingestion.classify_source',

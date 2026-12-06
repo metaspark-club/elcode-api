@@ -3,10 +3,10 @@
   "$id": "api-post-captions.json",
   "x-schema-version": 1,
   "title": "ApiPostCaptions",
-  "description": "A post's latest caption generation and its current caption text.",
+  "description": "A post's latest caption generation, its current caption text and the latest request to rewrite one of its fields.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["post_state", "brief_revision", "generation", "caption"],
+  "required": ["post_state", "brief_revision", "generation", "caption", "rewrite"],
   "properties": {
     "post_state": {
       "type": "string",
@@ -159,7 +159,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["revision", "brief_revision", "text", "approved"],
+          "required": ["revision", "brief_revision", "text", "approved", "fact_ids"],
           "properties": {
             "revision": {
               "type": "integer"
@@ -172,6 +172,116 @@
             },
             "approved": {
               "type": "boolean"
+            },
+            "fact_ids": {
+              "description": "The facts this caption states (D-37), checked again when it is approved.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rewrite": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "operation_id",
+            "state",
+            "caption_revision",
+            "field_role",
+            "current_text",
+            "failure",
+            "result"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "uuid.json"
+            },
+            "operation_id": {
+              "$ref": "uuid.json"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["queued", "running", "succeeded", "failed", "cancelled"]
+            },
+            "caption_revision": {
+              "description": "The caption revision the options were written for; they apply only to it.",
+              "type": "integer"
+            },
+            "field_role": {
+              "type": "string",
+              "enum": ["hook", "cta"]
+            },
+            "current_text": {
+              "type": "string"
+            },
+            "failure": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "result": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["options", "needs_input", "warnings"],
+                  "properties": {
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["text", "why", "facts"],
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "why": {
+                            "type": "string"
+                          },
+                          "facts": {
+                            "description": "The statements of the facts this option states.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "needs_input": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         },

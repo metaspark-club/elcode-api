@@ -3,7 +3,11 @@ import { and, desc, eq } from 'drizzle-orm';
 import { RevisionConflictError } from '../common/errors/persistence.errors.js';
 import { DATABASE } from '../db/db.js';
 import type { Db, DbExecutor, Transaction } from '../db/db.js';
-import { postCaptionRevisions, postCaptionRuns } from '../db/schema/captions.js';
+import {
+  postCaptionRevisions,
+  postCaptionRewrites,
+  postCaptionRuns,
+} from '../db/schema/captions.js';
 import { posts } from '../db/schema/posts.js';
 
 @Injectable()
@@ -37,6 +41,38 @@ export class CaptionsRepository {
     await db.insert(postCaptionRuns).values({ ...data, brandId });
   }
 
+  async latestRewrite(brandId: string, postId: string, db: DbExecutor = this.db) {
+    const [row] = await db
+      .select()
+      .from(postCaptionRewrites)
+      .where(and(eq(postCaptionRewrites.brandId, brandId), eq(postCaptionRewrites.postId, postId)))
+      .orderBy(desc(postCaptionRewrites.createdAt), desc(postCaptionRewrites.id))
+      .limit(1);
+    return row;
+  }
+
+  async getRewrite(brandId: string, postId: string, id: string, db: DbExecutor = this.db) {
+    const [row] = await db
+      .select()
+      .from(postCaptionRewrites)
+      .where(
+        and(
+          eq(postCaptionRewrites.brandId, brandId),
+          eq(postCaptionRewrites.postId, postId),
+          eq(postCaptionRewrites.id, id),
+        ),
+      );
+    return row;
+  }
+
+  async insertRewrite(
+    brandId: string,
+    data: Omit<typeof postCaptionRewrites.$inferInsert, 'id' | 'brandId' | 'createdAt'>,
+    db: DbExecutor = this.db,
+  ) {
+    await db.insert(postCaptionRewrites).values({ ...data, brandId });
+  }
+
   async latestCaption(brandId: string, postId: string, db: DbExecutor = this.db) {
     const [row] = await db
       .select()
@@ -54,7 +90,7 @@ export class CaptionsRepository {
     brandId: string,
     postId: string,
     expectedRevision: number,
-    data: { text: string; briefRevision: number; approved: boolean },
+    data: { text: string; briefRevision: number; approved: boolean; factIds: string[] },
     tx: Transaction,
   ) {
     await this.lockPost(brandId, postId, tx);

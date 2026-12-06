@@ -1,0 +1,30 @@
+{
+  "post_state": "drafting",
+  "brief_revision": 2,
+  "generation": null,
+  "caption": {
+    "revision": 1,
+    "brief_revision": 2,
+    "text": "Need more than one skill? Book a trial.",
+    "approved": false,
+    "fact_ids": ["019a8f00-0000-7000-8000-0000000000f1"]
+  },
+  "rewrite": {
+    "id": "019a8f00-0000-7000-8000-0000000000a1",
+    "operation_id": "019a8f00-0000-7000-8000-0000000000a2",
+    "state": "succeeded",
+    "caption_revision": 1,
+    "field_role": "hook",
+    "current_text": "Need more than one skill?",
+    "failure": null,
+    "result": {
+      "options": [
+        { "text": "Need a mix of skills?", "why": "Keeps the tone conversational.", "facts": [] },
+        { "text": "Does this take a team?", "why": "More direct.", "facts": [] },
+        { "text": "One skill or many?", "why": "Shorter.", "facts": [] }
+      ],
+      "needs_input": [],
+      "warnings": []
+    }
+  }
+}
