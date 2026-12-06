@@ -108,7 +108,7 @@ export class PostsRepository {
       // Compare-and-set on the pointer: it takes the row lock and fences concurrent writers.
       const [moved] = await tx
         .update(posts)
-        .set({ currentBriefRevision: next })
+        .set({ currentBriefRevision: next, state: 'drafting' })
         .where(
           and(
             eq(posts.brandId, brandId),

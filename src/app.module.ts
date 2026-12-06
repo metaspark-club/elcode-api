@@ -1,6 +1,7 @@
 import { SettingsHttpModule } from './settings/settings-http.module.js';
 import { PostsHttpModule } from './content/posts-http.module.js';
 import { ContextModule } from './context/context.module.js';
+import { CaptionsHttpModule } from './content/captions-http.module.js';
 import { OperationsHttpModule } from './ai-integration/operations-http.module.js';
 import { BrandsHttpModule } from './brands/brands-http.module.js';
 import { StrategyHttpModule } from './strategy/strategy-http.module.js';
@@ -35,6 +36,7 @@ export class AppModule {
         FollowUpHttpModule,
         PostsHttpModule,
         ContextModule,
+        CaptionsHttpModule,
       ],
       providers: [{ provide: APP_FILTER, useClass: HttpExceptionFilter }],
     };

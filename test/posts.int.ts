@@ -392,6 +392,62 @@ describe('posts and briefs against the real database', () => {
     expect(stored.map((r) => r.customerAction)).toEqual(['message']);
   });
 
+  it('saves and approves an exact caption, and a brief change cancels the approval', async () => {
+    const brandId = await brandWithVersions();
+    const other = await brandWithVersions();
+    const created = await createPost(brandId);
+    await saveBrief(brandId, created.id, brief(1)).expect(200);
+    const base = `/brands/${brandId}/posts/${created.id}`;
+    const caption = z.object({
+      caption: z.object({ revision: z.number(), text: z.string(), approved: z.boolean() }),
+    });
+    const save = (expected_revision: number, text: string) =>
+      http().put(`${base}/caption`).send({ expected_revision, text });
+    const approve = (expected_revision: number) =>
+      http().post(`${base}/caption/approve`).send({ expected_revision });
+
+    await save(0, 'Book a trial.').expect(200);
+    await save(0, 'A stale write.').expect(409);
+    expect(caption.parse((await approve(1).expect(200)).body).caption).toEqual({
+      revision: 2,
+      text: 'Book a trial.',
+      approved: true,
+    });
+    expect(
+      caption.parse((await save(2, 'Book a free trial.').expect(200)).body).caption.approved,
+    ).toBe(false);
+    await approve(3).expect(200);
+
+    await saveBrief(brandId, created.id, brief(2, { customer_action: 'call' })).expect(200);
+    expect(
+      caption.parse((await http().get(`${base}/captions`).expect(200)).body).caption.approved,
+    ).toBe(false);
+    expect(error.parse((await approve(4).expect(409)).body).error.code).toBe('BRIEF_CHANGED');
+
+    await http().get(`/brands/${other}/posts/${created.id}/captions`).expect(404);
+    await http()
+      .put(`/brands/${other}/posts/${created.id}/caption`)
+      .send({ expected_revision: 4, text: 'Another brand.' })
+      .expect(404);
+  });
+
+  it('starts one caption run at a time, only for a complete saved brief', async () => {
+    const brandId = await brandWithVersions();
+    const created = await createPost(brandId);
+    const generate = (expected_brief_revision: number) =>
+      http()
+        .post(`/brands/${brandId}/posts/${created.id}/captions`)
+        .send({ expected_brief_revision });
+    expect(error.parse((await generate(1).expect(400)).body).error.code).toBe('BRIEF_INCOMPLETE');
+    await saveBrief(brandId, created.id, brief(1)).expect(200);
+    await generate(1).expect(409);
+    const started = z.object({ generation: z.object({ state: z.string() }) });
+    expect(started.parse((await generate(2).expect(202)).body).generation.state).toBe('queued');
+    expect(error.parse((await generate(2).expect(409)).body).error.code).toBe(
+      'CAPTIONS_IN_PROGRESS',
+    );
+  });
+
   it('lists the most recently changed post first', async () => {
     const brandId = await brandWithVersions();
     const first = await createPost(brandId);

@@ -6,7 +6,7 @@ import { DATABASE } from '../../db/db.js';
 import type { Db } from '../../db/db.js';
 import type { AiOperation } from '../ai-operations.repository.js';
 import { OutboxRepository } from '../outbox.repository.js';
-import { AiServiceClient } from './ai-service.client.js';
+import { AiServiceClient, contentRoute } from './ai-service.client.js';
 import { OperationRecoveryRepository } from './operation-recovery.repository.js';
 import { OperationRecoveryService } from './operation-recovery.service.js';
 import { OPERATION_QUEUE } from './outbox-dispatcher.js';
@@ -95,7 +95,11 @@ export class OperationReaper {
             if (action !== 'timed_out' || !operation.aiOperationId || this.shutdown.signal.aborted)
               return;
             try {
-              await this.ai.cancel(operation.aiOperationId, this.shutdown.signal);
+              await this.ai.cancel(
+                operation.aiOperationId,
+                this.shutdown.signal,
+                ...contentRoute(operation.type),
+              );
             } catch {
               /* Local timeout is final. */
             }

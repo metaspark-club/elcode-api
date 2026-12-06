@@ -1,0 +1,71 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { brands } from './brands.js';
+import { primaryId } from './columns.js';
+import { posts } from './posts.js';
+
+const brandId = () =>
+  uuid('brand_id')
+    .notNull()
+    .references(() => brands.id);
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+/** Which operations wrote captions for which brief revision of a post. */
+export const postCaptionRuns = pgTable(
+  'post_caption_runs',
+  {
+    id: primaryId(),
+    brandId: brandId(),
+    postId: uuid('post_id').notNull(),
+    operationId: uuid('operation_id').notNull(),
+    briefRevision: integer('brief_revision').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('post_caption_runs_operation_unique').on(t.operationId),
+    index('post_caption_runs_post_index').on(t.brandId, t.postId, t.createdAt),
+    foreignKey({
+      name: 'post_caption_runs_post_fk',
+      columns: [t.postId, t.brandId],
+      foreignColumns: [posts.id, posts.brandId],
+    }),
+  ],
+);
+
+/**
+ * Append-only caption text. The latest revision is the post's caption; approving appends an
+ * approved copy, so an approval always names exact text and any later edit cancels it.
+ */
+export const postCaptionRevisions = pgTable(
+  'post_caption_revisions',
+  {
+    id: primaryId(),
+    brandId: brandId(),
+    postId: uuid('post_id').notNull(),
+    revision: integer('revision').notNull(),
+    briefRevision: integer('brief_revision').notNull(),
+    text: text('text').notNull(),
+    approved: boolean('approved').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('post_caption_revisions_post_revision_unique').on(t.postId, t.revision),
+    foreignKey({
+      name: 'post_caption_revisions_post_fk',
+      columns: [t.postId, t.brandId],
+      foreignColumns: [posts.id, posts.brandId],
+    }),
+    check('post_caption_revisions_revision_check', sql`${t.revision} >= 1`),
+  ],
+);

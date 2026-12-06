@@ -99,6 +99,13 @@
       "when": 1796248511035,
       "tag": "0013_post-brief-revisions-immutable",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796513697106,
+      "tag": "0014_post-captions",
+      "breakpoints": true
     }
   ]
 }

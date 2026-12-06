@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-post-captions.json",
+  "x-schema-version": 1,
+  "title": "ApiPostCaptions",
+  "description": "A post's latest caption generation and its current caption text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["post_state", "brief_revision", "generation", "caption"],
+  "properties": {
+    "post_state": {
+      "type": "string",
+      "enum": ["drafting", "caption_approved", "design_editing", "final_review", "approved"]
+    },
+    "brief_revision": {
+      "type": "integer"
+    },
+    "generation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["operation_id", "state", "brief_revision", "failure", "result"],
+          "properties": {
+            "operation_id": {
+              "$ref": "uuid.json"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["queued", "running", "succeeded", "failed", "cancelled"]
+            },
+            "brief_revision": {
+              "type": "integer"
+            },
+            "failure": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "result": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["candidates", "question", "needs_input", "warnings"],
+                  "properties": {
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "title",
+                          "caption",
+                          "hashtags",
+                          "recommended",
+                          "voice_score",
+                          "claims"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "caption": {
+                            "type": "string"
+                          },
+                          "hashtags": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "recommended": {
+                            "type": "boolean"
+                          },
+                          "voice_score": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "claims": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": ["text", "support"],
+                              "properties": {
+                                "text": {
+                                  "type": "string"
+                                },
+                                "support": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "question": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "needs_input": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "caption": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["revision", "brief_revision", "text", "approved"],
+          "properties": {
+            "revision": {
+              "type": "integer"
+            },
+            "brief_revision": {
+              "type": "integer"
+            },
+            "text": {
+              "type": "string"
+            },
+            "approved": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

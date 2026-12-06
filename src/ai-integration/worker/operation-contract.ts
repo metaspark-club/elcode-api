@@ -21,6 +21,11 @@ import type {
   ValidationIssue,
 } from '@elcode-org/contracts';
 import { z } from 'zod';
+import {
+  checkCaptionOutput,
+  generateCaptions,
+  withSnapshotId,
+} from '../../content/caption.rules.js';
 import { checkScreening } from '../../ingestion/evidence.rules.js';
 import {
   checkParseOutput,
@@ -67,9 +72,17 @@ export function buildOperationRequest(
     snapshot_id: operation.snapshotId,
     input_hash: `sha256:${operation.inputHash}`,
     depends_on: snapshot.dependsOn,
-    input: snapshot.input,
+    input:
+      operation.type === generateCaptions
+        ? (withSnapshotId(snapshot.input, operation.snapshotId) as Json)
+        : snapshot.input,
   };
   if (!validate('operation-request', request).valid) return;
+  if (
+    operation.type === generateCaptions &&
+    !validateOperationInput(generateCaptions, request.input).valid
+  )
+    return;
   if (operation.type === detectConflicts) {
     if (!validateOperationInput(detectConflicts, snapshot.input).valid) return;
     const validatedInput: unknown = snapshot.input;
@@ -349,6 +362,13 @@ export function validateResult(
       };
     }
     return { valid: true as const, output, strategyResult, provenance: result.provenance };
+  }
+  if (result.operation_type === generateCaptions) {
+    const output = diagnosticOutput(result.output);
+    if (output === null) return unsafeOutput(result.output);
+    const issue = checkCaptionOutput(request.input, result.output);
+    if (issue) return invalidResult('invalid_content', [issue], result.output);
+    return { valid: true as const, output, provenance: result.provenance };
   }
   const rule = semanticRules.get(result.operation_type);
   if (!rule) return { valid: false as const, code: 'internal' as const };
