@@ -73,6 +73,7 @@ export const postCaptionRevisions = pgTable(
   },
   (t) => [
     unique('post_caption_revisions_post_revision_unique').on(t.postId, t.revision),
+    unique('post_caption_revisions_brand_post_id_unique').on(t.brandId, t.postId, t.id),
     foreignKey({
       name: 'post_caption_revisions_post_fk',
       columns: [t.postId, t.brandId],

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-design-draft.json",
+  "x-schema-version": 1,
+  "title": "ApiDesignDraft",
+  "description": "The editable design and the metadata for its immutable versions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["draft_revision", "document", "caption_revision_id", "caption_changed", "versions"],
+  "properties": {
+    "draft_revision": { "type": "integer", "minimum": 1 },
+    "document": { "$ref": "design-document.json" },
+    "caption_revision_id": { "$ref": "uuid.json" },
+    "caption_changed": {
+      "type": "boolean",
+      "description": "True when the post has no current approved caption or its approved revision differs from the draft's."
+    },
+    "versions": {
+      "type": "array",
+      "description": "Frozen design versions, newest first.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["number", "caption_revision_id", "created_at"],
+        "properties": {
+          "number": { "$ref": "api-design-version.json#/properties/number" },
+          "caption_revision_id": {
+            "$ref": "api-design-version.json#/properties/caption_revision_id"
+          },
+          "created_at": { "$ref": "api-design-version.json#/properties/created_at" }
+        }
+      }
+    }
+  }
+}

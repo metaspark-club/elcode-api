@@ -1,0 +1,175 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { ApiError } from '../common/errors/api.error.js';
+import type { PostState } from '../content/brief.rules.js';
+import { CaptionsRepository } from '../content/captions.repository.js';
+import { DATABASE } from '../db/db.js';
+import type { Db, DbExecutor, Transaction } from '../db/db.js';
+import { DESIGN_ASSET_RESOLVER } from './design-asset-resolver.js';
+import type { DesignAssetResolver } from './design-asset-resolver.js';
+import { validateDesignDocument } from './design-document.rules.js';
+import { DesignsRepository } from './designs.repository.js';
+import type { DesignRow } from './designs.repository.js';
+
+function versionSummary(row: { number: number; captionRevisionId: string; createdAt: Date }) {
+  return {
+    number: row.number,
+    caption_revision_id: row.captionRevisionId,
+    created_at: row.createdAt.toISOString(),
+  };
+}
+
+function versionResponse(row: Parameters<typeof versionSummary>[0] & Pick<DesignRow, 'document'>) {
+  return { ...versionSummary(row), document: row.document };
+}
+
+function requireDesignEditing(state: PostState) {
+  if (state !== 'caption_approved' && state !== 'design_editing')
+    throw new ApiError(
+      409,
+      'DESIGN_NOT_EDITABLE',
+      'The post is not in a state that allows design editing.',
+    );
+}
+
+@Injectable()
+export class DesignsService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    private readonly designs: DesignsRepository,
+    private readonly captions: CaptionsRepository,
+    @Inject(DESIGN_ASSET_RESOLVER) private readonly assets: DesignAssetResolver,
+  ) {}
+
+  get(brandId: string, postId: string) {
+    return this.db.transaction(
+      async (tx) => this.present(await this.requireDesign(brandId, postId, tx), tx),
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+  }
+
+  saveDraft(brandId: string, postId: string, expectedRevision: number, input: unknown) {
+    return this.edit(brandId, postId, expectedRevision, async (draft, tx) => {
+      const document = await this.checkDocument(draft.brandId, draft.postId, input, tx);
+      const updated = await this.designs.updateDraft(
+        draft,
+        { document, captionRevisionId: draft.captionRevisionId },
+        tx,
+      );
+      await this.designs.markDesignEditing(draft.brandId, draft.postId, tx);
+      return this.present(updated, tx);
+    });
+  }
+
+  freezeVersion(brandId: string, postId: string, expectedRevision: number) {
+    return this.edit(brandId, postId, expectedRevision, async (draft, tx) =>
+      versionResponse(await this.designs.appendVersion(draft, tx)),
+    );
+  }
+
+  async getVersion(brandId: string, postId: string, number: number) {
+    return versionResponse(
+      await this.requireVersion(await this.requireDesign(brandId, postId), number),
+    );
+  }
+
+  restoreVersion(brandId: string, postId: string, number: number, expectedRevision: number) {
+    return this.edit(brandId, postId, expectedRevision, async (draft, tx) => {
+      const { document, captionRevisionId } = await this.requireVersion(draft, number, tx);
+      const updated = await this.designs.updateDraft(draft, { document, captionRevisionId }, tx);
+      await this.designs.markDesignEditing(draft.brandId, draft.postId, tx);
+      return this.present(updated, tx);
+    });
+  }
+
+  /** Uses the current approved caption and keeps any existing frozen versions. */
+  createFromProposal(
+    brandId: string,
+    postId: string,
+    captionRevisionId: string,
+    input: unknown,
+    extraAllowedAssetIds?: readonly string[],
+  ) {
+    return this.db.transaction(async (tx) => {
+      const post = await this.lockPost(brandId, postId, tx);
+      const caption = await this.captions.currentCaption(brandId, post.id, tx);
+      if (!caption?.approved || caption.id !== captionRevisionId)
+        throw new ApiError(
+          409,
+          'CAPTION_CHANGED',
+          'The proposal requires the current approved caption.',
+        );
+      requireDesignEditing(post.state);
+      const document = await this.checkDocument(brandId, post.id, input, tx, extraAllowedAssetIds);
+      const draft = await this.designs.get(brandId, post.id, tx);
+      const values = { document, captionRevisionId: caption.id };
+      const saved = draft
+        ? await this.designs.updateDraft(draft, values, tx)
+        : await this.designs.insert(brandId, post.id, values, tx);
+      await this.designs.markDesignEditing(brandId, post.id, tx);
+      return this.present(saved, tx);
+    });
+  }
+
+  private edit<T>(
+    brandId: string,
+    postId: string,
+    expectedRevision: number,
+    write: (draft: DesignRow, tx: Transaction) => Promise<T>,
+  ) {
+    return this.db.transaction(async (tx) => {
+      const post = await this.lockPost(brandId, postId, tx);
+      const draft = await this.requireDesign(brandId, post.id, tx);
+      if (draft.draftRevision !== expectedRevision)
+        throw new ApiError(
+          409,
+          'REVISION_CONFLICT',
+          'The design draft has changed since it was loaded.',
+        );
+      requireDesignEditing(post.state);
+      return write(draft, tx);
+    });
+  }
+
+  private async lockPost(brandId: string, postId: string, tx: Transaction) {
+    const post = await this.captions.lockPost(brandId, postId, tx);
+    if (!post) throw new ApiError(404, 'NOT_FOUND', 'Post not found');
+    return post;
+  }
+
+  private async requireDesign(brandId: string, postId: string, db?: DbExecutor) {
+    const draft = await this.designs.get(brandId, postId, db);
+    if (!draft) throw new ApiError(404, 'NOT_FOUND', 'Design not found');
+    return draft;
+  }
+
+  private async requireVersion(draft: DesignRow, number: number, db?: DbExecutor) {
+    const version = await this.designs.getVersion(draft, number, db);
+    if (!version) throw new ApiError(404, 'NOT_FOUND', 'Design version not found');
+    return version;
+  }
+
+  private async checkDocument(
+    brandId: string,
+    postId: string,
+    input: unknown,
+    tx: Transaction,
+    extraAllowedAssetIds?: readonly string[],
+  ) {
+    const { document, assetIds } = validateDesignDocument(input, postId);
+    if (!(await this.assets.allowsAll(brandId, assetIds, tx, extraAllowedAssetIds)))
+      throw new ApiError(400, 'INVALID_DESIGN_ASSET', 'The design refers to an unavailable asset.');
+    return document;
+  }
+
+  private async present(draft: DesignRow, db: DbExecutor) {
+    const caption = await this.captions.currentCaption(draft.brandId, draft.postId, db);
+    const versions = await this.designs.listVersions(draft, db);
+    return {
+      draft_revision: draft.draftRevision,
+      document: draft.document,
+      caption_revision_id: draft.captionRevisionId,
+      caption_changed: !caption?.approved || caption.id !== draft.captionRevisionId,
+      versions: versions.map(versionSummary),
+    };
+  }
+}

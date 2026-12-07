@@ -10,6 +10,8 @@ export const apiSchemaNames = [
   'api-conflict-list',
   'api-conflict-detection',
   'api-dashboard-next-action',
+  'api-design-draft',
+  'api-design-version',
   'api-error',
   'api-evidence-confirmation',
   'api-evidence-item',

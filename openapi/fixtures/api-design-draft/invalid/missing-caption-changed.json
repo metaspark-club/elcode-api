@@ -1,0 +1,50 @@
+{
+  "draft_revision": 2,
+  "document": {
+    "schema_version": 2,
+    "post_id": "019a8f00-0000-7000-8000-000000000002",
+    "version": 1,
+    "language": "en",
+    "canvas": {
+      "w": 1080,
+      "h": 1350,
+      "format": "instagram_static_4_5",
+      "template": "trial"
+    },
+    "tokens_ref": "pkg_1",
+    "layers": [
+      {
+        "id": "background",
+        "type": "image",
+        "role": "background",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "w": 1080,
+          "h": 1350
+        },
+        "props": {
+          "asset_id": "asset_019a8f00-0000-7000-8000-000000000004",
+          "fit": "cover",
+          "opacity": 1
+        },
+        "last_changed_by": "user",
+        "provenance": {
+          "node": "user",
+          "model": "deterministic",
+          "seed": null,
+          "prompt": null,
+          "bundle_version": 1
+        }
+      }
+    ]
+  },
+  "caption_revision_id": "019a8f00-0000-7000-8000-000000000003",
+  "versions": [
+    {
+      "number": 1,
+      "caption_revision_id": "019a8f00-0000-7000-8000-000000000003",
+      "created_at": "2026-12-07T10:00:00.000Z"
+    }
+  ]
+}

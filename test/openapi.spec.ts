@@ -7,6 +7,7 @@ import { apiSchema, descriptionFile, withoutIdentity } from '../src/openapi/api-
 import { COMPONENT_REF } from '../src/openapi/build-openapi.js';
 import { createBody } from '../src/ai-integration/operations.schemas.js';
 import { createBrandBody } from '../src/brands/brands.schemas.js';
+import { saveDesignDraftBody } from '../src/designs/designs.schemas.js';
 import {
   confirmEvidenceBody,
   evidenceDecisionBody,
@@ -104,6 +105,21 @@ it('references the API response schemas and the echo input without copying their
   expect(buildOpenApi()).toEqual(document);
 });
 
+it('shares the draft transport schema and references the format 2 document contract', () => {
+  expect(routes.find((entry) => entry.operationId === 'saveDesignDraft')?.body).toBe(
+    saveDesignDraftBody,
+  );
+  const document = buildOpenApi();
+  const draft = document.paths['/brands/{brandId}/posts/{postId}/design/draft']?.put;
+  expect(draft?.requestBody?.content['application/json'].schema).toMatchObject({
+    required: ['expected_revision', 'document'],
+    properties: { document: { $ref: `${COMPONENT_REF}design-document` } },
+  });
+  expect(document.components.schemas['design-document']).toMatchObject({
+    properties: { schema_version: { const: 2 } },
+  });
+});
+
 it('keeps API operation and proposal states aligned with the installed schemas', () => {
   expect(schemas['operation-state'].enum).toEqual(operationStates);
   const operation = z
@@ -180,6 +196,7 @@ it('describes every path parameter', () => {
     'factId',
     'fileId',
     'followUpId',
+    'number',
     'operationId',
     'postId',
     'questionId',

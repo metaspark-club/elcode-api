@@ -1,6 +1,7 @@
 import { STATUS_CODES } from 'node:http';
 import { z } from 'zod';
 import { createBody } from '../ai-integration/operations.schemas.js';
+import { saveDesignDraftBody } from '../designs/designs.schemas.js';
 import { REQUEST_ID_PATTERN } from '../logging/request-id.js';
 import { referencedSchema, withoutIdentity } from './api-schemas.js';
 import type { JsonSchema } from './api-schemas.js';
@@ -21,6 +22,12 @@ function requestSchema(schema: z.ZodType) {
     override: ({ zodSchema, jsonSchema }) => {
       if (zodSchema === createBody.shape.input) {
         jsonSchema.$ref = 'system-echo-input.json';
+      }
+      if (zodSchema === saveDesignDraftBody.shape.document) {
+        delete jsonSchema.type;
+        delete jsonSchema.properties;
+        delete jsonSchema.additionalProperties;
+        jsonSchema.$ref = 'design-document.json';
       }
     },
   });
@@ -75,6 +82,7 @@ const pathParameterDescriptions: Readonly<Record<string, string>> = {
   postId: 'Post UUID.',
   fileId: 'Source file UUID.',
   followUpId: 'Follow-up question UUID.',
+  number: 'Frozen design version number, starting at 1.',
   operationId: 'Operation UUID.',
   questionId: 'Strategy question ID from the catalog, for example `B1` or `4.3`.',
   revision: 'Source file revision number, starting at 1.',
@@ -119,7 +127,7 @@ interface DocumentOperation {
  * Version of the public HTTP API (semver), independent of the package version.
  * Bump it whenever a route, request or referenced response schema changes.
  */
-export const PUBLIC_API_VERSION = '0.14.0';
+export const PUBLIC_API_VERSION = '0.15.0';
 
 /** Pure, deterministic description of the public HTTP app, independent of Nest startup. */
 export function buildOpenApi() {
@@ -219,7 +227,7 @@ export function buildOpenApi() {
       },
       { name: 'Follow-ups', description: 'Follow-up questions about strategy gaps.' },
       { name: 'Dashboard', description: 'The next action for the brand workspace.' },
-      { name: 'Posts', description: 'Posts and their brief revisions (D-33).' },
+      { name: 'Posts', description: 'Posts, briefs, captions and designs.' },
       {
         name: 'Sources',
         description: 'Source files, revisions, usage decisions and the file review queue (D-13).',

@@ -7,6 +7,7 @@ import { Logger } from 'nestjs-pino';
 import type { DestinationStream } from 'pino';
 import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/config.js';
+import { MAX_DESIGN_DOCUMENT_BYTES } from './designs/design-document.rules.js';
 import { requestId } from './logging/request-id.js';
 
 export const JSON_BODY_LIMIT = '512kb';
@@ -21,6 +22,14 @@ export function configureHttpApp(
   app.use((req: Request, res: Response, next: NextFunction) => {
     req.id = requestId(req, res);
     next();
+  });
+  // Give the draft endpoint room for its revision and JSON envelope.
+  app.useBodyParser('json', {
+    limit: MAX_DESIGN_DOCUMENT_BYTES + 1024,
+    type: (req) =>
+      req.method === 'PUT' &&
+      /^\/brands\/[^/]+\/posts\/[^/]+\/design\/draft\/?(?:\?|$)/i.test(req.url ?? '') &&
+      req.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() === 'application/json',
   });
   app.useBodyParser('json', { limit: JSON_BODY_LIMIT });
   if (config.CORS_ORIGINS.length > 0) {

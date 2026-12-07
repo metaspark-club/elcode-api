@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-design-version.json",
+  "x-schema-version": 1,
+  "title": "ApiDesignVersion",
+  "description": "An immutable snapshot of a post's design and the caption it was made for.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["number", "document", "caption_revision_id", "created_at"],
+  "properties": {
+    "number": { "type": "integer", "minimum": 1 },
+    "document": { "$ref": "design-document.json" },
+    "caption_revision_id": { "$ref": "uuid.json" },
+    "created_at": { "type": "string", "format": "date-time" }
+  }
+}
