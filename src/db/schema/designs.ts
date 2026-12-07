@@ -138,6 +138,28 @@ export const designVersions = pgTable(
 );
 
 export const designRenderStates = ['queued', 'running', 'succeeded', 'failed'] as const;
+
+/** An approval saves the exact frozen design, including its caption, to the post library. */
+export const postFinalApprovals = pgTable(
+  'post_final_approvals',
+  {
+    id: bigint('id', { mode: 'bigint' }).primaryKey().generatedAlwaysAsIdentity(),
+    brandId: uuid('brand_id').notNull(),
+    postId: uuid('post_id').notNull(),
+    versionId: uuid('version_id').notNull(),
+    tags: text('tags').array().notNull(),
+    approvedAt: timestamp('approved_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'post_final_approvals_version_fk',
+      columns: [t.brandId, t.postId, t.versionId],
+      foreignColumns: [designVersions.brandId, designVersions.postId, designVersions.id],
+    }),
+    index('post_final_approvals_post_index').on(t.brandId, t.postId, t.id),
+  ],
+);
+
 export const designRenderState = pgEnum('design_render_state', designRenderStates);
 
 export const designRenders = pgTable(

@@ -15,7 +15,7 @@ import type { DesignRow } from './designs.repository.js';
 type VersionSummary = Awaited<ReturnType<DesignsRepository['listVersions']>>[number];
 
 function requireDesignEditing(state: PostState) {
-  if (state !== 'caption_approved' && state !== 'design_editing')
+  if (state !== 'caption_approved' && state !== 'design_editing' && state !== 'approved')
     throw new ApiError(
       409,
       'DESIGN_NOT_EDITABLE',
@@ -56,7 +56,10 @@ export class DesignsService {
 
   freezeVersion(brandId: string, postId: string, expectedRevision: number) {
     return this.edit(brandId, postId, expectedRevision, async (draft, tx) => {
-      const version = await this.designs.appendVersion(draft, tx);
+      const caption = await this.captions.currentCaption(brandId, postId, tx);
+      if (!caption?.approved)
+        throw new ApiError(409, 'CAPTION_NOT_APPROVED', 'Approve the current caption first.');
+      const version = await this.designs.appendVersion(draft, caption.id, tx);
       const render = await this.renders.enqueue(version, tx);
       if (!render) throw new Error('Design render insert did not return a row');
       return { ...(await this.versionSummary({ ...version, render })), document: version.document };
@@ -185,7 +188,7 @@ export class DesignsService {
     };
   }
 
-  private async presentRender({ state, failure, s3Key }: VersionSummary['render']) {
+  async presentRender({ state, failure, s3Key }: VersionSummary['render']) {
     return {
       state,
       failure: state === 'failed' ? failure : null,

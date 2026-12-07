@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-final-approval.json",
+  "x-schema-version": 1,
+  "title": "ApiFinalApproval",
+  "description": "Final approval history and the design and caption available for review.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "approval", "candidate", "blockers"],
+  "properties": {
+    "status": { "type": "string", "enum": ["none", "approved", "cancelled"] },
+    "approval": {
+      "type": ["object", "null"],
+      "description": "Latest approval, including when it has been cancelled.",
+      "additionalProperties": false,
+      "required": ["version_number", "caption_revision_id", "tags", "approved_at"],
+      "properties": {
+        "version_number": { "type": "integer", "minimum": 1 },
+        "caption_revision_id": { "$ref": "uuid.json" },
+        "tags": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "approved_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "candidate": {
+      "type": ["object", "null"],
+      "description": "The approved version when approval is active, or the latest saved version otherwise, with the caption it was saved against.",
+      "additionalProperties": false,
+      "required": ["version_number", "render", "caption", "changed_text"],
+      "properties": {
+        "version_number": { "type": "integer", "minimum": 1 },
+        "render": { "$ref": "api-design-render.json" },
+        "caption": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["revision_id", "text"],
+          "properties": { "revision_id": { "$ref": "uuid.json" }, "text": { "type": "string" } }
+        },
+        "changed_text": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["layer_id", "text"],
+            "properties": { "layer_id": { "type": "string" }, "text": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "NO_VERSION",
+              "UNSAVED_DESIGN_CHANGES",
+              "CAPTION_NOT_APPROVED",
+              "CAPTION_CHANGED",
+              "RENDER_NOT_READY",
+              "INELIGIBLE_SOURCE"
+            ]
+          },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}

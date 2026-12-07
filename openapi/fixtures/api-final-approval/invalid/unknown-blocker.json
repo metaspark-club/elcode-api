@@ -1,0 +1,6 @@
+{
+  "status": "none",
+  "approval": null,
+  "candidate": null,
+  "blockers": [{ "code": "NO_DESIGN", "message": "Save a design." }]
+}

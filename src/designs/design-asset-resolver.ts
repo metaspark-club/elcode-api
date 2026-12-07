@@ -53,19 +53,26 @@ export class SourceFileDesignAssetResolver implements DesignAssetResolver {
     return (await this.generated(brandId, generated, tx)).length === new Set(generated).size;
   }
 
-  async allowsFilesForPosts(brandId: string, assetIds: readonly string[], tx: Transaction) {
+  async allowsFilesForPosts(
+    brandId: string,
+    assetIds: readonly string[],
+    db: DbExecutor,
+    lockFiles = true,
+  ) {
     const ids = fileIds(assetIds);
     if (ids.length !== new Set(assetIds).size) return false;
     if (ids.length === 0) return true;
     // Source updates take the owning file lock before changing the current revision or consent.
-    const files = await tx
-      .select({ id: sourceFiles.id })
-      .from(sourceFiles)
-      .where(and(eq(sourceFiles.brandId, brandId), inArray(sourceFiles.id, ids)))
-      .orderBy(sourceFiles.id)
-      .for('share');
-    if (files.length !== ids.length) return false;
-    const rows = await this.context.currentFileRevisions(brandId, ids, tx);
+    if (lockFiles) {
+      const files = await db
+        .select({ id: sourceFiles.id })
+        .from(sourceFiles)
+        .where(and(eq(sourceFiles.brandId, brandId), inArray(sourceFiles.id, ids)))
+        .orderBy(sourceFiles.id)
+        .for('share');
+      if (files.length !== ids.length) return false;
+    }
+    const rows = await this.context.currentFileRevisions(brandId, ids, db);
     return rows.length === ids.length && rows.every((row) => isEligibleForPosts(row, row.usage));
   }
 

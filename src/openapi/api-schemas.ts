@@ -21,6 +21,8 @@ export const apiSchemaNames = [
   'api-evidence-list',
   'api-fact',
   'api-fact-list',
+  'api-final-approval',
+  'api-final-approval-download',
   'api-follow-up-question',
   'api-follow-up-questions',
   'api-health-live',

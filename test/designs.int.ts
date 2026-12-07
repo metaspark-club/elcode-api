@@ -3,12 +3,14 @@ import type { Server } from 'node:http';
 import { crc32, deflateSync } from 'node:zlib';
 import type { DesignDocument } from '@elcode-org/contracts';
 import type { INestApplication } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Express } from 'express';
 import request from 'supertest';
 import { z } from 'zod';
 import { DesignRenderProcessor } from '../src/ai-integration/worker/design-render.processor.js';
 import { DesignRenderQueue } from '../src/ai-integration/worker/design-render.queue.js';
+import type { Json } from '../src/ai-integration/input-hash.js';
+import type { OperationType } from '../src/ai-integration/operation-types.js';
 import { createHttpApp } from '../src/bootstrap.js';
 import { parseConfig } from '../src/config/config.js';
 import { CaptionsRepository } from '../src/content/captions.repository.js';
@@ -16,7 +18,15 @@ import { BrandsRepository } from '../src/db/brands.repository.js';
 import { databaseErrorCode } from '../src/db/database-error.js';
 import { DATABASE } from '../src/db/db.js';
 import type { Db } from '../src/db/db.js';
-import { designRenders } from '../src/db/schema/designs.js';
+import { aiOperations, aiProposals, inputSnapshots } from '../src/db/schema/ai-integration.js';
+import { postCaptionRuns } from '../src/db/schema/captions.js';
+import {
+  designRenders,
+  designs as designDrafts,
+  designVersions,
+  postDesignRuns,
+  postFinalApprovals,
+} from '../src/db/schema/designs.js';
 import { sourceUsageDecisions } from '../src/db/schema/source-usage.js';
 import { sourceFiles, sourceRevisions } from '../src/db/schema/sources.js';
 import { strategyPackageVersions } from '../src/db/schema/strategy.js';
@@ -27,6 +37,7 @@ import { DesignsService } from '../src/designs/designs.service.js';
 import { SourceStorageProvider } from '../src/sources/source-storage.provider.js';
 import { designBackground, designDocument, designText } from './design-fixtures.js';
 import { poll } from './e2e/harness.js';
+import { insertFact } from './fact-fixtures.js';
 import { captureContractResponses } from './openapi-http.js';
 
 const postResponse = z.object({ id: z.uuid(), state: z.string() });
@@ -123,6 +134,505 @@ describe('design drafts and versions against the real database', () => {
     const create = () => designs.createFromProposal(brandId, postId, captionRevisionId, document);
     return { brandId, postId, post, path, captionRevisionId, document, photo, create };
   }
+
+  async function makePhotoEligible(brandId: string, photo: string) {
+    const fileId = photo.slice('asset_'.length);
+    const s3Key = `brands/${brandId}/files/${fileId}/render-source.png`;
+    await db.insert(sourceRevisions).values({
+      brandId,
+      fileId,
+      revision: 1,
+      originalFilename: 'photo.png',
+      mimeType: 'image/png',
+      sizeBytes: 100,
+      sha256: '0'.repeat(64),
+      uploadKey: `${s3Key}.upload`,
+      s3Key,
+      processingState: 'stored',
+    });
+    await db.update(sourceFiles).set({ currentRevision: 1 }).where(eq(sourceFiles.id, fileId));
+    await db.insert(sourceUsageDecisions).values({
+      brandId,
+      fileId,
+      sourceRevision: 1,
+      revision: 1,
+      decision: 'use_in_posts',
+      rightsConfirmed: true,
+      peoplePresent: false,
+    });
+    return { fileId, s3Key };
+  }
+
+  async function recordProposal(
+    brandId: string,
+    type: OperationType,
+    output: Json,
+    state: 'applied' | 'available',
+  ) {
+    const [snapshot] = await db
+      .insert(inputSnapshots)
+      .values({
+        brandId,
+        input: {},
+        dependsOn: [],
+        inputHash: 'test',
+      })
+      .returning();
+    if (!snapshot) throw new Error('Missing input snapshot');
+    const [operation] = await db
+      .insert(aiOperations)
+      .values({
+        brandId,
+        type,
+        requestId: randomUUID(),
+        snapshotId: snapshot.id,
+        inputHash: snapshot.inputHash,
+        deadlineAt: new Date(),
+        finishedAt: new Date(),
+        state: 'succeeded',
+      })
+      .returning();
+    if (!operation) throw new Error('Missing operation');
+    await db.insert(aiProposals).values({
+      brandId,
+      operationId: operation.id,
+      output,
+      state,
+      provenance: { promptVersion: null, modelVersion: null, pipelineVersion: 'test' },
+    });
+    return operation.id;
+  }
+
+  async function markRendered(postId: string, number = 1) {
+    const s3Key = `test/final-approval/${postId}/${String(number)}.png`;
+    const version = db
+      .select({ id: designVersions.id })
+      .from(designVersions)
+      .where(and(eq(designVersions.postId, postId), eq(designVersions.number, number)));
+    await db
+      .update(designRenders)
+      .set({
+        state: 'succeeded',
+        s3Key,
+        width: 1080,
+        height: 1350,
+        sha256: '0'.repeat(64),
+      })
+      .where(eq(designRenders.versionId, version));
+    return s3Key;
+  }
+
+  const approvalInput = (captionRevisionId: string) => ({
+    version_number: 1,
+    caption_revision_id: captionRevisionId,
+    caption_checked: true,
+    design_checked: true,
+    acknowledged_layer_ids: ['headline'],
+    tags: ['spring', 'Announcements'],
+  });
+
+  describe('final approval', () => {
+    it.each([
+      'NO_VERSION',
+      'UNSAVED_DESIGN_CHANGES',
+      'CAPTION_NOT_APPROVED',
+      'CAPTION_CHANGED',
+      'RENDER_NOT_READY',
+      'INELIGIBLE_SOURCE',
+    ])('reports and rejects %s', async (code) => {
+      const { brandId, postId, post, path, captionRevisionId, document, photo, create } =
+        await setup();
+      const base = `${post}/final-approval`;
+      const { fileId } = await makePhotoEligible(brandId, photo);
+      await create();
+      if (code !== 'NO_VERSION')
+        await http().post(`${path}/versions`).send({ expected_revision: 1 }).expect(201);
+      if (code !== 'NO_VERSION' && code !== 'RENDER_NOT_READY') await markRendered(postId);
+      if (code === 'UNSAVED_DESIGN_CHANGES')
+        await http()
+          .put(`${path}/draft`)
+          .send({ expected_revision: 1, document: { ...document, tokens_ref: 'edited' } })
+          .expect(200);
+      if (code === 'CAPTION_NOT_APPROVED' || code === 'CAPTION_CHANGED')
+        await http()
+          .put(`${post}/caption`)
+          .send({ expected_revision: 2, text: 'A new caption' })
+          .expect(200);
+      if (code === 'CAPTION_CHANGED') await approve(brandId, postId, post, 3);
+      if (code === 'INELIGIBLE_SOURCE')
+        await db
+          .update(sourceUsageDecisions)
+          .set({ decision: 'do_not_use' })
+          .where(eq(sourceUsageDecisions.fileId, fileId));
+
+      await http()
+        .get(base)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            status: 'none',
+            approval: null,
+            blockers: [{ code, message: expect.any(String) as unknown }],
+          });
+          if (code === 'NO_VERSION') expect(body).toHaveProperty('candidate', null);
+        });
+      await http()
+        .post(base)
+        .send(approvalInput(captionRevisionId))
+        .expect(409)
+        .expect(expectError(code));
+      await http()
+        .get(`${base}/download`)
+        .expect(409)
+        .expect(expectError('FINAL_APPROVAL_REQUIRED'));
+    });
+
+    it('rechecks caption facts after both the caption approval and the PNG export', async () => {
+      const { brandId, postId, post, path, document, photo } = await setup();
+      const fact = await insertFact(db, {
+        brandId,
+        statement: 'Certified coaches.',
+        type: 'credential',
+        status: 'confirmed',
+        publicUse: 'yes',
+      });
+      await db.transaction((tx) =>
+        captions.append(
+          brandId,
+          postId,
+          2,
+          {
+            text: fact.statement,
+            factIds: [fact.id],
+            approved: false,
+            briefRevision: 1,
+          },
+          tx,
+        ),
+      );
+      const captionId = await approve(brandId, postId, post, 3);
+      await makePhotoEligible(brandId, photo);
+      await designs.createFromProposal(brandId, postId, captionId, document);
+      await http().post(`${path}/versions`).send({ expected_revision: 1 }).expect(201);
+      await markRendered(postId);
+      const base = `${post}/final-approval`;
+      await http()
+        .get(base)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toHaveProperty('blockers', []);
+        });
+      await http()
+        .post(`/brands/${brandId}/facts/${fact.id}/retire`)
+        .send({ expected_revision: 1 })
+        .expect(200);
+      await http()
+        .post(base)
+        .send(approvalInput(captionId))
+        .expect(409)
+        .expect(expectError('INELIGIBLE_SOURCE'));
+    });
+
+    it('checks the exact revision, both confirmations, changed text and tag limits', async () => {
+      const { brandId, postId, post, path, captionRevisionId, document, photo, create } =
+        await setup();
+      await makePhotoEligible(brandId, photo);
+      await create();
+      const operationId = await recordProposal(
+        brandId,
+        'content.generate_visual_draft',
+        JSON.parse(JSON.stringify({ design_document: document })) as Json,
+        'applied',
+      );
+      await db.insert(postDesignRuns).values({ brandId, postId, operationId, captionRevisionId });
+      const extra = { ...designText(), id: 'extra' };
+      await http()
+        .put(`${path}/draft`)
+        .send({
+          expected_revision: 1,
+          document: { ...document, layers: [...document.layers, extra] },
+        })
+        .expect(200);
+      await http().post(`${path}/versions`).send({ expected_revision: 2 }).expect(201);
+      await markRendered(postId);
+      const base = `${post}/final-approval`;
+      const input = approvalInput(captionRevisionId);
+      await http()
+        .get(base)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            status: 'none',
+            approval: null,
+            blockers: [],
+            candidate: {
+              caption: { revision_id: captionRevisionId, text: 'Trial week' },
+              changed_text: [{ layer_id: 'extra', text: extra.props.text }],
+            },
+          });
+        });
+      for (const change of [{ version_number: 2 }, { caption_revision_id: randomUUID() }])
+        await http()
+          .post(base)
+          .send({ ...input, ...change })
+          .expect(409)
+          .expect(expectError('REVISION_CONFLICT'));
+      for (const change of [
+        { caption_checked: false },
+        { design_checked: false },
+        { tags: [''] },
+        { tags: ['a'.repeat(41)] },
+        { tags: Array<string>(11).fill('tag') },
+      ])
+        await http()
+          .post(base)
+          .send({ ...input, ...change })
+          .expect(400)
+          .expect(expectError('BAD_REQUEST'));
+      await http().post(base).send(input).expect(400).expect(expectError('UNACKNOWLEDGED_LAYER'));
+      const tags = ['🎉'.repeat(40), ...input.tags];
+      await http()
+        .post(base)
+        .send({ ...input, tags, acknowledged_layer_ids: ['extra'] })
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ status: 'approved', approval: { tags } });
+        });
+    });
+
+    it('pins the approved version, signs the attachment and cancels approval on a design save', async () => {
+      const { brandId, postId, post, path, captionRevisionId, document, photo, create } =
+        await setup();
+      await makePhotoEligible(brandId, photo);
+      await create();
+      await http().post(`${path}/versions`).send({ expected_revision: 1 }).expect(201);
+      const key = await markRendered(postId);
+      const base = `${post}/final-approval`;
+      const input = approvalInput(captionRevisionId);
+      const png = blankPng(1080, 1350);
+      const storage = app.get(SourceStorageProvider);
+      await storage.store(key, png, 'image/png');
+      try {
+        const approved = await http().post(base).send(input).expect(200);
+        expect(approved.body).toMatchObject({
+          status: 'approved',
+          blockers: [],
+          approval: {
+            version_number: 1,
+            caption_revision_id: captionRevisionId,
+            tags: input.tags,
+            approved_at: expect.any(String) as unknown,
+          },
+        });
+        await http()
+          .get(post)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toHaveProperty('state', 'approved');
+          });
+        await http().post(base).send(input).expect(200);
+        expect(
+          await db.select().from(postFinalApprovals).where(eq(postFinalApprovals.postId, postId)),
+        ).toHaveLength(1);
+        await http().post(`${path}/versions`).send({ expected_revision: 1 }).expect(201);
+        await http()
+          .get(base)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({ status: 'approved', candidate: { version_number: 1 } });
+          });
+        const result = await http().get(`${base}/download`).expect(200);
+        const { file_name, download_url } = z
+          .object({ file_name: z.string(), download_url: z.url() })
+          .parse(result.body);
+        expect(file_name).toBe(`post-${postId}-v1.png`);
+        const download = await fetch(download_url);
+        expect(download.status).toBe(200);
+        expect(download.headers.get('content-disposition')).toBe(
+          `attachment; filename="${file_name}"`,
+        );
+        expect(Buffer.from(await download.arrayBuffer())).toEqual(png);
+
+        await http()
+          .put(`${path}/draft`)
+          .send({ expected_revision: 1, document: { ...document, tokens_ref: 'edited' } })
+          .expect(200);
+        await http()
+          .get(post)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toHaveProperty('state', 'design_editing');
+          });
+        await http()
+          .get(`${post}/captions`)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({ caption: { approved: true } });
+          });
+        await http()
+          .get(base)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              status: 'cancelled',
+              approval: { version_number: 1 },
+              candidate: { version_number: 2 },
+            });
+          });
+        await http().get(`${base}/download`).expect(409);
+        await http().post(`${path}/versions/1/restore`).send({ expected_revision: 2 }).expect(200);
+        await http()
+          .get(base)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toHaveProperty('status', 'cancelled');
+          });
+        await markRendered(postId, 2);
+        await http()
+          .post(base)
+          .send({ ...input, version_number: 2 })
+          .expect(200);
+        expect(
+          await db.select().from(postFinalApprovals).where(eq(postFinalApprovals.postId, postId)),
+        ).toHaveLength(2);
+        for (const statement of [
+          sql`update post_final_approvals set tags = '{}' where post_id = ${postId}`,
+          sql`delete from post_final_approvals where post_id = ${postId}`,
+          sql`truncate post_final_approvals`,
+        ])
+          await expect(db.execute(statement).catch(databaseErrorCode)).resolves.toBe('55000');
+      } finally {
+        await storage.remove(key);
+      }
+    });
+
+    it.each(['edit', 'choose'])(
+      'cancels both approvals on caption %s and rebinds the next saved version',
+      async (action) => {
+        const { brandId, postId, post, path, captionRevisionId, photo, create } = await setup();
+        await makePhotoEligible(brandId, photo);
+        await create();
+        await http().post(`${path}/versions`).send({ expected_revision: 1 }).expect(201);
+        await markRendered(postId);
+        const base = `${post}/final-approval`;
+        const input = approvalInput(captionRevisionId);
+        await http().post(base).send(input).expect(200);
+        const otherBrand = await createBrand();
+        const foreign = `/brands/${otherBrand}/posts/${postId}/final-approval`;
+        await http().get(foreign).expect(404);
+        await http().post(foreign).send(input).expect(404);
+        await http().get(`${foreign}/download`).expect(404);
+
+        const save = { expected_revision: 2, text: 'Pick a new trial' };
+        if (action === 'choose') {
+          const operationId = await recordProposal(
+            brandId,
+            'content.generate_captions',
+            {
+              candidates: [{ angle_id: 'new', caption: save.text }],
+            },
+            'available',
+          );
+          await db
+            .insert(postCaptionRuns)
+            .values({ brandId, postId, operationId, briefRevision: 1 });
+          Object.assign(save, { candidate: { operation_id: operationId, candidate_id: 'new' } });
+        }
+        await http()
+          .put(`${post}/caption`)
+          .send(save)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({ post_state: 'drafting', caption: { approved: false } });
+          });
+        await http()
+          .get(base)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              status: 'cancelled',
+              blockers: [{ code: 'CAPTION_NOT_APPROVED' }],
+            });
+          });
+        const newCaption = await approve(brandId, postId, post, 3);
+        await http()
+          .get(base)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              status: 'cancelled',
+              blockers: [{ code: 'CAPTION_CHANGED' }],
+            });
+          });
+        await http()
+          .post(`${path}/versions`)
+          .send({ expected_revision: 1 })
+          .expect(201)
+          .expect(({ body }) => {
+            expect(body).toHaveProperty('caption_revision_id', newCaption);
+          });
+        await markRendered(postId, 2);
+        await http()
+          .get(base)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              status: 'cancelled',
+              blockers: [],
+              candidate: {
+                version_number: 2,
+                caption: { revision_id: newCaption, text: save.text },
+              },
+            });
+          });
+        await http()
+          .post(base)
+          .send({ ...input, version_number: 2, caption_revision_id: newCaption })
+          .expect(200);
+      },
+    );
+
+    it('waits for a competing design save before checking and approving the version', async () => {
+      const { brandId, postId, post, path, captionRevisionId, document, photo, create } =
+        await setup();
+      await makePhotoEligible(brandId, photo);
+      await create();
+      await http().post(`${path}/versions`).send({ expected_revision: 1 }).expect(201);
+      await markRendered(postId);
+      const base = `${post}/final-approval`;
+      let approval: Promise<request.Response> | undefined;
+      await db.transaction(async (tx) => {
+        await captions.lockPost(brandId, postId, tx);
+        const pid = (await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows[0]
+          ?.pid;
+        approval = http()
+          .post(base)
+          .send(approvalInput(captionRevisionId))
+          .then((response) => response);
+        await poll(
+          async () => {
+            const result = await db.execute<{ waiting: boolean }>(
+              sql`select exists (select 1 from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))) as waiting`,
+            );
+            return result.rows[0]?.waiting;
+          },
+          (waiting) => waiting === true,
+          2000,
+        );
+        await tx
+          .update(designDrafts)
+          .set({ document: { ...document, tokens_ref: 'new' }, draftRevision: 2 })
+          .where(and(eq(designDrafts.brandId, brandId), eq(designDrafts.postId, postId)));
+      });
+      const response = await approval;
+      expect(response?.status).toBe(409);
+      if (!response) throw new Error('Final approval was not started');
+      expectError('UNSAVED_DESIGN_CHANGES')(response);
+      expect(
+        await db.select().from(postFinalApprovals).where(eq(postFinalApprovals.postId, postId)),
+      ).toHaveLength(0);
+    });
+  });
 
   async function approve(brandId: string, postId: string, path: string, revision: number) {
     await http().post(`${path}/caption/approve`).send({ expected_revision: revision }).expect(200);
@@ -244,7 +754,7 @@ describe('design drafts and versions against the real database', () => {
     for (const statement of [
       sql`update design_versions set number = 2 where post_id = ${postId}`,
       sql`delete from design_versions where post_id = ${postId}`,
-      sql`truncate design_versions, design_renders`,
+      sql`truncate design_versions, design_renders, post_final_approvals`,
     ]) {
       await expect(db.execute(statement).catch(databaseErrorCode)).resolves.toBe('55000');
     }
@@ -253,30 +763,7 @@ describe('design drafts and versions against the real database', () => {
 
   it('recovers a lost enqueue, rechecks consent, then exports the retried version', async () => {
     const { path, brandId, postId, photo, create } = await setup();
-    const fileId = photo.slice('asset_'.length);
-    const s3Key = `brands/${brandId}/files/${fileId}/render-source.png`;
-    await db.insert(sourceRevisions).values({
-      brandId,
-      fileId,
-      revision: 1,
-      originalFilename: 'photo.png',
-      mimeType: 'image/png',
-      sizeBytes: 100,
-      sha256: '0'.repeat(64),
-      uploadKey: `${s3Key}.upload`,
-      s3Key,
-      processingState: 'stored',
-    });
-    await db.update(sourceFiles).set({ currentRevision: 1 }).where(eq(sourceFiles.id, fileId));
-    await db.insert(sourceUsageDecisions).values({
-      brandId,
-      fileId,
-      sourceRevision: 1,
-      revision: 1,
-      decision: 'use_in_posts',
-      rightsConfirmed: true,
-      peoplePresent: false,
-    });
+    const { fileId, s3Key } = await makePhotoEligible(brandId, photo);
     const usage = (decision: 'do_not_use' | 'use_in_posts') =>
       db
         .update(sourceUsageDecisions)

@@ -8,6 +8,9 @@ import { DesignAssetsService } from './design-assets.service.js';
 import { DesignGenerationService } from './design-generation.service.js';
 import { DesignsPersistenceModule } from './designs-persistence.module.js';
 import { DesignAssetsController, DesignsController } from './designs.controller.js';
+import { FinalApprovalController } from './final-approval.controller.js';
+import { FinalApprovalRepository } from './final-approval.repository.js';
+import { FinalApprovalService } from './final-approval.service.js';
 
 @Module({
   imports: [
@@ -17,7 +20,13 @@ import { DesignAssetsController, DesignsController } from './designs.controller.
     DesignsPersistenceModule,
     SourceStorageModule,
   ],
-  controllers: [DesignAssetsController, DesignsController],
-  providers: [DesignAssetsService, DesignGenerationService, PostsRepository],
+  controllers: [DesignAssetsController, DesignsController, FinalApprovalController],
+  providers: [
+    DesignAssetsService,
+    DesignGenerationService,
+    FinalApprovalRepository,
+    FinalApprovalService,
+    PostsRepository,
+  ],
 })
 export class DesignsHttpModule {}
