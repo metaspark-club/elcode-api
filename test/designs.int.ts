@@ -24,6 +24,7 @@ import {
   designRenders,
   designs as designDrafts,
   designVersions,
+  generatedAssets,
   postDesignRuns,
   postFinalApprovals,
 } from '../src/db/schema/designs.js';
@@ -106,19 +107,21 @@ describe('design drafts and versions against the real database', () => {
     return `asset_${id}`;
   }
 
-  async function setup() {
-    const brandId = await createBrand();
-    await db.insert(strategyPackageVersions).values({
-      brandId,
-      number: 1,
-      content: { schema_version: 3, sections: [], gaps: [], facts: [], assets: [] },
-    });
+  async function setup(options: { brandId?: string; name?: string } = {}) {
+    const brandId = options.brandId ?? (await createBrand());
+    if (!options.brandId) {
+      await db.insert(strategyPackageVersions).values({
+        brandId,
+        number: 1,
+        content: { schema_version: 3, sections: [], gaps: [], facts: [], assets: [] },
+      });
+    }
     const brandPosts = `/brands/${brandId}/posts`;
     const { id: postId } = postResponse.parse(
       (
         await http()
           .post(brandPosts)
-          .send({ name: 'Spring trial week', package_version: 1 })
+          .send({ name: options.name ?? 'Spring trial week', package_version: 1 })
           .expect(201)
       ).body,
     );
@@ -640,6 +643,321 @@ describe('design drafts and versions against the real database', () => {
     if (!caption?.approved) throw new Error('Expected an approved caption');
     return caption.id;
   }
+
+  describe('approved library', () => {
+    const page = z.object({
+      items: z.array(z.object({ post_id: z.uuid() })),
+      total: z.number(),
+      tags: z.array(z.string()),
+      next_cursor: z.string().nullable(),
+    });
+
+    it('filters, pages and drops cancelled approvals while retaining recorded history', async () => {
+      const first = await setup({ name: 'Spring 50% trial' });
+      const second = await setup({ brandId: first.brandId, name: 'Campus week' });
+      const third = await setup({ brandId: first.brandId, name: 'Autumn week' });
+      const foreign = await setup();
+      const library = `/brands/${first.brandId}/library`;
+      const foreignLibrary = `/brands/${foreign.brandId}/library`;
+      await http().get(library).expect(200, { items: [], total: 0, tags: [], next_cursor: null });
+
+      async function publish(source: typeof first, tags: string[]) {
+        await makePhotoEligible(source.brandId, source.photo);
+        await source.create();
+        await http().post(`${source.path}/versions`).send({ expected_revision: 1 }).expect(201);
+        await markRendered(source.postId);
+        const response = await http()
+          .post(`${source.post}/final-approval`)
+          .send({ ...approvalInput(source.captionRevisionId), tags })
+          .expect(200);
+        return z.object({ approval: z.record(z.string(), z.unknown()) }).parse(response.body)
+          .approval;
+      }
+
+      await publish(third, []);
+      await publish(first, ['Announcements', 'West']);
+      const firstEvent = await publish(second, ['SpRiNg News', 'West']);
+      await publish(foreign, ['Foreign']);
+      const query = async (params: Record<string, string> = {}) =>
+        page.parse((await http().get(library).query(params).expect(200)).body);
+      const postIds = (result: z.infer<typeof page>) => result.items.map(({ post_id }) => post_id);
+      const latest = await query({ limit: '1' });
+      expect(postIds(latest)).toEqual([second.postId]);
+      expect(latest).toMatchObject({ total: 3, tags: ['Announcements', 'SpRiNg News', 'West'] });
+      const cursor = z.string().parse(latest.next_cursor);
+      const remaining = await query({ cursor });
+      expect(postIds(remaining)).toEqual([first.postId, third.postId]);
+      expect(remaining.next_cursor).toBeNull();
+      expect(postIds(await query({ q: 'sPrInG' }))).toEqual([second.postId, first.postId]);
+      expect(postIds(await query({ tag: 'spRIng NEWS' }))).toEqual([second.postId]);
+      expect(postIds(await query({ tag: 'spring' }))).toEqual([]);
+      expect(postIds(await query({ q: '50%', tag: 'WEST' }))).toEqual([first.postId]);
+      expect(postIds(await query({ q: '50_' }))).toEqual([]);
+      expect(await query({ q: 'missing' })).toMatchObject({
+        items: [],
+        total: 3,
+        tags: latest.tags,
+      });
+      await http().get(foreignLibrary).query({ cursor }).expect(404);
+      await http().get(`${foreignLibrary}/${second.postId}`).expect(404);
+      await http().post(`${foreignLibrary}/${second.postId}/new-draft`).send({}).expect(404);
+      await http().get(`/brands/${randomUUID()}/library`).expect(404);
+
+      await http()
+        .put(`${second.path}/draft`)
+        .send({ expected_revision: 1, document: { ...second.document, tokens_ref: 'new' } })
+        .expect(200);
+      await http()
+        .get(`${second.post}/final-approval`)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toHaveProperty('status', 'cancelled');
+        });
+      expect(postIds(await query({ cursor }))).toEqual([first.postId, third.postId]);
+      expect(await query()).toMatchObject({ total: 2, tags: ['Announcements', 'West'] });
+      await http().get(`${library}/${second.postId}`).expect(404);
+      await http().post(`${library}/${second.postId}/new-draft`).send({}).expect(404);
+
+      await http().post(`${second.path}/versions`).send({ expected_revision: 2 }).expect(201);
+      await markRendered(second.postId, 2);
+      const approved = await http()
+        .post(`${second.post}/final-approval`)
+        .send({ ...approvalInput(second.captionRevisionId), version_number: 2, tags: ['Summer'] })
+        .expect(200);
+      const { approval } = z
+        .object({ approval: z.record(z.string(), z.unknown()) })
+        .parse(approved.body);
+      await http()
+        .get(`${library}/${second.postId}`)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            approval_history: [approval, firstEvent],
+            caption_text: 'Trial week',
+            document: { ...second.document, tokens_ref: 'new' },
+            version_number: 2,
+          });
+        });
+      await http()
+        .put(`${second.post}/caption`)
+        .send({ expected_revision: 2, text: 'Edited caption' })
+        .expect(200);
+      expect(postIds(await query())).toEqual([first.postId, third.postId]);
+    });
+
+    it('copies the brief, caption and assets into an editable draft that can be rendered and approved', async () => {
+      const { brandId, postId, post, path, photo } = await setup();
+      const { s3Key: photoKey } = await makePhotoEligible(brandId, photo);
+      const library = `/brands/${brandId}/library`;
+      const entry = `${library}/${postId}`;
+      const copyRoute = `${entry}/new-draft`;
+      const prices = [{ item: 'Trial', amount: 50, currency: 'USD' }];
+      await http()
+        .put(`${post}/brief`)
+        .send({
+          expected_revision: 1,
+          package_version: 1,
+          objective_id: null,
+          segment_id: null,
+          pillar_id: null,
+          campaign_id: null,
+          cta_id: null,
+          customer_action: 'book',
+          prices,
+        })
+        .expect(200);
+      const fact = await insertFact(db, {
+        brandId,
+        statement: 'Certified coaches.',
+        type: 'credential',
+        status: 'confirmed',
+        publicUse: 'yes',
+      });
+      await db.transaction((tx) =>
+        captions.append(
+          brandId,
+          postId,
+          2,
+          {
+            text: fact.statement,
+            factIds: [fact.id],
+            briefRevision: 2,
+            approved: false,
+          },
+          tx,
+        ),
+      );
+      const captionId = await approve(brandId, postId, post, 3);
+      const mask = 'asset_gen_library_mask';
+      const maskKey = `test/library/${postId}/mask.png`;
+      const operationId = await recordProposal(
+        brandId,
+        'content.generate_visual_draft',
+        {},
+        'applied',
+      );
+      await db.insert(generatedAssets).values({
+        brandId,
+        assetId: mask,
+        s3Key: maskKey,
+        width: 1080,
+        height: 1350,
+        model: 'test',
+        modelVersion: '1',
+        seed: 1,
+        operationId,
+      });
+      const background = designBackground(photo);
+      const document = designDocument(postId, [
+        { ...background, props: { ...background.props, mask_asset_id: mask } },
+        designText(),
+      ]);
+      await designs.createFromProposal(brandId, postId, captionId, document);
+      await http().post(`${path}/versions`).send({ expected_revision: 1 }).expect(201);
+      const key = await markRendered(postId);
+      const storage = app.get(SourceStorageProvider);
+      const bytes = blankPng(1080, 1350);
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      let copyKey: string | undefined;
+      await storage.store(key, bytes, 'image/png');
+      try {
+        await http().post(`${post}/final-approval`).send(approvalInput(captionId)).expect(200);
+        const originalPost: unknown = (await http().get(post).expect(200)).body;
+        const originalCaption: unknown = (await http().get(`${post}/captions`).expect(200)).body;
+        const originalDesign = z
+          .looseObject({ versions: z.array(z.looseObject({ render: z.looseObject({}) })) })
+          .parse((await http().get(path).expect(200)).body);
+        const originalEntry: unknown = (await http().get(entry).expect(200)).body;
+        expect(originalEntry).toMatchObject({
+          post_id: postId,
+          name: 'Spring trial week',
+          version_number: 1,
+          width: 1080,
+          height: 1350,
+        });
+        const { preview_url } = z.object({ preview_url: z.url() }).parse(originalEntry);
+        const preview = await fetch(preview_url);
+        expect(preview.status).toBe(200);
+        expect(preview.headers.get('content-disposition')).toBe('inline');
+        expect(Buffer.from(await preview.arrayBuffer())).toEqual(bytes);
+
+        await http().post(copyRoute).send({ name: ' ' }).expect(400);
+        const copied: unknown = (
+          await http().post(copyRoute).send({ name: 'A new trial' }).expect(201)
+        ).body;
+        const { id: copyId } = postResponse.parse(copied);
+        expect(copyId).not.toBe(postId);
+        expect(copied).toMatchObject({
+          name: 'A new trial',
+          state: 'drafting',
+          brief: {
+            revision: 1,
+            package_version: z
+              .object({ brief: z.object({ package_version: z.unknown() }) })
+              .parse(originalPost).brief.package_version,
+            customer_action: 'book',
+            prices,
+          },
+        });
+        const copy = `/brands/${brandId}/posts/${copyId}`;
+        const copyDesign = `${copy}/design`;
+        const copiedDocument = { ...document, post_id: copyId };
+        const copyCaption = await captions.currentCaption(brandId, copyId);
+        expect(copyCaption).toMatchObject({
+          text: fact.statement,
+          factIds: [fact.id],
+          approved: false,
+          revision: 1,
+          briefRevision: 1,
+        });
+        expect(copyCaption?.id).not.toBe(captionId);
+        await http().get(copyDesign).expect(200, {
+          draft_revision: 1,
+          document: copiedDocument,
+          caption_revision_id: copyCaption?.id,
+          caption_changed: true,
+          versions: [],
+        });
+        await http()
+          .get(`${copy}/final-approval`)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({ status: 'none', approval: null, candidate: null });
+          });
+        expect(
+          await db.select().from(designRenders).where(eq(designRenders.postId, copyId)),
+        ).toEqual([]);
+        await http().get(`${library}/${copyId}`).expect(404);
+
+        const saved = { ...copiedDocument, tokens_ref: 'edited-copy' };
+        await http()
+          .put(`${copyDesign}/draft`)
+          .send({ expected_revision: 1, document: saved })
+          .expect(200);
+        await http().post(`${copyDesign}/versions`).send({ expected_revision: 2 }).expect(409);
+        const approvedCaption = await approve(brandId, copyId, copy, 1);
+        await http()
+          .post(`${copyDesign}/versions`)
+          .send({ expected_revision: 2 })
+          .expect(201)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              caption_revision_id: approvedCaption,
+              document: saved,
+              render: { state: 'queued' },
+            });
+          });
+        const [job] = await db.select().from(designRenders).where(eq(designRenders.postId, copyId));
+        if (!job) throw new Error('Expected a render job for the copy');
+        const renderer = { render: jest.fn(() => Promise.resolve(bytes)) };
+        const processor = new DesignRenderProcessor(
+          parseConfig({ ...process.env, RENDER_WEB_URL: 'http://render.example.test' }),
+          app.get(DesignRendersRepository),
+          app.get(SourceFileDesignAssetResolver),
+          renderer,
+          storage,
+        );
+        copyKey = `renders/${brandId}/${copyId}/1-${sha256}.png`;
+        await processor.run(job);
+        expect(renderer.render).toHaveBeenCalledWith(
+          saved,
+          expect.arrayContaining([
+            expect.objectContaining({ assetId: photo, s3Key: photoKey }),
+            expect.objectContaining({ assetId: mask, s3Key: maskKey }),
+          ]),
+          expect.any(AbortSignal),
+        );
+        await expect(storage.readUpload(copyKey)).resolves.toEqual({ bytes });
+        await http()
+          .post(`${copy}/final-approval`)
+          .send(approvalInput(approvedCaption))
+          .expect(200);
+        await http().get(`${library}/${copyId}`).expect(200);
+        expect((await http().get(post).expect(200)).body).toEqual(originalPost);
+        expect((await http().get(`${post}/captions`).expect(200)).body).toEqual(originalCaption);
+        expect((await http().get(path).expect(200)).body).toEqual({
+          ...originalDesign,
+          versions: originalDesign.versions.map((version) => ({
+            ...version,
+            render: { ...version.render, download_url: expect.any(String) as unknown },
+          })),
+        });
+        expect((await http().get(entry).expect(200)).body).toEqual({
+          ...z.looseObject({}).parse(originalEntry),
+          preview_url: expect.any(String) as unknown,
+        });
+        await http()
+          .post(copyRoute)
+          .expect(201)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({ name: 'Spring trial week', state: 'drafting' });
+          });
+      } finally {
+        await storage.remove(key);
+        if (copyKey) await storage.remove(copyKey);
+      }
+    });
+  });
 
   it('creates, saves, freezes and restores without mutating version history', async () => {
     const { path, post, captionRevisionId, document, create } = await setup();

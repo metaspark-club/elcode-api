@@ -22,6 +22,7 @@ import {
   saveDesignDraftBody,
 } from '../designs/designs.schemas.js';
 import { finalApprovalBody } from '../designs/final-approval.schemas.js';
+import { libraryQuery, newLibraryDraftBody } from '../designs/library.schemas.js';
 import {
   confirmEvidenceBody,
   evidenceDecisionBody,
@@ -912,7 +913,7 @@ export const routes: readonly ApiRoute[] = [
     operationId: 'saveDesignDraft',
     summary: 'Save the design draft and advance its revision',
     description:
-      'Accepts a format 2 design document up to 200 layers and 512 KB (524,288 UTF-8 bytes). Saving cancels any final approval and keeps caption approval. Returns 409 REVISION_CONFLICT for a stale draft revision and 409 DESIGN_NOT_EDITABLE when the post does not allow design editing.',
+      'Accepts a format 2 design document up to 200 layers and 512 KB (524,288 UTF-8 bytes). Saving cancels any final approval and keeps caption approval. A library copy can save its design while its initial caption is still unapproved. Returns 409 REVISION_CONFLICT for a stale draft revision and 409 DESIGN_NOT_EDITABLE when the post does not allow design editing.',
     tag: 'Posts',
     params: postPath,
     body: saveDesignDraftBody,
@@ -996,6 +997,41 @@ export const routes: readonly ApiRoute[] = [
       404: 'api-error',
       409: 'api-error',
     },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/library',
+    operationId: 'listApprovedLibrary',
+    summary: 'List currently approved posts, newest approval first',
+    description:
+      'Combines the optional name or tag search with the exact tag filter. Total and distinct tags cover the full approved library for the brand. Returns 404 for a brand or cursor outside the library scope.',
+    tag: 'Posts',
+    params: postsPath,
+    query: libraryQuery,
+    responses: { 200: 'api-library-list', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/library/{postId}',
+    operationId: 'getApprovedLibraryPost',
+    summary: 'Read a currently approved post with its caption, design and approval history',
+    description: 'Use the final approval download route to download the PNG as an attachment.',
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-library-detail', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/library/{postId}/new-draft',
+    operationId: 'createDraftFromApprovedPost',
+    summary: 'Copy a currently approved post into a new draft',
+    description:
+      'Copies the pinned package version, brief, caption and editable design. The source post stays unchanged. The copy starts without any approvals, saved design versions or renders. If name is omitted, the copy uses the source name.',
+    tag: 'Posts',
+    params: postPath,
+    body: newLibraryDraftBody,
+    bodyRequired: false,
+    responses: { 201: 'api-post', ...parserErrors, 404: 'api-error' },
   },
   {
     method: 'get',

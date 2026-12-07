@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-library-item.json",
+  "x-schema-version": 1,
+  "title": "ApiLibraryItem",
+  "description": "A currently approved post and the preview of its frozen PNG.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "post_id",
+    "name",
+    "tags",
+    "approved_at",
+    "package_version",
+    "version_number",
+    "preview_url",
+    "width",
+    "height"
+  ],
+  "properties": {
+    "post_id": { "$ref": "uuid.json" },
+    "name": { "$ref": "api-post.json#/properties/name" },
+    "tags": { "$ref": "api-final-approval.json#/properties/approval/properties/tags" },
+    "approved_at": {
+      "$ref": "api-final-approval.json#/properties/approval/properties/approved_at"
+    },
+    "package_version": { "$ref": "api-post.json#/properties/brief/properties/package_version" },
+    "version_number": { "$ref": "api-design-version.json#/properties/number" },
+    "preview_url": {
+      "$ref": "api-final-approval-download.json#/properties/download_url",
+      "description": "Short-lived signed URL for the inline PNG preview."
+    },
+    "width": { "type": "integer", "minimum": 1 },
+    "height": { "type": "integer", "minimum": 1 }
+  }
+}

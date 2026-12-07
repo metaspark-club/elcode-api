@@ -122,10 +122,13 @@ export class CaptionsRepository {
     await this.lockPost(brandId, postId, tx);
     const current = await this.latestCaption(brandId, postId, tx);
     if ((current?.revision ?? 0) !== expectedRevision) throw new RevisionConflictError();
-    await tx
+    const [inserted] = await tx
       .insert(postCaptionRevisions)
-      .values({ ...data, brandId, postId, revision: expectedRevision + 1 });
+      .values({ ...data, brandId, postId, revision: expectedRevision + 1 })
+      .returning({ id: postCaptionRevisions.id });
+    if (!inserted) throw new Error('Caption insert did not return a row');
     await this.setState(brandId, postId, data.approved, tx);
+    return inserted.id;
   }
 
   async setState(brandId: string, postId: string, approved: boolean, tx: Transaction) {

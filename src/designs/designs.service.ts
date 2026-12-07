@@ -14,14 +14,14 @@ import type { DesignRow } from './designs.repository.js';
 
 type VersionSummary = Awaited<ReturnType<DesignsRepository['listVersions']>>[number];
 
-function requireDesignEditing(state: PostState) {
-  if (state !== 'caption_approved' && state !== 'design_editing' && state !== 'approved')
-    throw new ApiError(
-      409,
-      'DESIGN_NOT_EDITABLE',
-      'The post is not in a state that allows design editing.',
-    );
-}
+const canEditDesign = (state: PostState) =>
+  state === 'caption_approved' || state === 'design_editing' || state === 'approved';
+const designNotEditable = () =>
+  new ApiError(
+    409,
+    'DESIGN_NOT_EDITABLE',
+    'The post is not in a state that allows design editing.',
+  );
 
 @Injectable()
 export class DesignsService {
@@ -42,16 +42,22 @@ export class DesignsService {
   }
 
   saveDraft(brandId: string, postId: string, expectedRevision: number, input: unknown) {
-    return this.edit(brandId, postId, expectedRevision, async (draft, tx) => {
-      const document = await this.checkDocument(draft.brandId, draft.postId, input, tx);
-      const updated = await this.designs.updateDraft(
-        draft,
-        { document, captionRevisionId: draft.captionRevisionId },
-        tx,
-      );
-      await this.designs.markDesignEditing(draft.brandId, draft.postId, tx);
-      return this.present(updated, tx);
-    });
+    return this.edit(
+      brandId,
+      postId,
+      expectedRevision,
+      async (draft, tx) => {
+        const document = await this.checkDocument(draft.brandId, draft.postId, input, tx);
+        const updated = await this.designs.updateDraft(
+          draft,
+          { document, captionRevisionId: draft.captionRevisionId },
+          tx,
+        );
+        await this.designs.markDesignEditing(draft.brandId, draft.postId, tx);
+        return this.present(updated, tx);
+      },
+      { allowCopiedDraft: true },
+    );
   }
 
   freezeVersion(brandId: string, postId: string, expectedRevision: number) {
@@ -109,7 +115,7 @@ export class DesignsService {
           'CAPTION_CHANGED',
           'The proposal requires the current approved caption.',
         );
-      requireDesignEditing(post.state);
+      if (!canEditDesign(post.state)) throw designNotEditable();
       const document = await this.checkDocument(brandId, post.id, input, tx);
       const draft = await this.designs.get(brandId, post.id, tx);
       const values = { document, captionRevisionId: caption.id };
@@ -127,6 +133,7 @@ export class DesignsService {
     postId: string,
     expectedRevision: number,
     write: (draft: DesignRow, tx: Transaction) => Promise<T>,
+    { allowCopiedDraft = false } = {},
   ) {
     return this.db.transaction(async (tx) => {
       const post = await this.lockPost(brandId, postId, tx);
@@ -137,7 +144,12 @@ export class DesignsService {
           'REVISION_CONFLICT',
           'The design draft has changed since it was loaded.',
         );
-      requireDesignEditing(post.state);
+      if (!canEditDesign(post.state)) {
+        if (!allowCopiedDraft || post.state !== 'drafting') throw designNotEditable();
+        // A library copy starts with a draft bound to its first, unapproved caption.
+        const caption = await this.captions.latestCaption(brandId, post.id, tx);
+        if (caption?.id !== draft.captionRevisionId || caption.approved) throw designNotEditable();
+      }
       return write(draft, tx);
     });
   }
