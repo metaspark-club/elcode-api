@@ -5,6 +5,9 @@ export const generateCaptions = 'content.generate_captions';
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 const records = (value: unknown) => (Array.isArray(value) ? value.map(record) : []);
+const factIds = (claims: unknown) =>
+  records(claims).flatMap((claim) => (typeof claim.fact_id === 'string' ? [claim.fact_id] : []));
+const unique = (ids: string[]) => [...new Set(ids)];
 
 /** The request as sent: the embedded snapshot takes the ID of the stored input snapshot. */
 export function withSnapshotId(input: unknown, snapshotId: string) {
@@ -12,13 +15,19 @@ export function withSnapshotId(input: unknown, snapshotId: string) {
   return { ...body, snapshot: { ...record(body.snapshot), snapshot_id: snapshotId } };
 }
 
-/** A caption may only cite facts that were sent to the service. */
+/** A caption may only cite facts that were sent to the service, in its claims or its audit. */
 export function checkCaptionOutput(input: unknown, output: unknown): ValidationIssue | undefined {
-  const sent = new Set(records(record(record(input).snapshot).fact_ledger).map((f) => f.fact_id));
-  const unknown = records(record(output).audits)
-    .flatMap((audit) => records(audit.claims))
-    .some((claim) => typeof claim.fact_id === 'string' && !sent.has(claim.fact_id));
-  const ids = records(record(output).candidates).map((c) => c.angle_id);
+  const sent = new Set(factIds(record(record(input).snapshot).fact_ledger));
+  const unsent = (ids: string[]) => ids.some((id) => !sent.has(id));
+  const candidates = records(record(output).candidates);
+  if (unsent(candidates.flatMap((candidate) => factIds(candidate.claims_used))))
+    return {
+      path: '/candidates',
+      message: 'must cite only facts that were sent',
+      keyword: 'semantic',
+    };
+  const unknown = unsent(records(record(output).audits).flatMap((audit) => factIds(audit.claims)));
+  const ids = candidates.map((c) => c.angle_id);
   const referenced = [
     ...records(record(output).audits).map((a) => a.candidate),
     ...records(record(output).scores).map((s) => s.candidate),
@@ -34,10 +43,6 @@ export function checkCaptionOutput(input: unknown, output: unknown): ValidationI
 export const rewriteCaptionField = 'content.rewrite_caption_field';
 /** Instagram's caption limit, also the saved caption's limit. */
 export const CAPTION_MAX_CHARS = 2200;
-
-const factIds = (claims: unknown) =>
-  records(claims).flatMap((claim) => (typeof claim.fact_id === 'string' ? [claim.fact_id] : []));
-const unique = (ids: string[]) => [...new Set(ids)];
 
 /** The rewrite target must appear exactly once; the rewrite gets the room left under the limit. */
 export function rewriteTarget(

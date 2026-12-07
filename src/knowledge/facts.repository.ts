@@ -50,8 +50,12 @@ export class FactsRepository {
       .orderBy(currentFacts.id);
   }
 
-  listForDisplay(brandId: string, status?: FactStatus): Promise<DisplayedFact[]> {
-    return this.db
+  listForDisplay(
+    brandId: string,
+    status?: FactStatus,
+    db: DbExecutor = this.db,
+  ): Promise<DisplayedFact[]> {
+    return db
       .select(this.displayedFields())
       .from(currentFacts)
       .where(and(eq(currentFacts.brandId, brandId), status && eq(currentFacts.status, status)))

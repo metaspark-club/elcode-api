@@ -1,6 +1,7 @@
 import {
   audienceOutsidePillar,
   candidateFacts,
+  checkCaptionOutput,
   checkRewriteOutput,
   optionFacts,
   replaceTarget,
@@ -61,6 +62,35 @@ describe('caption rules', () => {
         pass: true,
       };
       expect(checkRewriteOutput(input, audited)?.path).toBe('/audits');
+    });
+  });
+
+  describe('checkCaptionOutput', () => {
+    const input = { snapshot: { fact_ledger: [{ fact_id: fact }] } };
+    const output = (used: string[], audited: string[] = []) => ({
+      candidates: [
+        {
+          angle_id: 'a',
+          caption: 'Hook. Body.',
+          claims_used: used.map((fact_id) => ({ fact_id, text_span: 'Hook.' })),
+        },
+      ],
+      audits: [{ candidate: 'a', claims: audited.map((fact_id) => ({ fact_id })), pass: true }],
+      scores: [{ candidate: 'a', overall: 0.9 }],
+      recommended: 'a',
+    });
+
+    it('accepts candidates and audits citing only sent facts', () => {
+      expect(checkCaptionOutput(input, output([fact], [fact]))).toBeUndefined();
+    });
+
+    it("refuses a candidate's claims_used citing a fact that was not sent", () => {
+      expect(checkCaptionOutput(input, output([other]))?.path).toBe('/candidates');
+      expect(checkCaptionOutput(input, output(['not-sent']))?.path).toBe('/candidates');
+    });
+
+    it('refuses an audit citing a fact that was not sent', () => {
+      expect(checkCaptionOutput(input, output([fact], [other]))?.path).toBe('/audits');
     });
   });
 

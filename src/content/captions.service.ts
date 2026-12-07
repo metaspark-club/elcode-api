@@ -132,7 +132,7 @@ export class CaptionsService {
 
   async get(brandId: string, postId: string) {
     const post = await this.posts.get(brandId, postId);
-    const caption = await this.repository.latestCaption(brandId, postId);
+    const caption = await this.repository.currentCaption(brandId, postId);
     const run = await this.repository.latestRun(brandId, postId);
     const rewrite = await this.repository.latestRewrite(brandId, postId);
     return {
@@ -144,7 +144,7 @@ export class CaptionsService {
             revision: caption.revision,
             brief_revision: caption.briefRevision,
             text: caption.text,
-            approved: caption.approved && caption.briefRevision === post.brief.revision,
+            approved: caption.approved,
             fact_ids: caption.factIds,
           }
         : null,
@@ -162,7 +162,8 @@ export class CaptionsService {
     if (operation.state === 'succeeded') {
       const [proposal] = await this.proposals.listForOperation(brandId, operation.id);
       const snapshot = await this.snapshots.getById(brandId, operation.snapshotId);
-      if (proposal && proposal.state !== 'stale')
+      // Only a result the user may still act on is offered (D-39).
+      if (proposal && (proposal.state === 'available' || proposal.state === 'applied'))
         output = { input: snapshot?.input, value: proposal.output };
       stale = proposal?.state === 'stale';
     } else if (operation.state === 'failed' && operation.failureCode === 'ai_failed') {
@@ -293,12 +294,16 @@ export class CaptionsService {
     const post = await this.posts.get(brandId, postId);
     const fromCandidate =
       body.candidate && (await this.candidateFacts(brandId, postId, body.candidate));
-    await this.write(brandId, postId, body.expected_revision, (current) => ({
-      text: body.text,
-      briefRevision: post.brief.revision,
-      approved: false,
-      factIds: fromCandidate ?? current?.factIds ?? [],
-    }));
+    await this.write(brandId, postId, body.expected_revision, async (current, tx) => {
+      // The user chose this captions result (D-39).
+      if (body.candidate) await this.markApplied(brandId, body.candidate.operation_id, tx);
+      return {
+        text: body.text,
+        briefRevision: post.brief.revision,
+        approved: false,
+        factIds: fromCandidate ?? current?.factIds ?? [],
+      };
+    });
     return this.get(brandId, postId);
   }
 
@@ -317,31 +322,33 @@ export class CaptionsService {
     return facts;
   }
 
-  /** Approves the exact saved text, when every fact it states may still be used publicly. */
+  /**
+   * Approves the exact saved text, when it was saved for the current brief and every fact it
+   * states may still be used publicly. All three checks run under the post lock that a brief
+   * save also takes, in the transaction that approves.
+   */
   async approve(brandId: string, postId: string, expectedRevision: number) {
-    const post = await this.posts.get(brandId, postId);
-    const caption = await this.repository.latestCaption(brandId, postId);
-    if (!caption || caption.revision !== expectedRevision) throw conflict();
-    if (caption.briefRevision !== post.brief.revision)
-      throw new ApiError(
-        409,
-        'BRIEF_CHANGED',
-        'The brief changed after this caption was saved. Save the caption again, then approve it.',
-      );
-    const ineligible = await this.context.ineligibleStatements(brandId, caption.factIds);
-    if (ineligible.length > 0)
-      throw new ApiError(
-        409,
-        'CLAIM_NOT_ELIGIBLE',
-        `This caption states facts that can no longer be used in posts: ${ineligible
-          .map((statement) => `“${statement}”`)
-          .join(', ')}. Edit the caption, then approve it.`,
-      );
-    if (!caption.approved)
-      await this.write(brandId, postId, expectedRevision, () => ({
-        ...captionData(caption),
-        approved: true,
-      }));
+    await this.posts.get(brandId, postId);
+    await this.write(brandId, postId, expectedRevision, async (caption, tx) => {
+      if (!caption) throw conflict();
+      const post = await this.postsRepository.get(brandId, postId, tx);
+      if (caption.briefRevision !== post?.brief.revision)
+        throw new ApiError(
+          409,
+          'BRIEF_CHANGED',
+          'The brief changed after this caption was saved. Save the caption again, then approve it.',
+        );
+      const ineligible = await this.context.ineligibleStatements(brandId, caption.factIds, tx);
+      if (ineligible.length > 0)
+        throw new ApiError(
+          409,
+          'CLAIM_NOT_ELIGIBLE',
+          `This caption states facts that can no longer be used in posts: ${ineligible
+            .map((statement) => `“${statement}”`)
+            .join(', ')}. Edit the caption, then approve it.`,
+        );
+      return caption.approved ? undefined : { ...captionData(caption), approved: true };
+    });
     return this.get(brandId, postId);
   }
 
@@ -429,8 +436,10 @@ export class CaptionsService {
     const option = records(record(output.value).options)[body.option];
     if (!option) throw new ApiError(400, 'BAD_REQUEST', 'Invalid option');
     if (rewrite.captionRevision !== body.expected_revision) throw conflict();
-    await this.write(brandId, postId, body.expected_revision, (current) => {
+    await this.write(brandId, postId, body.expected_revision, async (current, tx) => {
       if (!current) throw conflict();
+      // The user chose this rewrite's options (D-39).
+      await this.markApplied(brandId, rewrite.operationId, tx);
       return {
         text: replaceTarget(current.text, rewrite.currentText, text(option.text).trim()),
         briefRevision: post.brief.revision,
@@ -475,19 +484,38 @@ export class CaptionsService {
     return this.get(brandId, postId);
   }
 
-  /** Appends a revision built from the latest one, when it is still `expectedRevision`. */
+  /**
+   * Records that the user acted on an operation's proposal (D-39): `available` becomes
+   * `applied`, and one already applied stays so (another candidate of the same result).
+   */
+  private async markApplied(brandId: string, operationId: string, tx: Transaction) {
+    const [proposal] = await this.proposals.listForOperation(brandId, operationId, tx);
+    if (proposal?.state === 'applied') return;
+    // Callers have already refused a missing or stale proposal, and nothing else moves one.
+    if (proposal?.state !== 'available') throw new Error('A caption proposal is not available');
+    await this.proposals.transition(brandId, proposal.id, 'available', 'applied', tx);
+  }
+
+  /**
+   * Appends a revision built from the latest one, when it is still `expectedRevision`. `next`
+   * runs under the post lock, in the same transaction; it returns nothing to append nothing.
+   */
   private async write(
     brandId: string,
     postId: string,
     expectedRevision: number,
-    next: (current: CaptionRow | undefined) => ReturnType<typeof captionData>,
+    next: (
+      current: CaptionRow | undefined,
+      tx: Transaction,
+    ) => Promise<ReturnType<typeof captionData> | undefined>,
   ) {
     try {
       await this.db.transaction(async (tx) => {
         await this.repository.lockPost(brandId, postId, tx);
         const current = await this.repository.latestCaption(brandId, postId, tx);
         if ((current?.revision ?? 0) !== expectedRevision) throw new RevisionConflictError();
-        await this.repository.append(brandId, postId, expectedRevision, next(current), tx);
+        const data = await next(current, tx);
+        if (data) await this.repository.append(brandId, postId, expectedRevision, data, tx);
       });
     } catch (error) {
       if (error instanceof RevisionConflictError) throw conflict();

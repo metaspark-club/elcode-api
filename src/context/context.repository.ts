@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
-import type { Db, Transaction } from '../db/db.js';
+import type { Db, DbExecutor, Transaction } from '../db/db.js';
 import { postCaptionRevisions } from '../db/schema/captions.js';
 import { photoDescriptions } from '../db/schema/ingestion.js';
 import { posts } from '../db/schema/posts.js';
@@ -85,9 +85,13 @@ export class ContextRepository {
   }
 
   /** File IDs of the brand's source revisions, for fact locators. */
-  async filesOfRevisions(brandId: string, revisionIds: readonly string[]) {
+  async filesOfRevisions(
+    brandId: string,
+    revisionIds: readonly string[],
+    db: DbExecutor = this.db,
+  ) {
     if (revisionIds.length === 0) return new Map<string, string>();
-    const rows = await this.db
+    const rows = await db
       .select({ id: sql<string>`${sourceRevisions.id}::text`, fileId: sourceRevisions.fileId })
       .from(sourceRevisions)
       .where(

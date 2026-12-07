@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Express } from 'express';
 import request from 'supertest';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { createHttpApp } from '../src/bootstrap.js';
 import { parseConfig } from '../src/config/config.js';
 import { briefReferences } from '../src/content/brief.rules.js';
 import { withSnapshotId } from '../src/content/caption.rules.js';
+import { ContextBuilder } from '../src/context/context-builder.service.js';
 import { ContextRepository } from '../src/context/context.repository.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import { DATABASE } from '../src/db/db.js';
@@ -21,7 +22,13 @@ import {
   aiProposals,
   inputSnapshots,
 } from '../src/db/schema/ai-integration.js';
-import { postCaptionRevisions } from '../src/db/schema/captions.js';
+import { CaptionsRepository } from '../src/content/captions.repository.js';
+import {
+  postCaptionRevisions,
+  postCaptionRewrites,
+  postCaptionRuns,
+} from '../src/db/schema/captions.js';
+import { postBriefRevisions, posts } from '../src/db/schema/posts.js';
 import { strategyPackageVersions } from '../src/db/schema/strategy.js';
 import { IngestionRepository } from '../src/ingestion/ingestion.repository.js';
 import { ConflictsRepository } from '../src/knowledge/conflicts.repository.js';
@@ -211,6 +218,56 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
     return { input: input as Record<string, unknown>, dependsOn: snapshot?.dependsOn ?? [] };
   }
 
+  /** Waits until some session is blocked by the session `holder`. */
+  async function someoneWaitsFor(holder: number) {
+    for (let tries = 0; tries < 100; tries += 1) {
+      const result = await db.execute<{ waiting: number }>(
+        sql`select count(*)::int as waiting from pg_stat_activity
+            where ${holder} = any(pg_blocking_pids(pid))`,
+      );
+      if ((result.rows[0]?.waiting ?? 0) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('Nothing waited for the lock');
+  }
+
+  /**
+   * Holds the post's row lock, starts approval, lets `meanwhile` run while approval waits, then
+   * releases the lock and returns approval's response.
+   */
+  async function approveWhile(
+    brandId: string,
+    postId: string,
+    base: string,
+    meanwhile: (tx: Parameters<Parameters<Db['transaction']>[0]>[0]) => Promise<void>,
+  ) {
+    let approval: Promise<request.Response> | undefined;
+    await db.transaction(async (tx) => {
+      await tx
+        .select({ id: posts.id })
+        .from(posts)
+        .where(and(eq(posts.brandId, brandId), eq(posts.id, postId)))
+        .for('update');
+      const holder = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      approval = http()
+        .post(`${base}/caption/approve`)
+        .send({ expected_revision: 1 })
+        .then((response) => response);
+      await someoneWaitsFor(holder.rows[0]?.pid ?? 0);
+      await meanwhile(tx);
+    });
+    if (!approval) throw new Error('Approval was not started');
+    return approval;
+  }
+
+  async function proposalState(operationId: string) {
+    const [proposal] = await db
+      .select({ state: aiProposals.state })
+      .from(aiProposals)
+      .where(eq(aiProposals.operationId, operationId));
+    return proposal?.state;
+  }
+
   async function generated(base: string, brandId: string) {
     const started = captions.parse(
       (await http().post(`${base}/captions`).send({ expected_brief_revision: 2 }).expect(202)).body,
@@ -249,6 +306,7 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
       ).body,
     );
     expect(saved.caption?.fact_ids).toEqual([factId]);
+    expect(await proposalState(operationId)).toBe('applied');
     await http().post(`${base}/caption/approve`).send({ expected_revision: 1 }).expect(200);
 
     const rewrite = (body: Record<string, unknown>) =>
@@ -305,6 +363,7 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
       fact_ids: [factId],
     });
     expect(applied.post_state).toBe('drafting');
+    expect(await proposalState(requested.rewrite?.operation_id ?? '')).toBe('applied');
     expect(await code(apply(1, 2), 409)).toBe('REVISION_CONFLICT');
     // The caption moved on, so the rewrite's caption pin is no longer current.
     expect(await db.transaction((tx) => freshness.isFresh(brandId, dependsOn, tx))).toBe(false);
@@ -379,16 +438,254 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
       .put(`${base}/caption`)
       .send({ expected_revision: 0, text: 'Ten years.' })
       .expect(200);
-    await db
-      .update(postCaptionRevisions)
-      .set({ factIds: [internal.id] })
-      .where(and(eq(postCaptionRevisions.postId, postId), eq(postCaptionRevisions.revision, 1)));
-    const refused = await http().post(`${base}/caption/approve`).send({ expected_revision: 1 });
+    await db.insert(postCaptionRevisions).values({
+      brandId,
+      postId,
+      revision: 2,
+      briefRevision: 2,
+      text: 'Ten years.',
+      factIds: [internal.id],
+    });
+    const refused = await http().post(`${base}/caption/approve`).send({ expected_revision: 2 });
     expect(refused.status).toBe(409);
     const body = error.parse(refused.body);
     expect(body.error.code).toBe('CLAIM_NOT_ELIGIBLE');
     expect(body.error.message).toContain(statement);
     expect((await read(base)).caption?.approved).toBe(false);
+  });
+
+  it('never approves a caption against a brief saved while approval waits', async () => {
+    const { brandId, postId, base } = await setup();
+    await http()
+      .put(`${base}/caption`)
+      .send({ expected_revision: 0, text: 'Hook. Body.' })
+      .expect(200);
+    const response = await approveWhile(brandId, postId, base, async (tx) => {
+      // What a brief save does, under the post lock: the next revision and `drafting`.
+      const [current] = await tx
+        .select()
+        .from(postBriefRevisions)
+        .where(and(eq(postBriefRevisions.postId, postId), eq(postBriefRevisions.revision, 2)));
+      if (!current) throw new Error('Missing brief revision');
+      await tx
+        .insert(postBriefRevisions)
+        .values({ ...current, id: undefined, createdAt: undefined, revision: 3 });
+      await tx
+        .update(posts)
+        .set({ currentBriefRevision: 3, state: 'drafting' })
+        .where(eq(posts.id, postId));
+    });
+    expect(response.status).toBe(409);
+    expect(error.parse(response.body).error.code).toBe('BRIEF_CHANGED');
+    const [post] = await db.select().from(posts).where(eq(posts.id, postId));
+    expect(post?.state).toBe('drafting');
+    const stored = await db
+      .select()
+      .from(postCaptionRevisions)
+      .where(eq(postCaptionRevisions.postId, postId));
+    expect(stored.map((row) => row.approved)).toEqual([false]);
+  });
+
+  it('refuses approval when a kept fact is retired while approval waits', async () => {
+    const { brandId, postId, base, factId } = await setup();
+    await db.insert(postCaptionRevisions).values({
+      brandId,
+      postId,
+      revision: 1,
+      briefRevision: 2,
+      text: 'Certified coaches.',
+      factIds: [factId],
+    });
+    const response = await approveWhile(brandId, postId, base, async () => {
+      await http()
+        .post(`/brands/${brandId}/facts/${factId}/retire`)
+        .send({ expected_revision: 1 })
+        .expect(200);
+    });
+    expect(response.status).toBe(409);
+    expect(error.parse(response.body).error.code).toBe('CLAIM_NOT_ELIGIBLE');
+    expect((await read(base)).post_state).toBe('drafting');
+  });
+
+  it('keeps a captions result applied when another of its candidates is saved', async () => {
+    const { brandId, base } = await setup();
+    const { operationId, candidate } = await generated(base, brandId);
+    const save = (expected_revision: number) =>
+      http()
+        .put(`${base}/caption`)
+        .send({
+          expected_revision,
+          text: candidate.caption,
+          candidate: { operation_id: operationId, candidate_id: candidate.id },
+        });
+    await save(0).expect(200);
+    await save(1).expect(200);
+    expect(await proposalState(operationId)).toBe('applied');
+  });
+
+  it('the database refuses to change, delete or truncate a caption revision', async () => {
+    const { postId, base } = await setup();
+    await http()
+      .put(`${base}/caption`)
+      .send({ expected_revision: 0, text: 'Hook. Body.' })
+      .expect(200);
+    const scope = eq(postCaptionRevisions.postId, postId);
+    const attempts = [
+      () => db.update(postCaptionRevisions).set({ approved: true }).where(scope),
+      () => db.delete(postCaptionRevisions).where(scope),
+      () => db.execute(sql`TRUNCATE post_caption_revisions`),
+    ];
+    for (const attempt of attempts)
+      await expect(attempt()).rejects.toMatchObject({
+        cause: {
+          code: '55000',
+          message: 'post_caption_revisions rows are immutable history',
+        },
+      });
+    expect((await read(base)).caption).toMatchObject({ revision: 1, approved: false });
+  });
+
+  it("refuses caption runs and rewrites for a missing or another brand's operation", async () => {
+    const first = await setup();
+    const second = await setup();
+    // The other brand's captions operation has no rewrite row, and its rewrite operation no run.
+    const { operationId: captionsOperation } = await generated(second.base, second.brandId);
+    await http()
+      .put(`${second.base}/caption`)
+      .send({ expected_revision: 0, text: 'Hook. Body.' })
+      .expect(200);
+    const requested = captions.parse(
+      (
+        await http()
+          .post(`${second.base}/caption/rewrites`)
+          .send({ expected_revision: 1, field_role: 'hook', current_text: 'Hook.', comment: 'x' })
+          .expect(202)
+      ).body,
+    );
+    const rewriteOperation = requested.rewrite?.operation_id ?? '';
+    const foreignKey = { cause: { code: '23503' } };
+    const run = (operationId: string) =>
+      db.insert(postCaptionRuns).values({
+        brandId: first.brandId,
+        postId: first.postId,
+        operationId,
+        briefRevision: 2,
+      });
+    const rewrite = (operationId: string) =>
+      db.insert(postCaptionRewrites).values({
+        brandId: first.brandId,
+        postId: first.postId,
+        operationId,
+        captionRevision: 1,
+        fieldRole: 'hook',
+        currentText: 'Hook.',
+      });
+    for (const insert of [
+      run(randomUUID()),
+      run(rewriteOperation),
+      rewrite(randomUUID()),
+      rewrite(captionsOperation),
+    ])
+      await expect(insert).rejects.toMatchObject(foreignKey);
+  });
+
+  it("is 404 for another brand's post on every caption route, and changes nothing", async () => {
+    const owner = await setup();
+    const other = await setup();
+    const { operationId, candidate } = await generated(owner.base, owner.brandId);
+    await http()
+      .put(`${owner.base}/caption`)
+      .send({
+        expected_revision: 0,
+        text: `Hook. ${candidate.caption}`,
+        candidate: { operation_id: operationId, candidate_id: candidate.id },
+      })
+      .expect(200);
+    const requested = captions.parse(
+      (
+        await http()
+          .post(`${owner.base}/caption/rewrites`)
+          .send({ expected_revision: 1, field_role: 'hook', current_text: 'Hook.', comment: 'x' })
+          .expect(202)
+      ).body,
+    );
+    const rewriteId = requested.rewrite?.id ?? '';
+    await succeed(owner.brandId, requested.rewrite?.operation_id ?? '');
+    const before = await read(owner.base);
+
+    const base = `/brands/${other.brandId}/posts/${owner.postId}`;
+    const attempts = [
+      http().get(`${base}/captions`),
+      http().post(`${base}/captions`).send({ expected_brief_revision: 2 }),
+      http().post(`${base}/captions/cancel`),
+      http()
+        .put(`${base}/caption`)
+        .send({
+          expected_revision: 1,
+          text: 'Taken.',
+          candidate: { operation_id: operationId, candidate_id: candidate.id },
+        }),
+      http().post(`${base}/caption/approve`).send({ expected_revision: 1 }),
+      http()
+        .post(`${base}/caption/rewrites`)
+        .send({ expected_revision: 1, field_role: 'hook', current_text: 'Hook.', comment: 'x' }),
+      http()
+        .post(`${base}/caption/rewrites/${rewriteId}/apply`)
+        .send({ option: 0, expected_revision: 1 }),
+      http().post(`${base}/caption/rewrites/${rewriteId}/cancel`),
+    ];
+    for (const attempt of attempts) await attempt.expect(404);
+    expect(await read(owner.base)).toEqual(before);
+
+    const repository = app.get(CaptionsRepository);
+    expect(await repository.latestCaption(other.brandId, owner.postId)).toBeUndefined();
+    expect(await repository.currentCaption(other.brandId, owner.postId)).toBeUndefined();
+    expect(await repository.latestRun(other.brandId, owner.postId)).toBeUndefined();
+    expect(await repository.latestRewrite(other.brandId, owner.postId)).toBeUndefined();
+    expect(await repository.getRewrite(other.brandId, owner.postId, rewriteId)).toBeUndefined();
+  });
+
+  it('lets only one of two concurrent saves at the same revision through', async () => {
+    const { base } = await setup();
+    const save = (text: string) =>
+      http().put(`${base}/caption`).send({ expected_revision: 0, text });
+    const responses = await Promise.all([save('One.'), save('Two.')]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect((await read(base)).caption?.revision).toBe(1);
+  });
+
+  it('shows an approval as cancelled once the brief changes', async () => {
+    const { base } = await setup();
+    await http()
+      .put(`${base}/caption`)
+      .send({ expected_revision: 0, text: 'Hook. Body.' })
+      .expect(200);
+    await http().post(`${base}/caption/approve`).send({ expected_revision: 1 }).expect(200);
+    expect((await read(base)).caption?.approved).toBe(true);
+    await http()
+      .put(`${base}/brief`)
+      .send({
+        expected_revision: 2,
+        package_version: 1,
+        objective_id: 'o1',
+        segment_id: 'a1',
+        pillar_id: 'p1',
+        campaign_id: null,
+        cta_id: 'cta1',
+        customer_action: 'message',
+        prices: [],
+      })
+      .expect(200);
+    const after = await read(base);
+    expect(after.caption?.approved).toBe(false);
+    expect(after.post_state).toBe('drafting');
+  });
+
+  it('counts a fact ID that is not a UUID as ineligible, without a database error', async () => {
+    const { brandId, factId } = await setup();
+    await expect(
+      app.get(ContextBuilder).ineligibleStatements(brandId, [factId, 'not-a-uuid']),
+    ).resolves.toEqual(["A fact that can't be found"]);
   });
 
   it('cancels captions and rewrites while they run, not after', async () => {
