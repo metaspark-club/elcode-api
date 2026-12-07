@@ -134,6 +134,13 @@
       "when": 1796654498355,
       "tag": "0018_designs",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796656806251,
+      "tag": "0019_generated_assets",
+      "breakpoints": true
     }
   ]
 }

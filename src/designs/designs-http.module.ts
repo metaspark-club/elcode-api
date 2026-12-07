@@ -1,20 +1,23 @@
 import { Module } from '@nestjs/common';
-import { CaptionsRepository } from '../content/captions.repository.js';
+import { AiIntegrationModule } from '../ai-integration/ai-integration.module.js';
+import { PostsRepository } from '../content/posts.repository.js';
+import { ContextModule } from '../context/context.module.js';
 import { DatabaseModule } from '../db/database.module.js';
-import { DESIGN_ASSET_RESOLVER, SourceFileDesignAssetResolver } from './design-asset-resolver.js';
-import { DesignsController } from './designs.controller.js';
-import { DesignsRepository } from './designs.repository.js';
-import { DesignsService } from './designs.service.js';
+import { SourceStorageModule } from '../sources/source-storage.module.js';
+import { DesignAssetsService } from './design-assets.service.js';
+import { DesignGenerationService } from './design-generation.service.js';
+import { DesignsPersistenceModule } from './designs-persistence.module.js';
+import { DesignAssetsController, DesignsController } from './designs.controller.js';
 
 @Module({
-  imports: [DatabaseModule],
-  controllers: [DesignsController],
-  providers: [
-    CaptionsRepository,
-    DesignsRepository,
-    DesignsService,
-    { provide: DESIGN_ASSET_RESOLVER, useClass: SourceFileDesignAssetResolver },
+  imports: [
+    AiIntegrationModule,
+    ContextModule,
+    DatabaseModule,
+    DesignsPersistenceModule,
+    SourceStorageModule,
   ],
-  exports: [DesignsService],
+  controllers: [DesignAssetsController, DesignsController],
+  providers: [DesignAssetsService, DesignGenerationService, PostsRepository],
 })
 export class DesignsHttpModule {}

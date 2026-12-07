@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type {
+  ContentGenerateVisualDraftInput,
   OperationRequest,
   OperationResult,
   OperationStatus,
@@ -12,7 +13,13 @@ import { MOCK_CLOCK } from './clock.js';
 import type { Clock } from './clock.js';
 import { MOCK_CONFIG } from './config.js';
 import type { MockAiConfig } from './config.js';
-import { buildContentOutput, isContentOperation } from './content.js';
+import { generateVisualDraft } from '../designs/visual-draft.rules.js';
+import {
+  buildContentOutput,
+  buildVisualDraftOutput,
+  isContentOperation,
+  visualScenario,
+} from './content.js';
 import { MockAiError } from './errors.js';
 import { buildIngestionOutput, ingestionFileError, isIngestionOperation } from './ingestion.js';
 import { MockAiStore } from './store.js';
@@ -112,9 +119,15 @@ export class MockAiService {
     const type = request.operation_type;
     const output = isIngestionOperation(type)
       ? buildIngestionOutput(type, request.input)
-      : isContentOperation(type)
-        ? buildContentOutput(type, request.input)
-        : echoOutput(request);
+      : type === generateVisualDraft
+        ? buildVisualDraftOutput(
+            request.input as ContentGenerateVisualDraftInput,
+            request.brand_id,
+            operation.id,
+          )
+        : isContentOperation(type)
+          ? buildContentOutput(type, request.input)
+          : echoOutput(request);
     return {
       ...this.identity(operation),
       brand_id: request.brand_id,
@@ -149,8 +162,13 @@ export class MockAiService {
   private statusOf(operation: StoredOperation): OperationStatus {
     const identity = this.identity(operation);
     if (operation.cancelled) return { ...identity, state: 'cancelled' };
+    const { request } = operation;
+    const visualInput =
+      request.operation_type === generateVisualDraft
+        ? (request.input as ContentGenerateVisualDraftInput)
+        : undefined;
     const delay =
-      echoScenario(operation.request) === 'slow'
+      echoScenario(request) === 'slow' || (visualInput && visualScenario(visualInput) === 'slow')
         ? this.config.MOCK_AI_SLOW_DELAY_MS
         : this.config.MOCK_AI_SUCCESS_DELAY_MS;
     const elapsed = Math.max(0, this.clock.now() - operation.createdAt);
@@ -161,9 +179,25 @@ export class MockAiService {
         progress_percent: Math.min(99, Math.floor((elapsed / delay) * 100)),
       };
     }
-    const { request } = operation;
     const fileError = ingestionFileError(request.operation_type, request.input);
     if (fileError) return { ...identity, state: 'failed', error: fileError };
+    if (visualInput) {
+      if (
+        visualScenario(visualInput) === 'needs_input' ||
+        (visualInput.background_mode === 'asset' && visualInput.selected_asset_ids.length === 0)
+      ) {
+        return {
+          ...identity,
+          state: 'failed',
+          error: {
+            code: 'needs_input',
+            message: 'Select a background asset',
+            retryable: false,
+            details: { needs_input: ['selected_asset_ids'] },
+          },
+        };
+      }
+    }
     if (echoScenario(request) === 'permanent_failure') {
       return {
         ...identity,

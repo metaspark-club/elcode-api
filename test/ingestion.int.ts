@@ -1,3 +1,4 @@
+import { visualDraftResults } from './design-fixtures.js';
 import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
@@ -98,7 +99,9 @@ const results = new OperationResultsService(
     new StrategyAiRepository(db),
     new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
+  visualDraftResults(db),
 );
+
 const recovery = new OperationRecoveryService(db, operations, outbox, jobs);
 const storage = sourceTestStorage(config);
 const harness = new PipelineHarness();

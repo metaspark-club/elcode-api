@@ -9,6 +9,8 @@ import { APP_CONFIG } from '../../config/config.js';
 import type { AppConfig } from '../../config/config.js';
 import { DATABASE } from '../../db/db.js';
 import type { Db, Transaction } from '../../db/db.js';
+import { VisualDraftResultsService } from '../../designs/visual-draft-results.service.js';
+import { generateVisualDraft } from '../../designs/visual-draft.rules.js';
 import { IngestionProgressService } from '../../ingestion/ingestion-progress.service.js';
 import { IngestionRepository } from '../../ingestion/ingestion.repository.js';
 import { isProcessingOperation, processingFailure } from '../../ingestion/ingestion.rules.js';
@@ -25,7 +27,12 @@ import { ProposalsRepository } from '../proposals.repository.js';
 import { StrategyAiResultsService } from '../../strategy/strategy-ai-results.service.js';
 import type { StrategyAiResult } from '../../strategy/strategy-ai-results.service.js';
 import { isStrategyAiOperation } from '../../strategy/strategy-ai.rules.js';
-import type { ConflictResult, IngestionResult, RequestRefusal } from './operation-contract.js';
+import type {
+  ConflictResult,
+  IngestionResult,
+  RequestRefusal,
+  VisualDraftResult,
+} from './operation-contract.js';
 
 const invalidResultReason = 'The AI service returned a result that failed validation.';
 export const failureReasons = {
@@ -61,6 +68,7 @@ export class OperationResultsService {
     private readonly conflicts: ConflictsService,
     private readonly followUps: FollowUpGenerationService,
     private readonly strategy: StrategyAiResultsService,
+    private readonly visuals: VisualDraftResultsService,
   ) {}
 
   markAnalysing(operation: AiOperation) {
@@ -77,6 +85,7 @@ export class OperationResultsService {
       conflictResult,
       followUpResult,
       strategyResult,
+      visualResult,
     }: {
       output: Json;
       provenance: Provenance;
@@ -84,6 +93,7 @@ export class OperationResultsService {
       conflictResult?: ConflictResult;
       followUpResult?: IngestionGenerateQuestionsOutput;
       strategyResult?: StrategyAiResult;
+      visualResult?: VisualDraftResult;
     },
   ) {
     try {
@@ -94,6 +104,8 @@ export class OperationResultsService {
           (await this.freshness.isFresh(brandId, dependencies, tx));
         // Strategy answer saves cancel older analysis operations under the same brand lock.
         if (strategyResult) await this.strategy.lock(brandId, tx);
+        // Generation, caption saves and draft edits serialize on the same post row.
+        const visualRun = visualResult && (await this.visuals.lock(brandId, id, tx));
         const operation = await this.operations.getForUpdate(brandId, id, tx);
         if (operation?.state === 'cancelled') {
           if (operation.type === ingestionResult?.type && operation.attempts === attempts)
@@ -105,7 +117,8 @@ export class OperationResultsService {
           (isProcessingOperation(operation.type) ||
             operation.type === detectConflicts ||
             operation.type === generateQuestions ||
-            isStrategyAiOperation(operation.type))
+            isStrategyAiOperation(operation.type) ||
+            operation.type === generateVisualDraft)
         )
           return;
         if (operation?.state !== 'running' || operation.attempts !== attempts)
@@ -157,6 +170,21 @@ export class OperationResultsService {
             throw new Error('Strategy result was not validated');
           const fresh = await this.strategy.apply(brandId, id, dependencies, strategyResult, tx);
           await this.storeProposal(brandId, id, output, provenance, fresh, tx);
+        } else if (operation.type === generateVisualDraft) {
+          if (!visualResult || !visualRun) throw new Error('Visual draft result was not validated');
+          const issue = await this.visuals.register(visualRun, visualResult, tx);
+          if (issue) {
+            await this.fail(
+              operation,
+              { code: 'invalid_content', details: { errors: [issue], output } },
+              tx,
+            );
+            return;
+          }
+          const fresh = await this.freshness.isFresh(brandId, dependencies, tx);
+          const proposal = await this.storeProposal(brandId, id, output, provenance, fresh, tx);
+          if (fresh && (await this.visuals.applyFirstDesign(visualRun, visualResult, tx)))
+            await this.proposals.transition(brandId, proposal.id, 'available', 'applied', tx);
         } else {
           const fresh = await this.freshness.isFresh(brandId, dependencies, tx);
           await this.storeProposal(brandId, id, output, provenance, fresh, tx);
@@ -203,8 +231,9 @@ export class OperationResultsService {
   fail(
     { brandId, id, attempts, type }: Pick<AiOperation, 'brandId' | 'id' | 'attempts' | 'type'>,
     failure: Failure,
+    tx?: Transaction,
   ) {
-    return this.db.transaction(async (tx) => {
+    const recordFailure = async (tx: Transaction) => {
       await this.operations.transition(
         brandId,
         id,
@@ -257,7 +286,8 @@ export class OperationResultsService {
           tx,
         );
       }
-    });
+    };
+    return tx ? recordFailure(tx) : this.db.transaction(recordFailure);
   }
 }
 

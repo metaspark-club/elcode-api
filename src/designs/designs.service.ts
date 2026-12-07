@@ -87,9 +87,9 @@ export class DesignsService {
     postId: string,
     captionRevisionId: string,
     input: unknown,
-    extraAllowedAssetIds?: readonly string[],
+    tx?: Transaction,
   ) {
-    return this.db.transaction(async (tx) => {
+    const create = async (tx: Transaction) => {
       const post = await this.lockPost(brandId, postId, tx);
       const caption = await this.captions.currentCaption(brandId, post.id, tx);
       if (!caption?.approved || caption.id !== captionRevisionId)
@@ -99,7 +99,7 @@ export class DesignsService {
           'The proposal requires the current approved caption.',
         );
       requireDesignEditing(post.state);
-      const document = await this.checkDocument(brandId, post.id, input, tx, extraAllowedAssetIds);
+      const document = await this.checkDocument(brandId, post.id, input, tx);
       const draft = await this.designs.get(brandId, post.id, tx);
       const values = { document, captionRevisionId: caption.id };
       const saved = draft
@@ -107,7 +107,8 @@ export class DesignsService {
         : await this.designs.insert(brandId, post.id, values, tx);
       await this.designs.markDesignEditing(brandId, post.id, tx);
       return this.present(saved, tx);
-    });
+    };
+    return tx ? create(tx) : this.db.transaction(create);
   }
 
   private edit<T>(
@@ -148,15 +149,9 @@ export class DesignsService {
     return version;
   }
 
-  private async checkDocument(
-    brandId: string,
-    postId: string,
-    input: unknown,
-    tx: Transaction,
-    extraAllowedAssetIds?: readonly string[],
-  ) {
+  private async checkDocument(brandId: string, postId: string, input: unknown, tx: Transaction) {
     const { document, assetIds } = validateDesignDocument(input, postId);
-    if (!(await this.assets.allowsAll(brandId, assetIds, tx, extraAllowedAssetIds)))
+    if (!(await this.assets.allowsAll(brandId, assetIds, tx)))
       throw new ApiError(400, 'INVALID_DESIGN_ASSET', 'The design refers to an unavailable asset.');
     return document;
   }

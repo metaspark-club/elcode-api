@@ -1,0 +1,12 @@
+{
+  "assets": [
+    {
+      "asset_id": "asset_gen_18f3caa04771bcfbde2b",
+      "download_url": "https://example.com/image.png",
+      "content_type": "image/png",
+      "width": 0,
+      "height": 1350,
+      "expires_in": 300
+    }
+  ]
+}

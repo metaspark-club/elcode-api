@@ -1,5 +1,7 @@
 import { validate, validateOperationInput, validateOperationOutput } from '@elcode-org/contracts';
 import type {
+  ContentGenerateVisualDraftInput,
+  ContentGenerateVisualDraftOutput,
   IngestionClassifySourceOutput,
   IngestionDescribePhotoOutput,
   IngestionDetectConflictsInput,
@@ -28,6 +30,7 @@ import {
   rewriteCaptionField,
   withSnapshotId,
 } from '../../content/caption.rules.js';
+import { checkVisualOutput, generateVisualDraft } from '../../designs/visual-draft.rules.js';
 import { checkScreening } from '../../ingestion/evidence.rules.js';
 import {
   checkParseOutput,
@@ -65,8 +68,8 @@ interface SnapshotContents {
 /** Content operations whose input embeds the context snapshot under the stored snapshot's ID. */
 const embedsSnapshot = (
   type: string,
-): type is typeof generateCaptions | typeof rewriteCaptionField =>
-  type === generateCaptions || type === rewriteCaptionField;
+): type is typeof generateCaptions | typeof rewriteCaptionField | typeof generateVisualDraft =>
+  type === generateCaptions || type === rewriteCaptionField || type === generateVisualDraft;
 
 /** Why the worker refused to send an operation. A code only: never values from the input. */
 export type RequestRefusal =
@@ -102,6 +105,22 @@ export function buildOperationRequest(
     !validateOperationInput(operation.type, request.input).valid
   )
     return refused('input_invalid');
+  if (operation.type === generateVisualDraft) {
+    const input = request.input as unknown as ContentGenerateVisualDraftInput;
+    const postId = input.approved_caption.post_id;
+    if (
+      input.snapshot.brand_id !== request.brand_id ||
+      input.snapshot.snapshot_id !== request.snapshot_id ||
+      !snapshot.dependsOn.some(
+        (pin) =>
+          pin.record_type === 'package_version' && pin.revision === input.snapshot.package_version,
+      ) ||
+      !['brief_revision', 'caption_revision'].every((type) =>
+        snapshot.dependsOn.some((pin) => pin.record_type === type && pin.record_id === postId),
+      )
+    )
+      return refused('input_invalid');
+  }
   if (operation.type === detectConflicts) {
     if (!validateOperationInput(detectConflicts, snapshot.input).valid)
       return refused('input_invalid');
@@ -166,6 +185,11 @@ export interface DroppedEvidence {
 export interface ConflictResult {
   input: IngestionDetectConflictsInput;
   output: IngestionDetectConflictsOutput;
+}
+
+export interface VisualDraftResult {
+  output: ContentGenerateVisualDraftOutput;
+  fileAssetIds: string[];
 }
 
 export type IngestionResult =
@@ -388,6 +412,28 @@ export function validateResult(
       };
     }
     return { valid: true as const, output, strategyResult, provenance: result.provenance };
+  }
+  if (result.operation_type === generateVisualDraft) {
+    const output = diagnosticOutput(result.output);
+    if (output === null || diagnosticOutput(result.provenance) === null)
+      return unsafeOutput(result.output);
+    const visual = result.output as ContentGenerateVisualDraftOutput;
+    const checked = checkVisualOutput(
+      request.input as ContentGenerateVisualDraftInput,
+      visual,
+      request.brand_id,
+      aiOperationId,
+    );
+    if (checked.issue) return invalidResult('invalid_content', [checked.issue], result.output);
+    return {
+      valid: true as const,
+      output,
+      visualResult: {
+        output: visual,
+        fileAssetIds: checked.fileAssetIds,
+      } satisfies VisualDraftResult,
+      provenance: result.provenance,
+    };
   }
   if (embedsSnapshot(result.operation_type)) {
     const output = diagnosticOutput(result.output);

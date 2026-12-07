@@ -13,11 +13,11 @@ import { checkCaptionOutput } from '../src/content/caption.rules.js';
 import { buildContentOutput, isContentOperation } from '../src/mock-ai/content.js';
 import type { ContentOperationType } from '../src/mock-ai/content.js';
 
-const contentTypes: ContentOperationType[] = [
+const contentTypes = [
   'content.generate_captions',
   'content.rewrite_caption_field',
   'content.clarify',
-];
+] as const;
 
 function inputFixture(type: ContentOperationType, name: string): object {
   const input = fixtures[operationSchemas[type].input]?.valid[name];
@@ -25,7 +25,10 @@ function inputFixture(type: ContentOperationType, name: string): object {
   return structuredClone(input);
 }
 
-function build(type: ContentOperationType, input: object): unknown {
+function build(
+  type: Exclude<ContentOperationType, 'content.generate_visual_draft'>,
+  input: object,
+): unknown {
   const output = buildContentOutput(type, input);
   expect(validateOperationOutput(type, output)).toEqual({ valid: true });
   return output;
@@ -65,12 +68,12 @@ function citedFacts(output: ContentGenerateCaptionsOutputProposals) {
 }
 
 describe('mock content builders', () => {
-  it('answers only the three text content operations', () => {
+  it('recognizes the supported text and visual content operations', () => {
     expect(contentTypes.every(isContentOperation)).toBe(true);
+    expect(isContentOperation('content.generate_visual_draft')).toBe(true);
     for (const type of [
       'system.echo',
       'ingestion.parse_document',
-      'content.generate_visual_draft',
       'content.regenerate_background',
       'content.interpret_feedback',
     ] as const)

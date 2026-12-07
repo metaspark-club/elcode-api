@@ -251,21 +251,17 @@ describe('design drafts and versions against the real database', () => {
     }
     const foreignDocument = designDocument(postId, [designBackground(foreignPhoto)]);
     await expect(
-      designs.createFromProposal(brandId, postId, captionRevisionId, foreignDocument, [
-        foreignPhoto,
-      ]),
+      designs.createFromProposal(brandId, postId, captionRevisionId, foreignDocument),
     ).rejects.toMatchObject({ code: 'INVALID_DESIGN_ASSET' });
   });
 
-  it('accepts only explicitly allowed extra assets on the proposal path', async () => {
-    const { brandId, postId, path, captionRevisionId } = await setup();
+  it('rejects an unregistered generated asset', async () => {
+    const { brandId, postId, captionRevisionId } = await setup();
     const generated = 'asset_gen_18f3caa04771bcfbde2b';
     const document = designDocument(postId, [designBackground(generated)]);
     await expect(
       designs.createFromProposal(brandId, postId, captionRevisionId, document),
     ).rejects.toMatchObject({ code: 'INVALID_DESIGN_ASSET' });
-    await designs.createFromProposal(brandId, postId, captionRevisionId, document, [generated]);
-    await http().put(`${path}/draft`).send({ expected_revision: 1, document }).expect(400);
   });
 
   it('reports caption changes and preserves each version’s caption when restoring', async () => {

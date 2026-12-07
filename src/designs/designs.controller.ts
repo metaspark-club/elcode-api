@@ -1,8 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
-import { postPath } from '../content/posts.schemas.js';
-import { designRevisionBody, designVersionPath, saveDesignDraftBody } from './designs.schemas.js';
+import { postPath, postsPath } from '../content/posts.schemas.js';
+import { DesignAssetsService } from './design-assets.service.js';
+import { DesignGenerationService } from './design-generation.service.js';
+import {
+  designAssetsQuery,
+  designRevisionBody,
+  designVersionPath,
+  generateVisualBody,
+  saveDesignDraftBody,
+} from './designs.schemas.js';
 import { DesignsService } from './designs.service.js';
 
 function parse<T>(schema: z.ZodType<T>, input: unknown, error: ApiError) {
@@ -17,7 +25,34 @@ const missingVersion = () => new ApiError(404, 'NOT_FOUND', 'Design version not 
 
 @Controller('brands/:brandId/posts/:postId/design')
 export class DesignsController {
-  constructor(private readonly service: DesignsService) {}
+  constructor(
+    private readonly service: DesignsService,
+    private readonly generation: DesignGenerationService,
+  ) {}
+
+  @Post('generate')
+  @HttpCode(202)
+  generate(@Param() params: unknown, @Body() body: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.generation.generate(
+      brandId,
+      postId,
+      parse(generateVisualBody, body ?? {}, invalidBody()),
+    );
+  }
+
+  @Get('generation')
+  getGeneration(@Param() params: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.generation.get(brandId, postId);
+  }
+
+  @Post('generation/cancel')
+  @HttpCode(200)
+  cancelGeneration(@Param() params: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.generation.cancel(brandId, postId);
+  }
 
   @Get()
   get(@Param() params: unknown) {
@@ -51,5 +86,17 @@ export class DesignsController {
     const { brandId, postId, number } = parse(designVersionPath, params, missingVersion());
     const { expected_revision } = parse(designRevisionBody, body, invalidBody());
     return this.service.restoreVersion(brandId, postId, number, expected_revision);
+  }
+}
+
+@Controller('brands/:brandId/design-assets')
+export class DesignAssetsController {
+  constructor(private readonly service: DesignAssetsService) {}
+
+  @Get()
+  get(@Param() params: unknown, @Query() query: unknown) {
+    const { brandId } = parse(postsPath, params, new ApiError(404, 'NOT_FOUND', 'Brand not found'));
+    const { ids } = parse(designAssetsQuery, query, invalidBody());
+    return this.service.get(brandId, ids);
   }
 }

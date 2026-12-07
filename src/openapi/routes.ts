@@ -12,8 +12,10 @@ import { z } from 'zod';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
 import { createBrandBody } from '../brands/brands.schemas.js';
 import {
+  designAssetsQuery,
   designRevisionBody,
   designVersionPath,
+  generateVisualBody,
   saveDesignDraftBody,
 } from '../designs/designs.schemas.js';
 import {
@@ -779,6 +781,59 @@ export const routes: readonly ApiRoute[] = [
     tag: 'Posts',
     params: rewritePath,
     responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/generate',
+    operationId: 'generateVisualDraft',
+    summary: 'Generate a visual draft from the approved caption',
+    description:
+      'Returns 409 when the caption requires approval or a generation is active. Selected assets require current eligibility for posts in this brand.',
+    tag: 'Posts',
+    params: postPath,
+    body: generateVisualBody,
+    responses: {
+      202: 'api-design-generation',
+      ...parserErrors,
+      404: 'api-error',
+      409: 'api-error',
+    },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}/design/generation',
+    operationId: 'getDesignGeneration',
+    summary: 'Read the latest visual draft generation',
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-design-generation', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/generation/cancel',
+    operationId: 'cancelDesignGeneration',
+    summary: 'Cancel the latest visual draft generation',
+    description:
+      'Cancels queued or running work. Returns 409 OPERATION_FINISHED when the latest generation already finished.',
+    tag: 'Posts',
+    params: postPath,
+    responses: {
+      200: 'api-design-generation',
+      ...parserErrors,
+      404: 'api-error',
+      409: 'api-error',
+    },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/design-assets',
+    operationId: 'getDesignAssets',
+    summary: 'Get short-lived download URLs for design assets',
+    description: 'Returns stored uploads and generated images belonging to this brand.',
+    tag: 'Posts',
+    params: postsPath,
+    query: designAssetsQuery,
+    responses: { 200: 'api-design-assets', ...parserErrors, 404: 'api-error' },
   },
   {
     method: 'get',
