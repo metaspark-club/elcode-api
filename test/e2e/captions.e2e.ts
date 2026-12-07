@@ -447,8 +447,8 @@ describe('visual draft generation', () => {
   });
 
   it.each(['foreign_asset', 'bad_key'])('rejects a mock result with %s', async (scenario) => {
-    const brand = await ingestionBrand(harness, 'Invalid visual result');
-    const another = await ingestionBrand(harness, 'Foreign result asset');
+    const brand = await ingestionBrand(harness, `Invalid visual result ${scenario}`);
+    const another = await ingestionBrand(harness, `Foreign result asset ${scenario}`);
     const foreignAsset = await uploadAsset(another);
     const visual = await visualPost(brand, `Book a trial. mock:${scenario} ${foreignAsset}`);
     const run = await visual.start();
