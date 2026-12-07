@@ -533,7 +533,10 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
     const attempts = [
       () => db.update(postCaptionRevisions).set({ approved: true }).where(scope),
       () => db.delete(postCaptionRevisions).where(scope),
-      () => db.execute(sql`TRUNCATE post_caption_revisions, designs, design_versions`),
+      () =>
+        db.execute(
+          sql`TRUNCATE post_caption_revisions, designs, design_versions, post_design_runs`,
+        ),
     ];
     for (const attempt of attempts)
       await expect(attempt()).rejects.toMatchObject({

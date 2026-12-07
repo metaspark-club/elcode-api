@@ -9,7 +9,7 @@ import { EvidenceReviewController } from '../knowledge/evidence-review.controlle
 import { EvidenceReviewService } from '../knowledge/evidence-review.service.js';
 import { FactsModule } from '../knowledge/facts.module.js';
 import { StrategyPackageRepository } from '../strategy/strategy-package.repository.js';
-import { SourceStorageProvider } from './source-storage.provider.js';
+import { SourceStorageModule } from './source-storage.module.js';
 import { SourcesController } from './sources.controller.js';
 import { SourcesRepository } from './sources.repository.js';
 import { SourcesService } from './sources.service.js';
@@ -22,12 +22,12 @@ import { SourcesService } from './sources.service.js';
     AiIntegrationModule,
     IngestionPersistenceModule,
     FactsModule,
+    SourceStorageModule,
   ],
   controllers: [SourcesController, EvidenceReviewController],
   providers: [
     SourcesService,
     SourcesRepository,
-    SourceStorageProvider,
     IngestionService,
     EvidenceReviewService,
     StrategyPackageRepository,

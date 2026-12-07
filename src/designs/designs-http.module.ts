@@ -3,15 +3,21 @@ import { AiIntegrationModule } from '../ai-integration/ai-integration.module.js'
 import { PostsRepository } from '../content/posts.repository.js';
 import { ContextModule } from '../context/context.module.js';
 import { DatabaseModule } from '../db/database.module.js';
-import { SourceStorageProvider } from '../sources/source-storage.provider.js';
+import { SourceStorageModule } from '../sources/source-storage.module.js';
 import { DesignAssetsService } from './design-assets.service.js';
 import { DesignGenerationService } from './design-generation.service.js';
 import { DesignsPersistenceModule } from './designs-persistence.module.js';
 import { DesignAssetsController, DesignsController } from './designs.controller.js';
 
 @Module({
-  imports: [AiIntegrationModule, ContextModule, DatabaseModule, DesignsPersistenceModule],
+  imports: [
+    AiIntegrationModule,
+    ContextModule,
+    DatabaseModule,
+    DesignsPersistenceModule,
+    SourceStorageModule,
+  ],
   controllers: [DesignAssetsController, DesignsController],
-  providers: [DesignAssetsService, DesignGenerationService, PostsRepository, SourceStorageProvider],
+  providers: [DesignAssetsService, DesignGenerationService, PostsRepository],
 })
 export class DesignsHttpModule {}
