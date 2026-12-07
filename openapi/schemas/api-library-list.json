@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-library-list.json",
+  "x-schema-version": 1,
+  "title": "ApiLibraryList",
+  "description": "A page of approved posts and summary data for the full brand library.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items", "total", "tags", "next_cursor"],
+  "properties": {
+    "items": { "type": "array", "items": { "$ref": "api-library-item.json" } },
+    "total": { "type": "integer", "minimum": 0, "description": "Approved posts before filtering." },
+    "tags": {
+      "type": "array",
+      "description": "Distinct tags with their stored spelling, across all currently approved posts.",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+    },
+    "next_cursor": {
+      "type": ["string", "null"],
+      "pattern": "^[1-9][0-9]{0,18}$",
+      "description": "Pass as cursor to continue with older approvals. Null on the last page."
+    }
+  }
+}

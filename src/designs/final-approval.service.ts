@@ -113,17 +113,12 @@ export class FinalApprovalService {
       : await this.approvals.post(brandId, postId, tx);
     if (!post) throw new ApiError(404, 'NOT_FOUND', 'Post not found');
     const draft = await this.designs.get(brandId, post.id, tx);
-    const approval = await this.approvals.latest(brandId, post.id, tx);
     const caption = await this.captions.currentCaption(brandId, post.id, tx);
-    if (
-      draft &&
-      approval &&
-      post.state === 'approved' &&
-      caption?.approved &&
-      caption.id === approval.caption_revision_id
-    ) {
-      const version = await this.designs.getVersion(draft, approval.version_number, tx);
-      if (version && isDeepStrictEqual(draft.document, version.document))
+    if (draft && post.state === 'approved' && caption?.approved) {
+      const approval = await this.approvals.active(brandId, post.id, tx);
+      if (approval) {
+        const version = await this.designs.getVersion(draft, approval.version_number, tx);
+        if (!version) throw new Error('Active approval is missing its design version');
         return {
           status: 'approved' as const,
           approval,
@@ -133,7 +128,9 @@ export class FinalApprovalService {
           brandId,
           postId: post.id,
         };
+      }
     }
+    const approval = await this.approvals.latest(brandId, post.id, tx);
     const version = draft && (await this.designs.latestVersion(draft, tx));
     return {
       status: approval ? ('cancelled' as const) : ('none' as const),

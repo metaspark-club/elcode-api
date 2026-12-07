@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-library-detail.json",
+  "x-schema-version": 1,
+  "title": "ApiLibraryDetail",
+  "description": "The approved caption and editable design, plus every recorded approval event for the post.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "post_id",
+    "name",
+    "tags",
+    "approved_at",
+    "package_version",
+    "version_number",
+    "preview_url",
+    "width",
+    "height",
+    "caption_text",
+    "document",
+    "approval_history"
+  ],
+  "properties": {
+    "post_id": { "$ref": "api-library-item.json#/properties/post_id" },
+    "name": { "$ref": "api-library-item.json#/properties/name" },
+    "tags": { "$ref": "api-library-item.json#/properties/tags" },
+    "approved_at": { "$ref": "api-library-item.json#/properties/approved_at" },
+    "package_version": { "$ref": "api-library-item.json#/properties/package_version" },
+    "version_number": { "$ref": "api-library-item.json#/properties/version_number" },
+    "preview_url": { "$ref": "api-library-item.json#/properties/preview_url" },
+    "width": { "$ref": "api-library-item.json#/properties/width" },
+    "height": { "$ref": "api-library-item.json#/properties/height" },
+    "caption_text": { "type": "string" },
+    "document": { "$ref": "design-document.json" },
+    "approval_history": {
+      "type": "array",
+      "description": "Recorded approvals in reverse insertion order.",
+      "minItems": 1,
+      "items": { "$ref": "api-final-approval.json#/properties/approval", "type": "object" }
+    }
+  }
+}

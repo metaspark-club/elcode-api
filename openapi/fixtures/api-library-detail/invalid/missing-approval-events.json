@@ -1,0 +1,55 @@
+{
+  "post_id": "019a8f00-0000-7000-8000-000000000002",
+  "name": "Spring trial week",
+  "tags": ["Spring"],
+  "approved_at": "2026-12-07T12:00:00.000Z",
+  "package_version": {
+    "id": "019a8f00-0000-7000-8000-000000000005",
+    "number": 1
+  },
+  "version_number": 2,
+  "preview_url": "https://example.com/design.png",
+  "width": 1080,
+  "height": 1350,
+  "caption_text": "Book a trial today.",
+  "document": {
+    "schema_version": 2,
+    "post_id": "019a8f00-0000-7000-8000-000000000002",
+    "version": 1,
+    "language": "en",
+    "canvas": {
+      "w": 1080,
+      "h": 1350,
+      "format": "instagram_static_4_5",
+      "template": "trial"
+    },
+    "tokens_ref": "pkg_1",
+    "layers": [
+      {
+        "id": "background",
+        "type": "image",
+        "role": "background",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "w": 1080,
+          "h": 1350
+        },
+        "props": {
+          "asset_id": "asset_019a8f00-0000-7000-8000-000000000004",
+          "fit": "cover",
+          "opacity": 1
+        },
+        "last_changed_by": "user",
+        "provenance": {
+          "node": "user",
+          "model": "deterministic",
+          "seed": null,
+          "prompt": null,
+          "bundle_version": 1
+        }
+      }
+    ]
+  },
+  "approval_history": []
+}

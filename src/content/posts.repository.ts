@@ -5,7 +5,7 @@ import {
   RevisionConflictError,
 } from '../common/errors/persistence.errors.js';
 import { DATABASE } from '../db/db.js';
-import type { Db, DbExecutor } from '../db/db.js';
+import type { Db, DbExecutor, Transaction } from '../db/db.js';
 import { postBriefRevisions, posts } from '../db/schema/posts.js';
 import type { BriefPrice, BriefRevisionRow, PostRow } from '../db/schema/posts.js';
 import { strategyPackageVersions } from '../db/schema/strategy.js';
@@ -83,8 +83,13 @@ export class PostsRepository {
   }
 
   /** A new post in `drafting` with brief revision 1. */
-  async create(brandId: string, name: string, brief: BriefContent): Promise<CurrentPost> {
-    return this.db.transaction(async (tx) => {
+  create(
+    brandId: string,
+    name: string,
+    brief: BriefContent,
+    transaction?: Transaction,
+  ): Promise<CurrentPost> {
+    const create = async (tx: Transaction) => {
       const [post] = await tx.insert(posts).values({ brandId, name }).returning();
       if (!post) throw new PersistenceNotFoundError();
       await tx
@@ -93,7 +98,8 @@ export class PostsRepository {
       const row = await this.get(brandId, post.id, tx);
       if (!row) throw new PersistenceNotFoundError();
       return row;
-    });
+    };
+    return transaction ? create(transaction) : this.db.transaction(create);
   }
 
   /** Appends the next brief revision if the current one is still `expectedRevision`. */

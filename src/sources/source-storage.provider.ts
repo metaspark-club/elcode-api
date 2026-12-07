@@ -45,6 +45,14 @@ export class SourceStorageProvider implements OnModuleDestroy {
     const disposition = fileName
       ? `attachment; filename="${fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}"`
       : 'attachment';
+    return this.signedGetUrl(key, mime, disposition, expiresIn);
+  }
+
+  previewUrl(key: string, mime: string) {
+    return this.signedGetUrl(key, mime, 'inline', LINK_EXPIRY_SECONDS);
+  }
+
+  private signedGetUrl(key: string, mime: string, disposition: string, expiresIn: number) {
     return getSignedUrl(
       this.client,
       new GetObjectCommand({
