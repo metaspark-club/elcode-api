@@ -64,6 +64,8 @@ describe('design edit results', () => {
     ['solid fallback', 'mock:fallback', ''],
     ['cross-brand key', 'mock:bad_key', '/generated_assets/0/s3_key'],
     ['changed text layer', 'edit-overlay', '/design_document'],
+    ['dropped line breaks', 'drop-lines', ''],
+    ['changed line breaks', 'edit-lines', '/design_document'],
     ['changed document metadata', 'edit-metadata', '/design_document'],
     ['unregistered mask', 'foreign-mask', '/design_document/layers/0'],
   ])('validates %s', (_, instruction, issuePath) => {
@@ -74,6 +76,12 @@ describe('design edit results', () => {
       'operation',
     );
     const overlay = output.design_document.layers[1];
+    const saved = document.layers[1];
+    if (instruction.endsWith('-lines') && saved?.type === 'text' && overlay?.type === 'text') {
+      saved.props.lines = [saved.props.text];
+      if (instruction === 'edit-lines') overlay.props.lines = ['Different'];
+      else delete overlay.props.lines;
+    }
     if (instruction === 'edit-overlay' && overlay) overlay.bbox.y += 1;
     if (instruction === 'edit-metadata') output.design_document.version += 1;
     const background = output.design_document.layers[0];

@@ -197,9 +197,11 @@ describe('AI design editing', () => {
 
   it('registers background options that can be saved through the draft endpoint', async () => {
     const visual = await designAiPost();
+    // A second draft revision, so the pin differs from the document's own version.
+    expect((await visual.save(1, (await visual.design()).document)).status).toBe(200);
     const original = await visual.design();
     const request = await visual.startAi('background', {
-      draft_revision: 1,
+      draft_revision: 2,
       instruction: 'Use a gym as the background.',
     });
     const done = await visual.finishAi();
@@ -224,8 +226,8 @@ describe('AI design editing', () => {
         ...overlays,
       ],
     };
-    expect((await visual.save(1, withBackground)).status).toBe(200);
-    expect(await visual.design()).toMatchObject({ draft_revision: 2, document: withBackground });
+    expect((await visual.save(2, withBackground)).status).toBe(200);
+    expect(await visual.design()).toMatchObject({ draft_revision: 3, document: withBackground });
   });
 
   it('returns rewrite options and recognizes matching text in final approval', async () => {

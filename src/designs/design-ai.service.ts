@@ -101,7 +101,12 @@ export class DesignAiService {
           };
           break;
         case 'background':
-          input = { ...common, design_document: document, constraint_text: edit.instruction };
+          // The AI service requires the document version to equal the design_revision pin.
+          input = {
+            ...common,
+            design_document: { ...document, version: draft.draftRevision },
+            constraint_text: edit.instruction,
+          };
           break;
         case 'rewrite':
           input = {
