@@ -1,4 +1,27 @@
 import type { DesignDocument, DesignLayerImage, DesignLayerText } from '@elcode-org/contracts';
+import { CaptionsRepository } from '../src/content/captions.repository.js';
+import { ContextRepository } from '../src/context/context.repository.js';
+import type { Db } from '../src/db/db.js';
+import { SourceFileDesignAssetResolver } from '../src/designs/design-asset-resolver.js';
+import { DesignRunsRepository } from '../src/designs/design-runs.repository.js';
+import { DesignsRepository } from '../src/designs/designs.repository.js';
+import { DesignsService } from '../src/designs/designs.service.js';
+import { GeneratedAssetsRepository } from '../src/designs/generated-assets.repository.js';
+import { VisualDraftResultsService } from '../src/designs/visual-draft-results.service.js';
+
+export function visualDraftResults(db: Db) {
+  const captions = new CaptionsRepository(db);
+  const assets = new SourceFileDesignAssetResolver(db, new ContextRepository(db));
+  const designs = new DesignsRepository(db);
+  return new VisualDraftResultsService(
+    new DesignRunsRepository(db),
+    captions,
+    assets,
+    new GeneratedAssetsRepository(assets),
+    designs,
+    new DesignsService(db, designs, captions, assets),
+  );
+}
 
 export const designPostId = '019a8f00-0000-7000-8000-000000000002';
 export const designPhotoId = 'asset_019a8f00-0000-7000-8000-000000000003';

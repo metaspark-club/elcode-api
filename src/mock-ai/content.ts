@@ -8,12 +8,15 @@ import type {
   ContentGenerateCaptionsOutputNeedsInput,
   ContentGenerateCaptionsOutputProposals,
   ContentGenerateCaptionsPassingAudit,
+  ContentGenerateVisualDraftInput,
+  ContentGenerateVisualDraftOutput,
   ContentRewriteCaptionFieldInput,
   ContentRewriteCaptionFieldOutput,
   ContextSnapshotFact,
   OperationType,
   SchemaName,
 } from '@elcode-org/contracts';
+import { generatedAssetId, generateVisualDraft } from '../designs/visual-draft.rules.js';
 
 // Pure builders from a text content operation's input to its output (D-36). The brief IDs,
 // platform, format, language and cited facts come from the input; everything else comes from the
@@ -23,6 +26,7 @@ import type {
 export const contentOperationTypes = [
   'content.generate_captions',
   'content.rewrite_caption_field',
+  generateVisualDraft,
   'content.clarify',
 ] as const;
 export type ContentOperationType = (typeof contentOperationTypes)[number];
@@ -66,6 +70,11 @@ const templates = {
     'content-rewrite-caption-field-output',
     'happy-path',
   ) as ContentRewriteCaptionFieldOutput,
+  visual: loadFixture(
+    generateVisualDraft,
+    'content-generate-visual-draft-output',
+    'happy-path',
+  ) as ContentGenerateVisualDraftOutput,
   clarify: loadFixture(
     'content.clarify',
     'content-clarify-output',
@@ -273,12 +282,109 @@ function rewriteCaptionField(
   return output;
 }
 
+export function visualScenario(input: ContentGenerateVisualDraftInput) {
+  return MARKER.exec(input.approved_caption.caption)?.[1];
+}
+
+export function buildVisualDraftOutput(
+  input: ContentGenerateVisualDraftInput,
+  brandId: string,
+  operationId: string,
+) {
+  const output = structuredClone(templates.visual);
+  const design = output.design_document;
+  const scenario = visualScenario(input);
+  design.post_id = input.approved_caption.post_id;
+  design.language = input.language;
+  design.canvas.template = input.template_preference ?? design.canvas.template;
+  design.tokens_ref = `pkg_${String(input.snapshot.package_version)}`;
+
+  const [background] = design.layers;
+  if (background.type !== 'image') throw new Error('Expected the fixture background image');
+  const file = input.selected_asset_ids[0];
+  if (input.background_mode === 'generate') {
+    const ids = new Map<string, string>();
+    const prefix = scenario === 'bad_key' ? 'another-brand' : brandId;
+    for (const asset of output.generated_assets) {
+      asset.s3_key = `generated/${prefix}/${operationId}/seed_${String(asset.seed)}_upscaled.png`;
+      const id = generatedAssetId(asset.s3_key);
+      ids.set(asset.asset_id, id);
+      asset.asset_id = id;
+    }
+    for (const score of output.vision_scores) {
+      const id = ids.get(score.asset_id);
+      if (!id) throw new Error('Expected a generated asset for the fixture vision score');
+      score.asset_id = id;
+    }
+    const [first, second] = output.generated_assets;
+    if (!first || !second) throw new Error('Expected two generated assets in the visual fixture');
+    output.background_candidates = [first.asset_id, second.asset_id];
+    background.props.asset_id = first.asset_id;
+  } else {
+    output.generated_assets = [];
+    output.vision_scores = [];
+    output.background_candidates = [];
+    if (input.background_mode === 'asset' && file) {
+      background.props.asset_id = file;
+    } else {
+      design.layers[0] = {
+        ...background,
+        type: 'shape',
+        role: 'background',
+        props: { kind: 'rect', fill: '#D9D9D9', opacity: 1 },
+      };
+    }
+  }
+
+  const headline = input.approved_caption.caption
+    .split(/\r?\n/u)
+    .find((line) => line.trim())
+    ?.trim()
+    .slice(0, 500);
+  if (headline) {
+    output.poster_copy = {
+      slots: {
+        headline: {
+          text: headline,
+          source_span: headline,
+          modified: false,
+          meaning_risk: 'none',
+          review_required: false,
+        },
+        subhead: null,
+        cta: null,
+        tag: null,
+      },
+      total_words: headline.split(/\s+/u).length,
+      meaning_risk: 'none',
+      notes: '',
+    };
+  }
+  const foreignAsset =
+    scenario === 'foreign_asset'
+      ? /\basset_[a-f0-9-]{36}\b/.exec(input.approved_caption.caption)?.[0]
+      : undefined;
+  const logo = foreignAsset ?? input.snapshot.retrieval_candidates.logos[0]?.asset_id;
+  const [base, ...overlays] = design.layers;
+  const kept = overlays.filter((layer) => layer.role !== 'cta' && (layer.role !== 'logo' || logo));
+  design.layers = [base, ...kept];
+  for (const layer of kept) {
+    if (layer.type === 'image' && layer.role === 'logo' && logo) layer.props.asset_id = logo;
+    if (layer.type === 'text' && layer.role === 'headline' && headline) layer.props.text = headline;
+  }
+  output.alt_text = 'An editable graphic with a headline from the approved caption.';
+  return output;
+}
+
 export function isContentOperation(type: OperationType): type is ContentOperationType {
   return (contentOperationTypes as readonly string[]).includes(type);
 }
 
 /** The operation's output, built from an input that already passed schema validation. */
-export function buildContentOutput(type: ContentOperationType, input: object): object {
+export function buildContentOutput(
+  type: Exclude<ContentOperationType, typeof generateVisualDraft>,
+  input: object,
+): object {
   switch (type) {
     case 'content.generate_captions':
       return generateCaptions(input as ContentGenerateCaptionsInput);

@@ -1,3 +1,4 @@
+import { visualDraftResults } from './design-fixtures.js';
 import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
@@ -60,7 +61,9 @@ const results = new OperationResultsService(
     new StrategyAiRepository(db),
     new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
+  visualDraftResults(db),
 );
+
 const brandB = randomUUID();
 const accepted = {
   output: { message: 'Recovery' },

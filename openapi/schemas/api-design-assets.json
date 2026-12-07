@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-design-assets.json",
+  "x-schema-version": 1,
+  "title": "ApiDesignAssets",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["assets"],
+  "properties": {
+    "assets": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["asset_id", "download_url", "content_type", "width", "height", "expires_in"],
+        "properties": {
+          "asset_id": { "$ref": "content-asset-id.json" },
+          "download_url": { "type": "string", "pattern": "^https?://[^/?#]+" },
+          "content_type": { "type": "string" },
+          "width": { "type": ["integer", "null"], "minimum": 1 },
+          "height": { "type": ["integer", "null"], "minimum": 1 },
+          "expires_in": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

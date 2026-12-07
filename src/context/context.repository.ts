@@ -23,8 +23,8 @@ export type FileRevisionForPosts = Awaited<
 export class ContextRepository {
   constructor(@Inject(DATABASE) private readonly db: Db) {}
 
-  private revisions(brandId: string) {
-    return this.db
+  private revisions(brandId: string, db: DbExecutor = this.db) {
+    return db
       .select({
         revisionId: sourceRevisions.id,
         brandId: sourceRevisions.brandId,
@@ -33,6 +33,8 @@ export class ContextRepository {
         currentRevision: sourceFiles.currentRevision,
         kind: sourceFiles.kind,
         processingState: sourceRevisions.processingState,
+        mimeType: sourceRevisions.mimeType,
+        s3Key: sourceRevisions.s3Key,
         archived: sourceFiles.archived,
         createdAt: sourceRevisions.createdAt,
         usage: sourceUsageDecisions,
@@ -52,6 +54,17 @@ export class ContextRepository {
       )
       .where(eq(sourceRevisions.brandId, brandId))
       .$dynamic();
+  }
+
+  currentFileRevisions(brandId: string, fileIds: string[], db: DbExecutor) {
+    if (fileIds.length === 0) return Promise.resolve([]);
+    return this.revisions(brandId, db).where(
+      and(
+        eq(sourceRevisions.brandId, brandId),
+        currentSourceRevision(),
+        inArray(sourceRevisions.fileId, fileIds),
+      ),
+    );
   }
 
   /** Current described photos marked use in posts, newest first; callers apply the full rule. */

@@ -1,7 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import { briefReferences } from '../../src/content/brief.rules.js';
+import { generatedAssets } from '../../src/db/schema/designs.js';
+import { sourceUsageDecisions } from '../../src/db/schema/source-usage.js';
+import { sourceFiles, sourceRevisions } from '../../src/db/schema/sources.js';
 import { strategyPackageVersions } from '../../src/db/schema/strategy.js';
 import type { PackageContent } from '../../src/strategy/strategy-package.rules.js';
 import { insertFact } from '../fact-fixtures.js';
@@ -141,7 +146,7 @@ async function generate(brandId: string, postId: string, revision: number, instr
 }
 
 beforeAll(async () => {
-  await harness.start();
+  await harness.start({}, { MOCK_AI_SLOW_DELAY_MS: '2200' });
   await harness.startWorker();
 });
 afterAll(async () => {
@@ -253,4 +258,230 @@ it('saves a candidate, rewrites its hook, applies an option and approves it', as
   });
   const approved = await send('/caption/approve', { expected_revision: 2 });
   expect(approved.caption).toMatchObject({ revision: 3, approved: true, fact_ids: [fact.id] });
+});
+
+const visualRun = z.object({
+  generation: z.object({
+    operation_id: z.uuid(),
+    state: z.string(),
+    stage: z.string().nullable(),
+    failure: z.string().nullable(),
+    proposal_state: z.string().nullable(),
+    result: z
+      .object({
+        background_candidates: z.array(z.string()),
+        needs_input: z.array(z.string()),
+        poster_copy: z.unknown(),
+      })
+      .nullable(),
+  }),
+});
+const draft = z.object({
+  draft_revision: z.number(),
+  document: z.looseObject({
+    layers: z.array(z.looseObject({ props: z.record(z.string(), z.unknown()) })),
+  }),
+});
+const assetsResponse = z.object({
+  assets: z.array(z.looseObject({ asset_id: z.string(), download_url: z.url() })),
+});
+
+async function visualPost(brandId: string, caption: string, approved = true) {
+  const { postId } = await postWithBrief(brandId);
+  const request = (path: string, init?: RequestInit) =>
+    harness.requestBrand(brandId, `/posts/${postId}${path}`, init);
+  const saveCaption = (revision: number, text: string) =>
+    request('/caption', { ...postJson({ expected_revision: revision, text }), method: 'PUT' });
+  expect((await saveCaption(0, caption)).status).toBe(200);
+  if (approved)
+    expect((await request('/caption/approve', postJson({ expected_revision: 1 }))).status).toBe(
+      200,
+    );
+  const read = async () =>
+    visualRun.parse(
+      await contractBody(await request('/design/generation'), 200, 'api-design-generation'),
+    ).generation;
+  const start = async (options = {}) =>
+    visualRun.parse(
+      await contractBody(
+        await request('/design/generate', postJson(options)),
+        202,
+        'api-design-generation',
+      ),
+    ).generation;
+  const settled = () =>
+    poll(read, ({ state }) => !['queued', 'running'].includes(state), 10_000, 50);
+  const design = async () =>
+    draft.parse(await contractBody(await request('/design'), 200, 'api-design-draft'));
+  return { request, saveCaption, read, start, settled, design };
+}
+
+async function uploadAsset(brandId: string, eligible = true) {
+  const fileId = randomUUID();
+  await db
+    .insert(sourceFiles)
+    .values({ brandId, id: fileId, name: 'Photo', kind: 'photo', currentRevision: 1 });
+  await db.insert(sourceRevisions).values({
+    brandId,
+    fileId,
+    revision: 1,
+    originalFilename: 'image.png',
+    mimeType: 'image/png',
+    sizeBytes: 100,
+    sha256: 'a'.repeat(64),
+    uploadKey: randomUUID(),
+    s3Key: randomUUID(),
+    processingState: 'stored',
+  });
+  if (eligible)
+    await db.insert(sourceUsageDecisions).values({
+      brandId,
+      fileId,
+      sourceRevision: 1,
+      revision: 1,
+      decision: 'use_in_posts',
+      rightsConfirmed: true,
+      peoplePresent: false,
+    });
+  return `asset_${fileId}`;
+}
+
+describe('visual draft generation', () => {
+  it('applies the first design, resolves its assets, and keeps the edited design on later generation', async () => {
+    const brand = await ingestionBrand(harness, 'Visual draft brand');
+    const foreign = await ingestionBrand(harness, 'Other visual draft brand');
+    const visual = await visualPost(brand, 'Start your week strong.');
+    await visual.start();
+    const done = await visual.settled();
+    expect(done).toMatchObject({ state: 'succeeded', proposal_state: 'applied', failure: null });
+    expect(done.result?.poster_copy).toMatchObject({
+      slots: { headline: { text: 'Start your week strong.' } },
+    });
+    const [first, second] = done.result?.background_candidates ?? [];
+    if (!first || !second) throw new Error('Expected background candidates');
+    const current = await visual.design();
+    const [background, ...layers] = current.document.layers;
+    expect(background?.props.asset_id).toBe(first);
+    if (!background) throw new Error('Expected a background');
+    const edited = await visual.request('/design/draft', {
+      ...postJson({
+        expected_revision: current.draft_revision,
+        document: {
+          ...current.document,
+          layers: [{ ...background, props: { ...background.props, asset_id: second } }, ...layers],
+        },
+      }),
+      method: 'PUT',
+    });
+    expect(edited.status).toBe(200);
+    const saved = await visual.design();
+
+    const uploaded = await uploadAsset(brand);
+    const foreignAsset = await uploadAsset(foreign);
+    const list = async (brandId: string) =>
+      assetsResponse.parse(
+        await contractBody(
+          await harness.requestBrand(
+            brandId,
+            `/design-assets?ids=${[first, second, uploaded, foreignAsset, 'unknown'].join(',')}`,
+          ),
+          200,
+          'api-design-assets',
+        ),
+      ).assets;
+    expect(await list(brand)).toMatchObject([
+      {
+        asset_id: first,
+        width: 1080,
+        height: 1350,
+        content_type: 'image/png',
+      },
+      { asset_id: second },
+      { asset_id: uploaded, width: null, height: null, content_type: 'image/png' },
+    ]);
+    expect((await list(foreign)).map(({ asset_id }) => asset_id)).toEqual([foreignAsset]);
+
+    await visual.start({ background_mode: 'asset', selected_asset_ids: [uploaded] });
+    expect(await visual.settled()).toMatchObject({
+      state: 'succeeded',
+      proposal_state: 'available',
+      result: { background_candidates: [] },
+    });
+    expect(await visual.design()).toEqual(saved);
+  });
+
+  it('requires approval and rejects ineligible and cross-brand selections', async () => {
+    const brand = await ingestionBrand(harness, 'Required visual approval');
+    const another = await ingestionBrand(harness, 'Foreign selection');
+    const visual = await visualPost(brand, 'Book a trial.', false);
+    expect(
+      await contractBody(await visual.request('/design/generation'), 200, 'api-design-generation'),
+    ).toEqual({ generation: null });
+    expect((await visual.request('/design/generate', postJson({}))).status).toBe(409);
+    expect(
+      (await visual.request('/caption/approve', postJson({ expected_revision: 1 }))).status,
+    ).toBe(200);
+    for (const id of [await uploadAsset(brand, false), await uploadAsset(another)]) {
+      const response = await visual.request(
+        '/design/generate',
+        postJson({ selected_asset_ids: [id] }),
+      );
+      expect(response.status).toBe(400);
+    }
+    const tooMany = Array.from({ length: 51 }, (_, i) => `asset_${String(i)}`).join(',');
+    expect((await harness.requestBrand(brand, `/design-assets?ids=${tooMany}`)).status).toBe(400);
+  });
+
+  it('marks a result stale when its caption changes after submission', async () => {
+    const brand = await ingestionBrand(harness, 'Stale visual draft');
+    const visual = await visualPost(brand, 'Book a trial. mock:slow');
+    await visual.start();
+    await poll(visual.read, ({ stage }) => stage === 'checking', 5000, 30);
+    expect((await visual.saveCaption(2, 'Book a consultation.')).status).toBe(200);
+    expect(await visual.settled()).toMatchObject({
+      state: 'succeeded',
+      proposal_state: 'stale',
+      result: null,
+    });
+    expect((await visual.request('/design')).status).toBe(404);
+  });
+
+  it.each(['foreign_asset', 'bad_key'])('rejects a mock result with %s', async (scenario) => {
+    const brand = await ingestionBrand(harness, 'Invalid visual result');
+    const another = await ingestionBrand(harness, 'Foreign result asset');
+    const foreignAsset = await uploadAsset(another);
+    const visual = await visualPost(brand, `Book a trial. mock:${scenario} ${foreignAsset}`);
+    const run = await visual.start();
+    expect(await visual.settled()).toMatchObject({ state: 'failed', proposal_state: null });
+    expect(
+      await db
+        .select()
+        .from(generatedAssets)
+        .where(eq(generatedAssets.operationId, run.operation_id)),
+    ).toEqual([]);
+    expect((await visual.request('/design')).status).toBe(404);
+  });
+
+  it('reports mock needs input and cancels a running generation', async () => {
+    const brand = await ingestionBrand(harness, 'Visual cancel and failure');
+    const visual = await visualPost(brand, 'Book a trial. mock:slow');
+    await visual.start();
+    await poll(visual.read, ({ stage }) => stage === 'checking', 5000, 30);
+    expect((await visual.request('/design/generate', postJson({}))).status).toBe(409);
+    for (let i = 0; i < 2; i++) {
+      const response = await visual.request('/design/generation/cancel', { method: 'POST' });
+      const result = visualRun.parse(await contractBody(response, 200, 'api-design-generation'));
+      expect(result.generation.state).toBe('cancelled');
+    }
+    expect((await visual.saveCaption(2, 'Book a trial. mock:needs_input')).status).toBe(200);
+    expect(
+      (await visual.request('/caption/approve', postJson({ expected_revision: 3 }))).status,
+    ).toBe(200);
+    await visual.start();
+    expect(await visual.settled()).toMatchObject({
+      state: 'failed',
+      result: { needs_input: ['selected_asset_ids'], background_candidates: [] },
+    });
+    expect((await visual.request('/design')).status).toBe(404);
+  });
 });

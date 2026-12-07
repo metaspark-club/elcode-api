@@ -1,3 +1,4 @@
+import { visualDraftResults } from './design-fixtures.js';
 import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { parseConfig } from '../src/config/config.js';
 import { validEnv } from './fixtures.js';
@@ -71,7 +72,9 @@ const results = new OperationResultsService(
     new StrategyAiRepository(db),
     new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
+  visualDraftResults(db),
 );
+
 const brandB = randomUUID();
 const message = 'pipeline integration';
 const accepted = {

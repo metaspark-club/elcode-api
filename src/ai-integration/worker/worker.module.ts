@@ -7,6 +7,8 @@ import { BrandBatchSettler } from '../../ingestion/brand-batch-settler.js';
 import { BrandBatchesRepository } from '../../ingestion/brand-batches.repository.js';
 import { BrandsModule } from '../../db/brands.module.js';
 import { DatabaseModule } from '../../db/database.module.js';
+import { DesignsPersistenceModule } from '../../designs/designs-persistence.module.js';
+import { VisualDraftResultsService } from '../../designs/visual-draft-results.service.js';
 import { IngestionPersistenceModule } from '../../ingestion/ingestion-persistence.module.js';
 import { IngestionProgressService } from '../../ingestion/ingestion-progress.service.js';
 import { FollowUpBatchSweep } from '../../knowledge/follow-up-batch-sweep.js';
@@ -37,6 +39,7 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     BrandsModule,
     ContextPersistenceModule,
     DatabaseModule,
+    DesignsPersistenceModule,
     IngestionPersistenceModule,
     ConflictsModule,
     FollowUpGenerationModule,
@@ -62,6 +65,7 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     OperationRecoveryService,
     SourceStorageProvider,
     SourcesRepository,
+    VisualDraftResultsService,
     { provide: OPERATION_QUEUE, useExisting: OperationQueue },
   ],
 })

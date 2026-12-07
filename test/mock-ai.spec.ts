@@ -8,6 +8,7 @@ import {
   operationSchemas,
   validate,
   validateOperationOutput,
+  type ContentGenerateVisualDraftInput,
   type ErrorInfo,
   type OperationRequest,
   type OperationResult,
@@ -473,7 +474,6 @@ describe('mock AI HTTP contract', () => {
   );
 
   it.each([
-    ['content.generate_visual_draft', 'content-generate-visual-draft-input'],
     ['content.regenerate_background', 'content-regenerate-background-input'],
     ['content.interpret_feedback', 'content-interpret-feedback-input'],
   ] as const)('rejects %s, which the mock does not answer yet', async (type, schema) => {
@@ -484,6 +484,36 @@ describe('mock AI HTTP contract', () => {
     };
     const rejected = error(await submit(body).expect(400), 'unsupported_operation', false);
     expect(rejected.details).toBeUndefined();
+  });
+
+  it('returns a visual draft with the request post ID and keys scoped to its operation', async () => {
+    const body = ingestionRequest('content.generate_visual_draft', 'happy-path');
+    const input = body.input as ContentGenerateVisualDraftInput;
+    body.brand_id = input.snapshot.brand_id;
+    body.snapshot_id = input.snapshot.snapshot_id;
+    const created = contractBody(await submit(body).expect(201), 'operation-submission');
+    now += 300;
+    expect(await status(created.operation_id)).toMatchObject({ state: 'succeeded' });
+    const completed = await result(created.operation_id);
+    expect(validateOperationOutput(body.operation_type, completed.output)).toEqual({ valid: true });
+    expect(completed.output).toMatchObject({
+      design_document: { post_id: input.approved_caption.post_id },
+      generated_assets: [
+        { s3_key: `generated/${body.brand_id}/${created.operation_id}/seed_41_upscaled.png` },
+        { s3_key: `generated/${body.brand_id}/${created.operation_id}/seed_43_upscaled.png` },
+      ],
+    });
+  });
+
+  it('reports needs_input when a visual draft calls for an asset without selecting one', async () => {
+    const body = ingestionRequest('content.generate_visual_draft', 'happy-path');
+    body.input = { ...body.input, background_mode: 'asset', selected_asset_ids: [] };
+    const created = contractBody(await submit(body).expect(201), 'operation-submission');
+    now += 300;
+    expect(await status(created.operation_id)).toMatchObject({
+      state: 'failed',
+      error: { code: 'needs_input', details: { needs_input: ['selected_asset_ids'] } },
+    });
   });
 });
 
