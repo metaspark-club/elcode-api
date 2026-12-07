@@ -1,7 +1,15 @@
 import { validate, validateOperationInput, validateOperationOutput } from '@elcode-org/contracts';
 import type {
+  ContentGeneratedAsset,
   ContentGenerateVisualDraftInput,
   ContentGenerateVisualDraftOutput,
+  ContentInterpretFeedbackInput,
+  ContentInterpretFeedbackOutput,
+  ContentRegenerateBackgroundInput,
+  ContentRegenerateBackgroundOutput,
+  ContentRewriteCaptionFieldInput,
+  ContentRewriteCaptionFieldOutput,
+  DesignDocument,
   IngestionClassifySourceOutput,
   IngestionDescribePhotoOutput,
   IngestionDetectConflictsInput,
@@ -30,6 +38,12 @@ import {
   rewriteCaptionField,
   withSnapshotId,
 } from '../../content/caption.rules.js';
+import {
+  checkBackgroundResult,
+  checkFeedbackResult,
+  designAiTypes,
+  designSummary,
+} from '../../designs/design-ai.rules.js';
 import { checkVisualOutput, generateVisualDraft } from '../../designs/visual-draft.rules.js';
 import { checkScreening } from '../../ingestion/evidence.rules.js';
 import {
@@ -66,10 +80,12 @@ interface SnapshotContents {
 }
 
 /** Content operations whose input embeds the context snapshot under the stored snapshot's ID. */
-const embedsSnapshot = (
-  type: string,
-): type is typeof generateCaptions | typeof rewriteCaptionField | typeof generateVisualDraft =>
-  type === generateCaptions || type === rewriteCaptionField || type === generateVisualDraft;
+const embedsSnapshot = (type: string) =>
+  type === generateCaptions ||
+  type === rewriteCaptionField ||
+  type === generateVisualDraft ||
+  type === designAiTypes.comment ||
+  type === designAiTypes.background;
 
 /** Why the worker refused to send an operation. A code only: never values from the input. */
 export type RequestRefusal =
@@ -80,13 +96,24 @@ export type RequestRefusal =
   | 'source_pin_mismatch'
   | 'answer_pins_mismatch';
 
-export type BuiltRequest = { request: OperationRequest } | { refused: RequestRefusal };
+export type BuiltRequest =
+  { request: OperationRequest; feedbackDesign?: DesignDocument } | { refused: RequestRefusal };
 
 export function buildOperationRequest(
   operation: Pick<AiOperation, 'brandId' | 'requestId' | 'type' | 'snapshotId' | 'inputHash'>,
   snapshot: SnapshotContents,
 ): BuiltRequest {
   const refused = (reason: RequestRefusal): BuiltRequest => ({ refused: reason });
+  let input: unknown = embedsSnapshot(operation.type)
+    ? withSnapshotId(snapshot.input, operation.snapshotId)
+    : snapshot.input;
+  let feedbackDesign: DesignDocument | undefined;
+  if (operation.type === designAiTypes.comment) {
+    const { design_document, ...feedback } = input as Record<string, unknown>;
+    if (!validate('design-document', design_document).valid) return refused('input_invalid');
+    feedbackDesign = design_document as DesignDocument;
+    input = { ...feedback, design_summary: designSummary(feedbackDesign) };
+  }
   const request = {
     schema_version: 2,
     request_id: operation.requestId,
@@ -95,9 +122,7 @@ export function buildOperationRequest(
     snapshot_id: operation.snapshotId,
     input_hash: `sha256:${operation.inputHash}`,
     depends_on: snapshot.dependsOn,
-    input: embedsSnapshot(operation.type)
-      ? (withSnapshotId(snapshot.input, operation.snapshotId) as Json)
-      : snapshot.input,
+    input,
   };
   if (!validate('operation-request', request).valid) return refused('request_invalid');
   if (
@@ -106,7 +131,7 @@ export function buildOperationRequest(
   )
     return refused('input_invalid');
   if (operation.type === generateVisualDraft) {
-    const input = request.input as unknown as ContentGenerateVisualDraftInput;
+    const input = request.input as ContentGenerateVisualDraftInput;
     const postId = input.approved_caption.post_id;
     if (
       input.snapshot.brand_id !== request.brand_id ||
@@ -120,6 +145,47 @@ export function buildOperationRequest(
       )
     )
       return refused('input_invalid');
+  }
+  if (
+    operation.type === designAiTypes.comment ||
+    operation.type === designAiTypes.background ||
+    (operation.type === rewriteCaptionField && property(input, 'target_kind') === 'layer')
+  ) {
+    const content = input as
+      | ContentInterpretFeedbackInput
+      | ContentRegenerateBackgroundInput
+      | ContentRewriteCaptionFieldInput;
+    const designPins = snapshot.dependsOn.filter(
+      ({ record_type }) => record_type === 'design_revision',
+    );
+    const designPin = designPins[0];
+    const postId =
+      feedbackDesign?.post_id ??
+      ('design_document' in content ? content.design_document.post_id : designPin?.record_id);
+    const captionPins = snapshot.dependsOn.filter(
+      ({ record_type }) => record_type === 'caption_revision',
+    );
+    if (
+      content.snapshot.brand_id !== request.brand_id ||
+      content.snapshot.snapshot_id !== request.snapshot_id ||
+      designPins.length !== 1 ||
+      designPin?.record_id !== postId ||
+      captionPins.length !== 1 ||
+      captionPins[0]?.record_id !== postId ||
+      (operation.type !== designAiTypes.comment &&
+        !snapshot.dependsOn.some(
+          ({ record_type, revision }) =>
+            record_type === 'package_version' && revision === content.snapshot.package_version,
+        )) ||
+      (operation.type === designAiTypes.comment &&
+        (!('gate' in content) || content.gate !== 'canvas' || content.remember_ticked))
+    )
+      return refused('input_invalid');
+  } else if (
+    operation.type === rewriteCaptionField &&
+    snapshot.dependsOn.some(({ record_type }) => record_type === 'design_revision')
+  ) {
+    return refused('input_invalid');
   }
   if (operation.type === detectConflicts) {
     if (!validateOperationInput(detectConflicts, snapshot.input).valid)
@@ -168,7 +234,9 @@ export function buildOperationRequest(
         return refused('answer_pins_mismatch');
     }
   }
-  return { request: request as OperationRequest };
+  return feedbackDesign
+    ? { request: request as OperationRequest, feedbackDesign }
+    : { request: request as OperationRequest };
 }
 
 interface InvalidResult {
@@ -190,6 +258,10 @@ export interface ConflictResult {
 export interface VisualDraftResult {
   output: ContentGenerateVisualDraftOutput;
   fileAssetIds: string[];
+}
+
+export interface DesignAiResult {
+  generatedAssets: ContentGeneratedAsset[];
 }
 
 export type IngestionResult =
@@ -300,6 +372,7 @@ export function validateResult(
   envelope: ResultEnvelope,
   request: OperationRequest,
   aiOperationId: string,
+  feedbackDesign?: DesignDocument,
 ) {
   if (!envelope.valid) return envelope;
   const { result } = envelope;
@@ -328,7 +401,14 @@ export function validateResult(
     // buildOperationRequest already validated the ingestion input for this operation.
     return extractResult(result, request.input as IngestionExtractEvidenceInput);
   }
-  const outputSchema = validateOperationOutput(result.operation_type, result.output);
+  // A malformed patch is dropped independently of the routing response.
+  const feedback =
+    result.operation_type === designAiTypes.comment &&
+    Object.hasOwn(result.output, 'property_patch');
+  const outputSchema = validateOperationOutput(
+    result.operation_type,
+    feedback ? { ...result.output, property_patch: null } : result.output,
+  );
   if (!outputSchema.valid)
     return invalidResult('invalid_output', outputSchema.errors, result.output);
   if (result.operation_type === detectConflicts) {
@@ -434,6 +514,65 @@ export function validateResult(
       } satisfies VisualDraftResult,
       provenance: result.provenance,
     };
+  }
+  if (
+    result.operation_type === designAiTypes.comment ||
+    result.operation_type === designAiTypes.background ||
+    (result.operation_type === rewriteCaptionField &&
+      property(request.input, 'target_kind') === 'layer')
+  ) {
+    const designAiResult: DesignAiResult = { generatedAssets: [] };
+    let output: unknown;
+    if (result.operation_type === designAiTypes.comment) {
+      if (!feedbackDesign) return { valid: false as const, code: 'internal' as const };
+      const checked = checkFeedbackResult(
+        request.input as ContentInterpretFeedbackInput,
+        result.output as ContentInterpretFeedbackOutput,
+        feedbackDesign,
+      );
+      if (checked.issue) return invalidResult('invalid_content', [checked.issue], result.output);
+      output = checked.result;
+    } else if (result.operation_type === designAiTypes.background) {
+      const produced = result.output as ContentRegenerateBackgroundOutput;
+      if (diagnosticOutput(produced) === null) return unsafeOutput(produced);
+      const checked = checkBackgroundResult(
+        (request.input as ContentRegenerateBackgroundInput).design_document,
+        produced,
+        request.brand_id,
+        aiOperationId,
+      );
+      if (checked.issue) return invalidResult('invalid_content', [checked.issue], result.output);
+      output = checked.result;
+      designAiResult.generatedAssets = produced.generated_assets;
+    } else {
+      const input = request.input as Extract<
+        ContentRewriteCaptionFieldInput,
+        { target_kind: 'layer' }
+      >;
+      const { options, warnings, lint, audits } = result.output as ContentRewriteCaptionFieldOutput;
+      const issue = checkRewriteOutput(input, result.output);
+      if (issue) return invalidResult('invalid_content', [issue], result.output);
+      if (
+        lint.some(({ option_index }, index) => option_index !== index + 1) ||
+        audits.some(({ candidate }, index) => candidate !== String(index + 1))
+      )
+        return invalidResult(
+          'invalid_content',
+          [
+            {
+              path: '/options',
+              message: 'must match their metadata in order',
+              keyword: 'semantic',
+            },
+          ],
+          result.output,
+        );
+      output = { layer_id: input.layer_id, options, warnings };
+    }
+    const json = diagnosticOutput(output);
+    if (json === null || diagnosticOutput(result.provenance) === null)
+      return unsafeOutput(result.output);
+    return { valid: true as const, output: json, designAiResult, provenance: result.provenance };
   }
   if (embedsSnapshot(result.operation_type)) {
     const output = diagnosticOutput(result.output);

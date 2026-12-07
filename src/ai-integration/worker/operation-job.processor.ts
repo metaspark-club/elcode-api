@@ -254,7 +254,7 @@ export class OperationJobProcessor {
       true,
     );
     signal.throwIfAborted();
-    const result = validateResult(envelope, request, aiOperationId);
+    const result = validateResult(envelope, request, aiOperationId, built.feedbackDesign);
     if (!result.valid) {
       await this.results.fail(operation, result);
       return;

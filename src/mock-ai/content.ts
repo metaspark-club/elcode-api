@@ -10,6 +10,10 @@ import type {
   ContentGenerateCaptionsPassingAudit,
   ContentGenerateVisualDraftInput,
   ContentGenerateVisualDraftOutput,
+  ContentInterpretFeedbackInput,
+  ContentInterpretFeedbackOutput,
+  ContentRegenerateBackgroundInput,
+  ContentRegenerateBackgroundOutput,
   ContentRewriteCaptionFieldInput,
   ContentRewriteCaptionFieldOutput,
   ContextSnapshotFact,
@@ -17,6 +21,7 @@ import type {
   SchemaName,
 } from '@elcode-org/contracts';
 import { generatedAssetId, generateVisualDraft } from '../designs/visual-draft.rules.js';
+import { designAiTypes } from '../designs/design-ai.rules.js';
 
 // Pure builders from a text content operation's input to its output (D-36). The brief IDs,
 // platform, format, language and cited facts come from the input; everything else comes from the
@@ -27,6 +32,8 @@ export const contentOperationTypes = [
   'content.generate_captions',
   'content.rewrite_caption_field',
   generateVisualDraft,
+  designAiTypes.comment,
+  designAiTypes.background,
   'content.clarify',
 ] as const;
 export type ContentOperationType = (typeof contentOperationTypes)[number];
@@ -75,6 +82,21 @@ const templates = {
     'content-generate-visual-draft-output',
     'happy-path',
   ) as ContentGenerateVisualDraftOutput,
+  feedback: loadFixture(
+    designAiTypes.comment,
+    'content-interpret-feedback-output',
+    'happy-path',
+  ) as ContentInterpretFeedbackOutput,
+  background: loadFixture(
+    designAiTypes.background,
+    'content-regenerate-background-output',
+    'happy-path',
+  ) as ContentRegenerateBackgroundOutput,
+  backgroundFallback: loadFixture(
+    designAiTypes.background,
+    'content-regenerate-background-output',
+    'solid-background-fallback',
+  ) as ContentRegenerateBackgroundOutput,
   clarify: loadFixture(
     'content.clarify',
     'content-clarify-output',
@@ -286,6 +308,77 @@ export function visualScenario(input: ContentGenerateVisualDraftInput) {
   return MARKER.exec(input.approved_caption.caption)?.[1];
 }
 
+export function editScenario(input: object) {
+  const value =
+    'comment' in input ? input.comment : 'constraint_text' in input ? input.constraint_text : null;
+  return typeof value === 'string' ? MARKER.exec(value)?.[1] : undefined;
+}
+
+function interpretFeedback(input: ContentInterpretFeedbackInput): ContentInterpretFeedbackOutput {
+  const output = structuredClone(templates.feedback);
+  const target = editScenario(input);
+  const headline = input.design_summary.find(({ role }) => role === 'headline');
+  const layer = headline ?? input.design_summary[0];
+  const { routing } = output;
+  routing.remember = input.remember_ticked;
+  routing.scope = routing.remember ? 'remember' : 'this_post';
+  if (!routing.remember) routing.rule_candidate = null;
+  routing.constraint_text = input.comment;
+  if (target === 'text_field' || target === 'caption' || target === 'background') {
+    routing.target = target;
+    routing.layer_role =
+      target === 'text_field' ? 'headline' : target === 'background' ? 'background' : null;
+  } else if (target === 'ambiguous' || !layer) {
+    routing.target = 'ambiguous';
+    routing.layer_role = null;
+    routing.confidence = 0.4;
+    routing.clarifying_question = 'Which part of the design should change?';
+  } else {
+    routing.layer_role = headline ? 'headline' : 'background';
+    output.property_patch = {
+      layer_id: layer.layer_id,
+      set: layer.type === 'text' ? { font_size: 64 } : { opacity: 0.8 },
+    };
+  }
+  if (routing.target !== 'parameter') {
+    routing.changes = [];
+    output.property_patch = null;
+  }
+  return output;
+}
+
+export function buildBackgroundOutput(
+  input: ContentRegenerateBackgroundInput,
+  brandId: string,
+  operationId: string,
+) {
+  const scenario = editScenario(input);
+  const output = structuredClone(
+    scenario === 'fallback' ? templates.backgroundFallback : templates.background,
+  );
+  const [background] = output.design_document.layers;
+  const design = structuredClone(input.design_document);
+  const [original] = design.layers;
+  const prefix = scenario === 'bad_key' ? 'another-brand' : brandId;
+  const ids = new Map<string, string>();
+  for (const asset of output.generated_assets) {
+    asset.s3_key = `generated/${prefix}/${operationId}/seed_${String(asset.seed)}_upscaled.png`;
+    const id = generatedAssetId(asset.s3_key);
+    ids.set(asset.asset_id, id);
+    asset.asset_id = id;
+  }
+  output.background_candidates.forEach((candidate, index) => {
+    const id = ids.get(candidate);
+    if (!id) throw new Error('Expected a generated asset for the fixture background');
+    output.background_candidates[index] = id;
+  });
+  const first = output.background_candidates[0];
+  if (background.type === 'image' && first) background.props.asset_id = first;
+  design.layers[0] = { ...background, id: original.id, bbox: original.bbox };
+  output.design_document = design;
+  return output;
+}
+
 export function buildVisualDraftOutput(
   input: ContentGenerateVisualDraftInput,
   brandId: string,
@@ -382,7 +475,7 @@ export function isContentOperation(type: OperationType): type is ContentOperatio
 
 /** The operation's output, built from an input that already passed schema validation. */
 export function buildContentOutput(
-  type: Exclude<ContentOperationType, typeof generateVisualDraft>,
+  type: Exclude<ContentOperationType, typeof generateVisualDraft | typeof designAiTypes.background>,
   input: object,
 ): object {
   switch (type) {
@@ -390,6 +483,8 @@ export function buildContentOutput(
       return generateCaptions(input as ContentGenerateCaptionsInput);
     case 'content.rewrite_caption_field':
       return rewriteCaptionField(input as ContentRewriteCaptionFieldInput);
+    case designAiTypes.comment:
+      return interpretFeedback(input as ContentInterpretFeedbackInput);
     case 'content.clarify':
       return structuredClone(templates.clarify);
   }

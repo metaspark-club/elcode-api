@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
 import type { Db, DbExecutor, Transaction } from '../db/db.js';
 import { postCaptionRevisions } from '../db/schema/captions.js';
+import { designs } from '../db/schema/designs.js';
 import { photoDescriptions } from '../db/schema/ingestion.js';
 import { posts } from '../db/schema/posts.js';
 import { sourceUsageDecisions } from '../db/schema/source-usage.js';
@@ -156,6 +157,15 @@ export class ContextRepository {
       )
       .orderBy(desc(postCaptionRevisions.revision))
       .limit(1);
+    return row?.revision;
+  }
+
+  async designRevisionForShare(brandId: string, postId: string, tx: Transaction) {
+    const [row] = await tx
+      .select({ revision: designs.draftRevision })
+      .from(designs)
+      .where(and(eq(designs.brandId, brandId), eq(designs.postId, postId)))
+      .for('share');
     return row?.revision;
   }
 }

@@ -5,6 +5,7 @@ import { ContextModule } from '../context/context.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { SourceStorageModule } from '../sources/source-storage.module.js';
 import { DesignAssetsService } from './design-assets.service.js';
+import { DesignAiService } from './design-ai.service.js';
 import { DesignGenerationService } from './design-generation.service.js';
 import { DesignsPersistenceModule } from './designs-persistence.module.js';
 import { DesignAssetsController, DesignsController } from './designs.controller.js';
@@ -23,6 +24,7 @@ import { FinalApprovalService } from './final-approval.service.js';
   controllers: [DesignAssetsController, DesignsController, FinalApprovalController],
   providers: [
     DesignAssetsService,
+    DesignAiService,
     DesignGenerationService,
     FinalApprovalRepository,
     FinalApprovalService,

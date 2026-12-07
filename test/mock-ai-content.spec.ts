@@ -17,6 +17,7 @@ const contentTypes = [
   'content.generate_captions',
   'content.rewrite_caption_field',
   'content.clarify',
+  'content.interpret_feedback',
 ] as const;
 
 function inputFixture(type: ContentOperationType, name: string): object {
@@ -25,10 +26,7 @@ function inputFixture(type: ContentOperationType, name: string): object {
   return structuredClone(input);
 }
 
-function build(
-  type: Exclude<ContentOperationType, 'content.generate_visual_draft'>,
-  input: object,
-): unknown {
+function build(type: (typeof contentTypes)[number], input: object): unknown {
   const output = buildContentOutput(type, input);
   expect(validateOperationOutput(type, output)).toEqual({ valid: true });
   return output;
@@ -71,12 +69,8 @@ describe('mock content builders', () => {
   it('recognizes the supported text and visual content operations', () => {
     expect(contentTypes.every(isContentOperation)).toBe(true);
     expect(isContentOperation('content.generate_visual_draft')).toBe(true);
-    for (const type of [
-      'system.echo',
-      'ingestion.parse_document',
-      'content.regenerate_background',
-      'content.interpret_feedback',
-    ] as const)
+    expect(isContentOperation('content.regenerate_background')).toBe(true);
+    for (const type of ['system.echo', 'ingestion.parse_document'] as const)
       expect(isContentOperation(type)).toBe(false);
   });
 

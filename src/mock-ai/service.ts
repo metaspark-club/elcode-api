@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type {
   ContentGenerateVisualDraftInput,
+  ContentRegenerateBackgroundInput,
   OperationRequest,
   OperationResult,
   OperationStatus,
@@ -14,9 +15,12 @@ import type { Clock } from './clock.js';
 import { MOCK_CONFIG } from './config.js';
 import type { MockAiConfig } from './config.js';
 import { generateVisualDraft } from '../designs/visual-draft.rules.js';
+import { designAiTypes } from '../designs/design-ai.rules.js';
 import {
   buildContentOutput,
+  buildBackgroundOutput,
   buildVisualDraftOutput,
+  editScenario,
   isContentOperation,
   visualScenario,
 } from './content.js';
@@ -125,9 +129,15 @@ export class MockAiService {
             request.brand_id,
             operation.id,
           )
-        : isContentOperation(type)
-          ? buildContentOutput(type, request.input)
-          : echoOutput(request);
+        : type === designAiTypes.background
+          ? buildBackgroundOutput(
+              request.input as ContentRegenerateBackgroundInput,
+              request.brand_id,
+              operation.id,
+            )
+          : isContentOperation(type)
+            ? buildContentOutput(type, request.input)
+            : echoOutput(request);
     return {
       ...this.identity(operation),
       brand_id: request.brand_id,
@@ -168,7 +178,10 @@ export class MockAiService {
         ? (request.input as ContentGenerateVisualDraftInput)
         : undefined;
     const delay =
-      echoScenario(request) === 'slow' || (visualInput && visualScenario(visualInput) === 'slow')
+      echoScenario(request) === 'slow' ||
+      (visualInput && visualScenario(visualInput) === 'slow') ||
+      (Object.values(designAiTypes).some((type) => type === request.operation_type) &&
+        editScenario(request.input) === 'slow')
         ? this.config.MOCK_AI_SLOW_DELAY_MS
         : this.config.MOCK_AI_SUCCESS_DELAY_MS;
     const elapsed = Math.max(0, this.clock.now() - operation.createdAt);

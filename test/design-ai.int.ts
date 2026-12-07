@@ -1,0 +1,319 @@
+import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { INestApplication, INestApplicationContext } from '@nestjs/common';
+import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-application-context-options.interface.js';
+import { NestFactory } from '@nestjs/core';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { OperationJobProcessor } from '../src/ai-integration/worker/operation-job.processor.js';
+import { WorkerModule } from '../src/ai-integration/worker/worker.module.js';
+import { createHttpApp } from '../src/bootstrap.js';
+import { parseConfig } from '../src/config/config.js';
+import { DATABASE } from '../src/db/db.js';
+import type { Db } from '../src/db/db.js';
+import { generatedAssets } from '../src/db/schema/designs.js';
+import { strategyPackageVersions } from '../src/db/schema/strategy.js';
+import { createMockAiApp } from '../src/mock-ai/bootstrap.js';
+import { parseMockAiConfig } from '../src/mock-ai/config.js';
+import { poll } from './e2e/harness.js';
+import { contractBody, postJson } from './ingestion-http.js';
+
+let api: INestApplication<Server> | undefined;
+let mock: INestApplication<Server> | undefined;
+let worker: INestApplicationContext | undefined;
+let processor: OperationJobProcessor;
+let db: Db;
+let apiUrl: string;
+const jobs: Promise<void>[] = [];
+
+beforeAll(async () => {
+  const mockConfig = parseMockAiConfig({
+    ...process.env,
+    LOG_LEVEL: 'silent',
+    MOCK_AI_SUCCESS_DELAY_MS: '10',
+    MOCK_AI_SLOW_DELAY_MS: '2000',
+  });
+  mock = await createMockAiApp(mockConfig);
+  await mock.listen(0, '127.0.0.1');
+  const config = parseConfig({
+    ...process.env,
+    LOG_LEVEL: 'silent',
+    AI_SERVICE_URL: await mock.getUrl(),
+    CONTENT_AI_SERVICE_URL: undefined,
+  });
+  api = await createHttpApp(config);
+  await api.listen(0, '127.0.0.1');
+  apiUrl = await api.getUrl();
+  db = api.get<Db>(DATABASE);
+  worker = await NestFactory.createApplicationContext(
+    WorkerModule.register(config),
+    Object.assign(new NestApplicationContextOptions(), { logger: false, abortOnError: false }),
+  );
+  processor = worker.get(OperationJobProcessor);
+});
+
+afterEach(async () => {
+  const outcomes = await Promise.allSettled(jobs.splice(0));
+  for (const outcome of outcomes)
+    if (outcome.status === 'rejected') throw outcome.reason as unknown;
+});
+
+afterAll(async () => {
+  await Promise.all([worker?.close(), api?.close(), mock?.close()]);
+});
+
+function requestBrand(brandId: string, path: string, init?: RequestInit) {
+  return fetch(`${apiUrl}/brands/${brandId}${path}`, init);
+}
+
+async function createBrand() {
+  const response = await fetch(`${apiUrl}/brands`, postJson({ name: `AI design ${randomUUID()}` }));
+  return z.object({ id: z.uuid() }).parse(await contractBody(response, 201, 'api-brand')).id;
+}
+
+const runSchema = z.object({ operation_id: z.uuid(), state: z.string() }).loose();
+const aiResult = z.object({
+  run: runSchema.extend({ stage: z.string().nullable(), result: z.unknown() }).nullable(),
+});
+const draft = z.object({
+  draft_revision: z.number(),
+  document: z.looseObject({
+    layers: z.array(
+      z.looseObject({
+        id: z.string(),
+        role: z.string(),
+        type: z.string(),
+        props: z.record(z.string(), z.unknown()),
+      }),
+    ),
+  }),
+});
+
+async function designAiPost() {
+  const brand = await createBrand();
+  await db.insert(strategyPackageVersions).values({
+    brandId: brand,
+    number: 1,
+    content: { schema_version: 3, sections: [], gaps: [], facts: [], assets: [] },
+  });
+  const { id: postId } = z
+    .object({ id: z.uuid() })
+    .parse(
+      await contractBody(
+        await requestBrand(brand, '/posts', postJson({ name: 'Trial week', package_version: 1 })),
+        201,
+        'api-post',
+      ),
+    );
+  const request = (path: string, init?: RequestInit) =>
+    requestBrand(brand, `/posts/${postId}${path}`, init);
+  const saveCaption = (revision: number, text: string) =>
+    request('/caption', { ...postJson({ expected_revision: revision, text }), method: 'PUT' });
+  expect((await saveCaption(0, 'Book a trial today.')).status).toBe(200);
+  expect((await request('/caption/approve', postJson({ expected_revision: 1 }))).status).toBe(200);
+  const read = async () =>
+    z
+      .object({ generation: runSchema })
+      .parse(await contractBody(await request('/design/generation'), 200, 'api-design-generation'))
+      .generation;
+  const { generation } = z
+    .object({ generation: runSchema })
+    .parse(
+      await contractBody(
+        await request('/design/generate', postJson({ background_mode: 'solid' })),
+        202,
+        'api-design-generation',
+      ),
+    );
+  // Dispatch exactly the submitted job. Other integration suites share the database outbox.
+  await processor.run({ brandId: brand, operationId: generation.operation_id });
+  expect((await read()).state).toBe('succeeded');
+
+  const design = async () =>
+    draft.parse(await contractBody(await request('/design'), 200, 'api-design-draft'));
+  const readAi = async () =>
+    aiResult.parse(await contractBody(await request('/design/ai/latest'), 200, 'api-design-ai-run'))
+      .run;
+  const startAi = async (kind: string, body: object) => {
+    const { run } = aiResult.parse(
+      await contractBody(
+        await request(`/design/ai/${kind}`, postJson(body)),
+        202,
+        'api-design-ai-run',
+      ),
+    );
+    if (!run) throw new Error('Expected a started design edit run');
+    jobs.push(processor.run({ brandId: brand, operationId: run.operation_id }));
+    return run;
+  };
+  const finishAi = () =>
+    poll(readAi, (run) => run !== null && !['queued', 'running'].includes(run.state), 10_000, 50);
+  const save = (revision: number, document: unknown) =>
+    request('/design/draft', {
+      ...postJson({ expected_revision: revision, document }),
+      method: 'PUT',
+    });
+  return { brand, postId, request, read, design, saveCaption, save, startAi, readAi, finishAi };
+}
+
+describe('AI design editing', () => {
+  it('routes each kind of comment and drops a patch on a locked layer', async () => {
+    const visual = await designAiPost();
+    const original = await visual.design();
+    const headline = original.document.layers.find(({ role }) => role === 'headline');
+    if (!headline) throw new Error('Missing mock headline');
+    expect(await visual.readAi()).toBeNull();
+    for (const target of ['parameter', 'text_field', 'background', 'caption', 'ambiguous']) {
+      const request = await visual.startAi('comment', {
+        draft_revision: 1,
+        comment: `mock:${target}`,
+      });
+      expect(await visual.finishAi()).toMatchObject({
+        operation_id: request.operation_id,
+        kind: 'comment',
+        state: 'succeeded',
+        stale: false,
+        result: {
+          routing: {
+            target,
+            ...(target === 'ambiguous'
+              ? { clarifying_question: expect.any(String) as unknown }
+              : {}),
+          },
+          patch: target === 'parameter' ? { layer_id: headline.id, set: { font_size: 64 } } : null,
+          warnings: [],
+        },
+      });
+    }
+    expect(await visual.design()).toEqual(original);
+    headline.locked = true;
+    expect((await visual.save(1, original.document)).status).toBe(200);
+    await visual.startAi('comment', { draft_revision: 2, comment: 'Make the headline larger.' });
+    expect(await visual.finishAi()).toMatchObject({
+      state: 'succeeded',
+      result: { patch: null, warnings: [expect.any(String)] },
+    });
+  });
+
+  it('registers background options that can be saved through the draft endpoint', async () => {
+    const visual = await designAiPost();
+    const original = await visual.design();
+    const request = await visual.startAi('background', {
+      draft_revision: 1,
+      instruction: 'Use a gym as the background.',
+    });
+    const done = await visual.finishAi();
+    expect(done).toMatchObject({ kind: 'background', state: 'succeeded', stale: false });
+    const { asset_ids } = z.object({ asset_ids: z.array(z.string()).min(1) }).parse(done?.result);
+    const registered = await db
+      .select()
+      .from(generatedAssets)
+      .where(eq(generatedAssets.operationId, request.operation_id));
+    expect(registered.map(({ assetId }) => assetId)).toEqual(asset_ids);
+    expect(registered[0]?.s3Key).toContain(`generated/${visual.brand}/`);
+    expect(await visual.design()).toEqual(original);
+    const [background, ...overlays] = original.document.layers;
+    const withBackground = {
+      ...original.document,
+      layers: [
+        {
+          ...background,
+          type: 'image',
+          props: { asset_id: asset_ids[0], fit: 'cover', opacity: 1 },
+        },
+        ...overlays,
+      ],
+    };
+    expect((await visual.save(1, withBackground)).status).toBe(200);
+    expect(await visual.design()).toMatchObject({ draft_revision: 2, document: withBackground });
+  });
+
+  it('returns rewrite options and recognizes matching text in final approval', async () => {
+    const visual = await designAiPost();
+    const original = await visual.design();
+    const headline = original.document.layers.find(({ role }) => role === 'headline');
+    if (!headline) throw new Error('Missing mock headline');
+    await visual.startAi('rewrite', {
+      draft_revision: 1,
+      layer_id: headline.id,
+      comment: 'Make this more inviting.',
+    });
+    const done = await visual.finishAi();
+    expect(done).toMatchObject({
+      state: 'succeeded',
+      stale: false,
+      result: { layer_id: headline.id },
+    });
+    const { options } = z
+      .object({ options: z.array(z.object({ text: z.string(), why: z.string() })).length(3) })
+      .parse(done?.result);
+    expect(await visual.design()).toEqual(original);
+    headline.props.text = options[0]?.text;
+    delete headline.props.lines;
+    original.document.layers.push({ ...headline, id: 'other-text' });
+    expect((await visual.save(1, original.document)).status).toBe(200);
+    expect(
+      (await visual.request('/design/versions', postJson({ expected_revision: 2 }))).status,
+    ).toBe(201);
+    expect(
+      await contractBody(await visual.request('/final-approval'), 200, 'api-final-approval'),
+    ).toMatchObject({
+      candidate: { changed_text: [{ layer_id: 'other-text', text: options[0]?.text }] },
+    });
+    expect(await visual.readAi()).toMatchObject({ stale: true });
+  });
+
+  it('detects stale results and rejects conflicting, unapproved and cross-brand requests', async () => {
+    const visual = await designAiPost();
+    const foreign = await createBrand();
+    const path = `/posts/${visual.postId}/design/ai`;
+    const input = { draft_revision: 1, comment: 'mock:slow' };
+    expect((await requestBrand(foreign, `${path}/latest`)).status).toBe(404);
+    expect((await requestBrand(foreign, `${path}/comment`, postJson(input))).status).toBe(404);
+    expect(
+      await contractBody(
+        await visual.request('/design/ai/comment', postJson({ ...input, draft_revision: 2 })),
+        409,
+        'api-error',
+      ),
+    ).toMatchObject({ error: { code: 'REVISION_CONFLICT' } });
+    await visual.startAi('comment', input);
+    await poll(visual.readAi, (run) => run?.stage === 'checking', 5000, 30);
+    expect(
+      await contractBody(
+        await visual.request(
+          '/design/ai/background',
+          postJson({ draft_revision: 1, instruction: 'New background' }),
+        ),
+        409,
+        'api-error',
+      ),
+    ).toMatchObject({ error: { code: 'DESIGN_IN_PROGRESS' } });
+    expect((await visual.saveCaption(2, 'The caption has now changed.')).status).toBe(200);
+    expect(await visual.readAi()).toMatchObject({ stale: true, draft_revision: 1 });
+    expect(await visual.finishAi()).toMatchObject({
+      state: 'succeeded',
+      stale: true,
+      result: { routing: { target: 'parameter' } },
+    });
+    expect(
+      await contractBody(
+        await visual.request('/design/ai/comment', postJson(input)),
+        409,
+        'api-error',
+      ),
+    ).toMatchObject({ error: { code: 'CAPTION_NOT_APPROVED' } });
+  });
+
+  it('cancels the latest edit idempotently', async () => {
+    const visual = await designAiPost();
+    await visual.startAi('comment', { draft_revision: 1, comment: 'mock:slow' });
+    for (let i = 0; i < 2; i++) {
+      const response = await visual.request('/design/ai/latest/cancel', { method: 'POST' });
+      expect(await contractBody(response, 200, 'api-design-ai-run')).toMatchObject({
+        run: { state: 'cancelled', result: null },
+      });
+    }
+    expect((await visual.read()).state).toBe('succeeded');
+  });
+});

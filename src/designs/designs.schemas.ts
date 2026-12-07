@@ -30,6 +30,23 @@ export const generateVisualBody = z.strictObject({
 });
 export type GenerateVisualBody = z.infer<typeof generateVisualBody>;
 
+const draftRevision = z.number().int().min(1).max(2_147_483_647);
+const editInstruction = z
+  .string()
+  .min(1)
+  .max(500)
+  .regex(/\S/u)
+  .refine((value) => !/[\uD800-\uDFFF]/u.test(value) && !value.includes('\u0000'));
+export const designCommentBody = z.strictObject({
+  draft_revision: draftRevision,
+  comment: editInstruction,
+});
+export const designBackgroundBody = z.strictObject({
+  draft_revision: draftRevision,
+  instruction: editInstruction,
+});
+export const designRewriteBody = designCommentBody.extend({ layer_id: z.string().regex(/^\S+$/u) });
+
 export const designAssetsQuery = z.strictObject({
   ids: z
     .string()

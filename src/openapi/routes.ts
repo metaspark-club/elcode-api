@@ -13,6 +13,9 @@ import { createBody, createPath, operationPath } from '../ai-integration/operati
 import { createBrandBody } from '../brands/brands.schemas.js';
 import {
   designAssetsQuery,
+  designBackgroundBody,
+  designCommentBody,
+  designRewriteBody,
   designRevisionBody,
   designVersionPath,
   generateVisualBody,
@@ -782,6 +785,64 @@ export const routes: readonly ApiRoute[] = [
     tag: 'Posts',
     params: rewritePath,
     responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/ai/comment',
+    operationId: 'interpretDesignComment',
+    summary: 'Interpret a comment about the saved design',
+    description:
+      'Queues a routing suggestion and optional layer property patch for the specified draft revision. Returns 409 REVISION_CONFLICT for an outdated draft, CAPTION_NOT_APPROVED when the caption requires approval, or DESIGN_IN_PROGRESS when an AI design request is active.',
+    tag: 'Posts',
+    params: postPath,
+    body: designCommentBody,
+    responses: { 202: 'api-design-ai-run', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/ai/background',
+    operationId: 'regenerateDesignBackground',
+    summary: 'Generate background options for the saved design',
+    description:
+      'Returns 409 for an outdated draft, a caption that requires approval, or an active AI design request.',
+    tag: 'Posts',
+    params: postPath,
+    body: designBackgroundBody,
+    responses: { 202: 'api-design-ai-run', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/ai/rewrite',
+    operationId: 'rewriteDesignLayer',
+    summary: 'Rewrite the text of a saved design layer',
+    description:
+      'The layer must be an unlocked headline, subhead, CTA or tag with text. Returns 409 for an outdated draft, a caption that requires approval, or an active AI design request.',
+    tag: 'Posts',
+    params: postPath,
+    body: designRewriteBody,
+    responses: { 202: 'api-design-ai-run', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}/design/ai/latest',
+    operationId: 'getLatestDesignAiRun',
+    summary: 'Read the latest AI design edit run',
+    description:
+      'A result can be stale if the draft or approved caption has changed since the request.',
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-design-ai-run', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/ai/latest/cancel',
+    operationId: 'cancelLatestDesignAiRun',
+    summary: 'Cancel the latest AI design edit run',
+    description:
+      'Cancels queued or running work. Returns 409 OPERATION_FINISHED when the latest run has already finished, except for a previously cancelled run.',
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-design-ai-run', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {
     method: 'post',

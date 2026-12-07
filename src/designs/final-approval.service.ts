@@ -179,6 +179,7 @@ export class FinalApprovalService {
           changed_text: changedDesignText(
             version.document,
             await this.approvals.generatedDocument(brandId, postId, tx),
+            await this.approvals.generatedRewrites(brandId, postId, tx),
           ),
         }
       : null;

@@ -34,6 +34,20 @@ export function checkVisualOutput(
     return { issue: issue('/design_document', error.message) };
   }
 
+  const checked = checkGeneratedBackground(output, design.document, brandId, aiOperationId);
+  if (checked.issue) return { issue: checked.issue };
+  return { fileAssetIds: design.assetIds.filter((id) => !checked.generated.has(id)) };
+}
+
+export function checkGeneratedBackground(
+  output: Pick<
+    ContentGenerateVisualDraftOutput,
+    'generated_assets' | 'background_candidates' | 'background_fallback_used' | 'warnings'
+  >,
+  document: ContentGenerateVisualDraftOutput['design_document'],
+  brandId: string,
+  aiOperationId: string,
+) {
   const generated = new Set<string>();
   for (const [index, asset] of output.generated_assets.entries()) {
     const path = `/generated_assets/${String(index)}`;
@@ -58,7 +72,7 @@ export function checkVisualOutput(
     generated.add(asset.asset_id);
   }
 
-  const [background] = design.document.layers;
+  const [background] = document.layers;
   const [first] = output.background_candidates;
   const backgroundId = background.type === 'image' ? background.props.asset_id : undefined;
   if (
@@ -74,5 +88,5 @@ export function checkVisualOutput(
   if (output.background_fallback_used && output.warnings.length === 0)
     return { issue: issue('/warnings', 'must explain the background fallback') };
 
-  return { fileAssetIds: design.assetIds.filter((id) => !generated.has(id)) };
+  return { generated };
 }

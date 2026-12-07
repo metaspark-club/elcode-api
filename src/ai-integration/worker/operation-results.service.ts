@@ -29,6 +29,7 @@ import type { StrategyAiResult } from '../../strategy/strategy-ai-results.servic
 import { isStrategyAiOperation } from '../../strategy/strategy-ai.rules.js';
 import type {
   ConflictResult,
+  DesignAiResult,
   IngestionResult,
   RequestRefusal,
   VisualDraftResult,
@@ -86,6 +87,7 @@ export class OperationResultsService {
       followUpResult,
       strategyResult,
       visualResult,
+      designAiResult,
     }: {
       output: Json;
       provenance: Provenance;
@@ -94,6 +96,7 @@ export class OperationResultsService {
       followUpResult?: IngestionGenerateQuestionsOutput;
       strategyResult?: StrategyAiResult;
       visualResult?: VisualDraftResult;
+      designAiResult?: DesignAiResult;
     },
   ) {
     try {
@@ -105,7 +108,8 @@ export class OperationResultsService {
         // Strategy answer saves cancel older analysis operations under the same brand lock.
         if (strategyResult) await this.strategy.lock(brandId, tx);
         // Generation, caption saves and draft edits serialize on the same post row.
-        const visualRun = visualResult && (await this.visuals.lock(brandId, id, tx));
+        const visualRun =
+          (visualResult || designAiResult) && (await this.visuals.lock(brandId, id, tx));
         const operation = await this.operations.getForUpdate(brandId, id, tx);
         if (operation?.state === 'cancelled') {
           if (operation.type === ingestionResult?.type && operation.attempts === attempts)
@@ -118,7 +122,8 @@ export class OperationResultsService {
             operation.type === detectConflicts ||
             operation.type === generateQuestions ||
             isStrategyAiOperation(operation.type) ||
-            operation.type === generateVisualDraft)
+            operation.type === generateVisualDraft ||
+            designAiResult)
         )
           return;
         if (operation?.state !== 'running' || operation.attempts !== attempts)
@@ -185,6 +190,22 @@ export class OperationResultsService {
           const proposal = await this.storeProposal(brandId, id, output, provenance, fresh, tx);
           if (fresh && (await this.visuals.applyFirstDesign(visualRun, visualResult, tx)))
             await this.proposals.transition(brandId, proposal.id, 'available', 'applied', tx);
+        } else if (designAiResult && visualRun) {
+          const issue = await this.visuals.registerGenerated(
+            visualRun,
+            designAiResult.generatedAssets,
+            tx,
+          );
+          if (issue) {
+            await this.fail(
+              operation,
+              { code: 'invalid_content', details: { errors: [issue], output } },
+              tx,
+            );
+            return;
+          }
+          const fresh = await this.freshness.isFresh(brandId, dependencies, tx);
+          await this.storeProposal(brandId, id, output, provenance, fresh, tx);
         } else {
           const fresh = await this.freshness.isFresh(brandId, dependencies, tx);
           await this.storeProposal(brandId, id, output, provenance, fresh, tx);
