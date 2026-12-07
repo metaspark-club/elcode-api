@@ -15,8 +15,8 @@ importers:
         specifier: 3.1171.0
         version: 3.1171.0
       '@elcode-org/contracts':
-        specifier: 0.3.0
-        version: 0.3.0
+        specifier: 0.4.0
+        version: 0.4.0
       '@nestjs/common':
         specifier: 12.5.1
         version: 12.5.1(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)
@@ -389,8 +389,8 @@ packages:
   '@drizzle-team/brocli@0.10.2':
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
 
-  '@elcode-org/contracts@0.3.0':
-    resolution: {integrity: sha512-EHDyeXrnf04xh5PGQ/btMnob6qJKmnkImQDxvawLHpZwuWXt6ZBSX1DjWl5EZ866w2uz+rJ7SftjFUkIZ2leyg==, tarball: https://npm.pkg.github.com/download/@elcode-org/contracts/0.3.0/4f0bb30ed6eb5e4500e0d5b979c0d43fefc90863}
+  '@elcode-org/contracts@0.4.0':
+    resolution: {integrity: sha512-5kJKnr14VTpQdj8kdQLogmS9ROXTC1JulqvLlT78LSJ5hRt621xpX0ZGpf2xzdmDnRWRUDHAhra/yi/63qFRhw==, tarball: https://npm.pkg.github.com/download/@elcode-org/contracts/0.4.0/d4f283025daf13991bd4c601b28b22ddd42b7006}
     engines: {node: '>=24'}
 
   '@esbuild-kit/core-utils@3.3.2':
@@ -4013,7 +4013,7 @@ snapshots:
 
   '@drizzle-team/brocli@0.10.2': {}
 
-  '@elcode-org/contracts@0.3.0':
+  '@elcode-org/contracts@0.4.0':
     dependencies:
       ajv: 8.20.0
 

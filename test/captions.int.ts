@@ -533,7 +533,7 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
     const attempts = [
       () => db.update(postCaptionRevisions).set({ approved: true }).where(scope),
       () => db.delete(postCaptionRevisions).where(scope),
-      () => db.execute(sql`TRUNCATE post_caption_revisions`),
+      () => db.execute(sql`TRUNCATE post_caption_revisions, designs, design_versions`),
     ];
     for (const attempt of attempts)
       await expect(attempt()).rejects.toMatchObject({
@@ -542,6 +542,10 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
           message: 'post_caption_revisions rows are immutable history',
         },
       });
+    // PostgreSQL checks the design foreign keys before it runs any TRUNCATE trigger.
+    await expect(db.execute(sql`TRUNCATE post_caption_revisions`)).rejects.toMatchObject({
+      cause: { code: '0A000' },
+    });
     expect((await read(base)).caption).toMatchObject({ revision: 1, approved: false });
   });
 

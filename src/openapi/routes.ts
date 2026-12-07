@@ -12,6 +12,11 @@ import { z } from 'zod';
 import { createBody, createPath, operationPath } from '../ai-integration/operations.schemas.js';
 import { createBrandBody } from '../brands/brands.schemas.js';
 import {
+  designRevisionBody,
+  designVersionPath,
+  saveDesignDraftBody,
+} from '../designs/designs.schemas.js';
+import {
   confirmEvidenceBody,
   evidenceDecisionBody,
   evidencePath,
@@ -774,6 +779,60 @@ export const routes: readonly ApiRoute[] = [
     tag: 'Posts',
     params: rewritePath,
     responses: { 200: 'api-post-captions', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}/design',
+    operationId: 'getPostDesign',
+    summary: "Read a post's design draft and version list",
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-design-draft', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'put',
+    path: '/brands/{brandId}/posts/{postId}/design/draft',
+    operationId: 'saveDesignDraft',
+    summary: 'Save the design draft and advance its revision',
+    description:
+      'Accepts a format 2 design document up to 200 layers and 512 KB (524,288 UTF-8 bytes). Returns 409 REVISION_CONFLICT for a stale draft revision and 409 DESIGN_NOT_EDITABLE when the post is outside caption approval or design editing.',
+    tag: 'Posts',
+    params: postPath,
+    body: saveDesignDraftBody,
+    responses: { 200: 'api-design-draft', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/versions',
+    operationId: 'freezeDesignVersion',
+    summary: 'Freeze the current draft as the next immutable design version',
+    description:
+      'The draft revision stays the same. Returns 409 REVISION_CONFLICT for a stale draft revision or 409 DESIGN_NOT_EDITABLE when the post cannot be edited.',
+    tag: 'Posts',
+    params: postPath,
+    body: designRevisionBody,
+    responses: { 201: 'api-design-version', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}/design/versions/{number}',
+    operationId: 'getDesignVersion',
+    summary: 'Read a frozen design version',
+    tag: 'Posts',
+    params: designVersionPath,
+    responses: { 200: 'api-design-version', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/versions/{number}/restore',
+    operationId: 'restoreDesignVersion',
+    summary: 'Copy a frozen version and its caption reference into a new draft revision',
+    description:
+      'Returns 409 REVISION_CONFLICT for a stale draft revision or 409 DESIGN_NOT_EDITABLE when the post cannot be edited.',
+    tag: 'Posts',
+    params: designVersionPath,
+    body: designRevisionBody,
+    responses: { 200: 'api-design-draft', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {
     method: 'get',

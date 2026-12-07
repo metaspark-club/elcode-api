@@ -1,0 +1,54 @@
+import type { DesignDocument, DesignLayerImage, DesignLayerText } from '@elcode-org/contracts';
+
+export const designPostId = '019a8f00-0000-7000-8000-000000000002';
+export const designPhotoId = 'asset_019a8f00-0000-7000-8000-000000000003';
+
+const layer = {
+  bbox: { x: 0, y: 0, w: 1080, h: 1350 },
+  last_changed_by: 'user',
+  provenance: { node: 'user', model: 'deterministic', seed: null, prompt: null, bundle_version: 1 },
+} as const;
+
+export function designBackground(assetId: string): DesignLayerImage {
+  return {
+    ...layer,
+    id: 'background',
+    type: 'image',
+    role: 'background',
+    props: { asset_id: assetId, fit: 'cover', opacity: 1 },
+  };
+}
+
+export function designText(): DesignLayerText {
+  return {
+    ...layer,
+    id: 'headline',
+    type: 'text',
+    role: 'headline',
+    props: {
+      text: 'Book a trial today',
+      lines: ['Book a trial', 'today'],
+      font_family: 'Inter',
+      font_weight: 600,
+      font_size: 48,
+      colour: '#101010',
+      align: 'left',
+      opacity: 1,
+    },
+  };
+}
+
+export function designDocument(
+  postId = designPostId,
+  layers: DesignDocument['layers'] = [designBackground(designPhotoId), designText()],
+): DesignDocument {
+  return {
+    schema_version: 2,
+    post_id: postId,
+    version: 1,
+    language: 'en',
+    canvas: { w: 1080, h: 1350, format: 'instagram_static_4_5', template: 'trial' },
+    tokens_ref: 'pkg_1',
+    layers,
+  };
+}

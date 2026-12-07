@@ -14,13 +14,14 @@ import { posts } from '../db/schema/posts.js';
 export class CaptionsRepository {
   constructor(@Inject(DATABASE) private readonly db: Db) {}
 
-  /** Serialises caption writes for one post. */
+  /** Serialises writes that depend on a post's current caption or brief. */
   async lockPost(brandId: string, postId: string, tx: Transaction) {
-    await tx
-      .select({ id: posts.id })
+    const [post] = await tx
+      .select({ id: posts.id, state: posts.state })
       .from(posts)
       .where(and(eq(posts.brandId, brandId), eq(posts.id, postId)))
       .for('update');
+    return post;
   }
 
   async latestRun(brandId: string, postId: string, db: DbExecutor = this.db) {
