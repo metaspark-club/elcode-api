@@ -9,6 +9,7 @@ export const diagnosticKinds = [
   'invalid_output',
   'invalid_content',
   'dropped_evidence',
+  'invalid_request',
 ] as const;
 export type OperationState = (typeof operationStates)[number];
 export type OutboxState = (typeof outboxStates)[number];

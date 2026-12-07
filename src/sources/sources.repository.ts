@@ -144,6 +144,29 @@ export class SourcesRepository {
     return file;
   }
 
+  async getFile(brandId: string, fileId: string, db: DbExecutor = this.db) {
+    const [file] = await db
+      .select()
+      .from(sourceFiles)
+      .where(and(eq(sourceFiles.brandId, brandId), eq(sourceFiles.id, fileId)));
+    return file;
+  }
+
+  /** Any revision, abandoned included, without a lock. */
+  async findRevision(brandId: string, fileId: string, revision: number, db: DbExecutor = this.db) {
+    const [row] = await db
+      .select()
+      .from(sourceRevisions)
+      .where(
+        and(
+          eq(sourceRevisions.brandId, brandId),
+          eq(sourceRevisions.fileId, fileId),
+          eq(sourceRevisions.revision, revision),
+        ),
+      );
+    return row;
+  }
+
   async latestRevision(brandId: string, fileId: string, tx: Transaction): Promise<number> {
     const [row] = await tx
       .select({ revision: max(sourceRevisions.revision) })

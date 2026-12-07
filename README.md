@@ -172,7 +172,7 @@ The API and worker require the variables below except `CORS_ORIGINS`, `PORT` and
 | `AWS_ACCESS_KEY_ID`     | Nonblank access key; used to sign S3 requests                                | `elcode-local-access`                                           |
 | `AWS_SECRET_ACCESS_KEY` | Nonblank S3 signing secret                                                   | Local placeholder in `.env.example`                             |
 | `AWS_REGION`            | Nonblank S3 signing region                                                   | `us-east-1`                                                     |
-| `AI_SERVICE_URL`        | HTTP(S) URL of the AI service                                                | `http://127.0.0.1:8000`                                         |
+| `AI_SERVICE_URL`        | HTTP(S) base URL of the AI service; a path is kept, no query or fragment     | `http://127.0.0.1:8000`                                         |
 | `AI_SHARED_SECRET`      | Nonblank secret used to authenticate the worker to the AI service            | Local placeholder in `.env.example`                             |
 | `LOG_LEVEL`             | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`                 | `info`                                                          |
 | `PORT`                  | Integer 1–65535; defaults to 3000                                            | `3000`                                                          |

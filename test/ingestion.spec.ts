@@ -50,14 +50,18 @@ it('uses the request pin and refuses a mismatched source revision ID', () => {
     source_revision_id: request.depends_on[0]?.record_id,
   };
   const snapshot = { input, dependsOn: request.depends_on };
-  expect(buildOperationRequest(operation, snapshot)?.depends_on).toEqual(request.depends_on);
+  expect(buildOperationRequest(operation, snapshot)).toMatchObject({
+    request: { depends_on: request.depends_on },
+  });
   expect(
     buildOperationRequest(operation, {
       ...snapshot,
       input: { ...input, source_revision_id: request.snapshot_id },
     }),
-  ).toBeUndefined();
-  expect(buildOperationRequest(operation, { ...snapshot, dependsOn: [] })).toBeUndefined();
+  ).toEqual({ refused: 'source_pin_mismatch' });
+  expect(buildOperationRequest(operation, { ...snapshot, dependsOn: [] })).toEqual({
+    refused: 'source_pin_count',
+  });
   expect(
     validateResult(
       validateResultEnvelope({

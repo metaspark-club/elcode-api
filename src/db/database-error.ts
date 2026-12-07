@@ -17,6 +17,19 @@ export function isUniqueViolation(error: unknown, constraint: string): boolean {
   return false;
 }
 
+/** The first string `code` on the error or its `cause` chain, such as a Postgres SQLSTATE. */
+export function databaseErrorCode(error: unknown): string | undefined {
+  const seen = new Set<object>();
+  let current = error;
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current);
+    if ('code' in current && typeof current.code === 'string') return current.code;
+    if (!('cause' in current)) break;
+    current = current.cause;
+  }
+  return undefined;
+}
+
 // Drizzle wraps driver errors with SQL and parameters. Report the underlying cause instead.
 export function formatDatabaseError(error: unknown, databaseUrl: string): string {
   let message = 'Unknown database error';

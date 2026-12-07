@@ -93,6 +93,9 @@ export const outboxEvents = pgTable(
       .generatedAlwaysAsIdentity()
       .unique(),
     dispatchedAt: time('dispatched_at'),
+    // Failed enqueue attempts and when the dispatcher may try again (D-41).
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: time('next_attempt_at'),
     ...timestamps(),
   },
   (t) => [

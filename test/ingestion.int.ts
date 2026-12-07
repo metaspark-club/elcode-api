@@ -181,9 +181,11 @@ async function submittedStep(fileId: string, revision: number, step: string) {
 
 async function acceptedResult(operation: AiOperation) {
   const snapshot = await snapshots.getById(brandId, operation.snapshotId);
-  const request = snapshot && buildOperationRequest(operation, snapshot);
+  const built = snapshot && buildOperationRequest(operation, snapshot);
   const { aiOperationId } = operation;
-  if (!snapshot || !request || !aiOperationId) throw new Error('Parse was not submitted');
+  if (!snapshot || !built || !('request' in built) || !aiOperationId)
+    throw new Error('Parse was not submitted');
+  const { request } = built;
   const body = await poll(
     async () => {
       const response = await harness.mockRequest(`/${aiOperationId}/result`);

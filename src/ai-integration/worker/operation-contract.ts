@@ -68,10 +68,22 @@ const embedsSnapshot = (
 ): type is typeof generateCaptions | typeof rewriteCaptionField =>
   type === generateCaptions || type === rewriteCaptionField;
 
+/** Why the worker refused to send an operation. A code only: never values from the input. */
+export type RequestRefusal =
+  | 'request_invalid'
+  | 'input_invalid'
+  | 'statement_not_pinned'
+  | 'source_pin_count'
+  | 'source_pin_mismatch'
+  | 'answer_pins_mismatch';
+
+export type BuiltRequest = { request: OperationRequest } | { refused: RequestRefusal };
+
 export function buildOperationRequest(
   operation: Pick<AiOperation, 'brandId' | 'requestId' | 'type' | 'snapshotId' | 'inputHash'>,
   snapshot: SnapshotContents,
-): OperationRequest | undefined {
+): BuiltRequest {
+  const refused = (reason: RequestRefusal): BuiltRequest => ({ refused: reason });
   const request = {
     schema_version: 2,
     request_id: operation.requestId,
@@ -84,14 +96,15 @@ export function buildOperationRequest(
       ? (withSnapshotId(snapshot.input, operation.snapshotId) as Json)
       : snapshot.input,
   };
-  if (!validate('operation-request', request).valid) return;
+  if (!validate('operation-request', request).valid) return refused('request_invalid');
   if (
     embedsSnapshot(operation.type) &&
     !validateOperationInput(operation.type, request.input).valid
   )
-    return;
+    return refused('input_invalid');
   if (operation.type === detectConflicts) {
-    if (!validateOperationInput(detectConflicts, snapshot.input).valid) return;
+    if (!validateOperationInput(detectConflicts, snapshot.input).valid)
+      return refused('input_invalid');
     const validatedInput: unknown = snapshot.input;
     const input = validatedInput as IngestionDetectConflictsInput;
     const statementIds = new Set(
@@ -100,37 +113,43 @@ export function buildOperationRequest(
         .map(({ record_id }) => record_id),
     );
     if (input.clusters.some(({ statements }) => statements.some(({ id }) => !statementIds.has(id))))
-      return;
+      return refused('statement_not_pinned');
   }
   if (
     operation.type === generateQuestions &&
     !validateOperationInput(generateQuestions, snapshot.input).valid
   )
-    return;
+    return refused('input_invalid');
   if (isProcessingOperation(operation.type)) {
     const pins = snapshot.dependsOn.filter(({ record_type }) => record_type === 'source_revision');
-    if (pins.length !== 1) return;
+    if (pins.length !== 1) return refused('source_pin_count');
     if (operation.type === parseDocument) {
-      if (pins[0]?.record_id !== property(snapshot.input, 'source_revision_id')) return;
+      if (pins[0]?.record_id !== property(snapshot.input, 'source_revision_id'))
+        return refused('source_pin_mismatch');
     } else if (operation.type === describePhoto) {
-      if (pins[0]?.record_id !== property(snapshot.input, 'source_revision_id')) return;
+      if (pins[0]?.record_id !== property(snapshot.input, 'source_revision_id'))
+        return refused('source_pin_mismatch');
       if (!validateOperationInput(describePhoto, signedFileInputForSchema(snapshot.input)).valid)
-        return;
-    } else if (!validateOperationInput(operation.type, snapshot.input).valid) return;
+        return refused('input_invalid');
+    } else if (!validateOperationInput(operation.type, snapshot.input).valid)
+      return refused('input_invalid');
   }
   if (isStrategyAiOperation(operation.type)) {
-    if (!validateOperationInput(operation.type, snapshot.input).valid) return;
+    if (!validateOperationInput(operation.type, snapshot.input).valid)
+      return refused('input_invalid');
     if (operation.type === analyseAnswers) {
       // The operation-specific contract above validated the snapshot input.
       const { answers } = (request as OperationRequest).input as IngestionAnalyseAnswersInput;
       const ids = new Set(answers.map(({ answer_id }) => answer_id));
       for (const pin of snapshot.dependsOn) {
-        if (pin.record_type !== 'answer_revision' || !ids.delete(pin.record_id)) return;
+        if (pin.record_type !== 'answer_revision' || !ids.delete(pin.record_id))
+          return refused('answer_pins_mismatch');
       }
-      if (ids.size > 0 || answers.length !== snapshot.dependsOn.length) return;
+      if (ids.size > 0 || answers.length !== snapshot.dependsOn.length)
+        return refused('answer_pins_mismatch');
     }
   }
-  return request as OperationRequest;
+  return { request: request as OperationRequest };
 }
 
 interface InvalidResult {

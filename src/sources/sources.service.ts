@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
 import { BrandsRepository } from '../db/brands.repository.js';
@@ -9,6 +10,7 @@ import { IngestionService } from '../ingestion/ingestion.service.js';
 import { SourceStorageProvider } from './source-storage.provider.js';
 import { requiresAiPeopleConsent, validateUsageDecision } from './source-usage.rules.js';
 import { LINK_EXPIRY_SECONDS, sha256, verifySourceUpload } from './sources.rules.js';
+import type { SourceMime } from './sources.rules.js';
 import { SourcesRepository } from './sources.repository.js';
 import type { SourceFile, SourceRevision, SourceUsageDecision } from './sources.repository.js';
 import type {
@@ -80,7 +82,16 @@ const uploadErrors = {
   ],
 } as const;
 
-function uploadError(error: keyof typeof uploadErrors) {
+type UploadError = keyof typeof uploadErrors;
+
+const uploadAbandoned = () =>
+  new ApiError(409, 'UPLOAD_ABANDONED', 'The upload expired. Start a new upload.');
+const noteHasNoUpload = () =>
+  new ApiError(409, 'NOTE_HAS_NO_UPLOAD', 'Pasted notes have no file upload.');
+const isUploadAbandoned = (error: unknown) =>
+  error instanceof ApiError && error.code === 'UPLOAD_ABANDONED';
+
+function uploadError(error: UploadError) {
   const [status, code, message] = uploadErrors[error];
   return new ApiError(status, code, message);
 }
@@ -92,6 +103,7 @@ export class SourcesService {
     private readonly repository: SourcesRepository,
     private readonly storage: SourceStorageProvider,
     private readonly ingestion: IngestionService,
+    private readonly logger: PinoLogger,
   ) {}
 
   async list(brandId: string, archived: boolean) {
@@ -175,41 +187,76 @@ export class SourcesService {
   }
 
   async complete(brandId: string, fileId: string, revision: number) {
-    const result = await this.repository.transaction(async (tx) => {
-      const file = await this.requireFile(brandId, fileId, tx);
-      const row = await this.repository.lockRevision(brandId, fileId, revision, tx);
-      if (!row) throw new ApiError(404, 'NOT_FOUND', 'File revision not found');
-      if (row.processingState === 'abandoned')
-        throw new ApiError(409, 'UPLOAD_ABANDONED', 'The upload expired. Start a new upload.');
-      if (file.kind === 'note' || !row.uploadKey || !row.s3Key)
-        throw new ApiError(409, 'NOTE_HAS_NO_UPLOAD', 'Pasted notes have no file upload.');
-      if (row.processingState === 'stored') {
-        await this.ingestion.onStored(file, row, tx);
-        return { row, uploadKey: row.uploadKey };
-      }
-
-      const uploaded = await this.storage.readUpload(row.uploadKey);
-      if ('error' in uploaded) {
-        if (uploaded.error !== 'missing') await this.storage.remove(row.uploadKey);
-        throw uploadError(uploaded.error);
-      }
-      const verified = verifySourceUpload(file.kind, uploaded.bytes, row);
-      if ('error' in verified) {
-        await this.storage.remove(row.uploadKey);
-        throw uploadError(verified.error);
-      }
-
-      // The browser can reuse its PUT URL until expiry. Publish only the bytes
-      // just checked, under a key that never has a client write URL.
-      await this.storage.store(row.s3Key, uploaded.bytes, verified.mime);
-      const stored = await this.repository.markStored(row, verified.mime, tx);
-      await this.ingestion.onStored(file, stored, tx);
-      return { row: stored, uploadKey: row.uploadKey };
-    });
+    // S3 calls take up to 15 s each, so read, verify and publish the bytes before taking
+    // row locks (M-3). The publish key is write-once per revision and the bytes must match
+    // the declared SHA-256, so a concurrent or repeated completion publishes the same bytes.
+    const published = await this.publishUpload(brandId, fileId, revision);
+    let result: { row: SourceRevision; uploadKey: string };
+    try {
+      result = await this.repository.transaction(async (tx) => {
+        const file = await this.requireFile(brandId, fileId, tx);
+        const row = await this.repository.lockRevision(brandId, fileId, revision, tx);
+        if (!row) throw new ApiError(404, 'NOT_FOUND', 'File revision not found');
+        if (row.processingState === 'abandoned') throw uploadAbandoned();
+        if (file.kind === 'note' || !row.uploadKey || !row.s3Key) throw noteHasNoUpload();
+        if (row.processingState === 'stored') {
+          await this.ingestion.onStored(file, row, tx);
+          return { row, uploadKey: row.uploadKey };
+        }
+        // Still pending: a failed read or verification is final for this attempt.
+        if (published === 'stored') throw new Error('A stored revision became pending');
+        if ('error' in published) throw uploadError(published.error);
+        const stored = await this.repository.markStored(row, published.mime, tx);
+        await this.ingestion.onStored(file, stored, tx);
+        return { row: stored, uploadKey: row.uploadKey };
+      });
+    } catch (error) {
+      // The revision was abandoned after the bytes were published: nothing will serve them.
+      if (published !== 'stored' && 'key' in published && isUploadAbandoned(error))
+        await this.storage.remove(published.key).catch(() => {
+          this.logger.error(
+            { brand_id: brandId, file_id: fileId, revision },
+            'Published upload deletion failed',
+          );
+        });
+      throw error;
+    }
     // Keep the staging object through commit so a failed transaction can be retried.
     // Retrying completion also retries deletion if S3 was temporarily unavailable.
     await this.storage.remove(result.uploadKey);
     return publicRevision(result.row);
+  }
+
+  /** Reads, verifies and publishes the staged bytes without holding any row lock. */
+  private async publishUpload(
+    brandId: string,
+    fileId: string,
+    revision: number,
+  ): Promise<'stored' | { key: string; mime: SourceMime } | { error: UploadError }> {
+    const file = await this.repository.getFile(brandId, fileId);
+    if (!file) throw new ApiError(404, 'NOT_FOUND', 'File not found');
+    const row = await this.repository.findRevision(brandId, fileId, revision);
+    if (!row) throw new ApiError(404, 'NOT_FOUND', 'File revision not found');
+    if (row.processingState === 'abandoned') throw uploadAbandoned();
+    if (file.kind === 'note' || !row.uploadKey || !row.s3Key) throw noteHasNoUpload();
+    if (row.processingState === 'stored') return 'stored';
+
+    const uploaded = await this.storage.readUpload(row.uploadKey);
+    if ('error' in uploaded) {
+      // A concurrent completion may have stored the revision and removed the staging object;
+      // the locked check decides whether `missing` is an error.
+      if (uploaded.error !== 'missing') await this.storage.remove(row.uploadKey);
+      return { error: uploaded.error };
+    }
+    const verified = verifySourceUpload(file.kind, uploaded.bytes, row);
+    if ('error' in verified) {
+      await this.storage.remove(row.uploadKey);
+      return { error: verified.error };
+    }
+    // The browser can reuse its PUT URL until expiry. Publish only the bytes
+    // just checked, under a key that never has a client write URL.
+    await this.storage.store(row.s3Key, uploaded.bytes, verified.mime);
+    return { key: row.s3Key, mime: verified.mime };
   }
 
   async download(brandId: string, fileId: string, revision: number) {

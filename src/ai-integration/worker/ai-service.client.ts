@@ -114,7 +114,7 @@ export class AiServiceClient {
       this.config.AI_SERVICE_URL;
     let response: Response;
     try {
-      response = await fetch(new URL(path, base), {
+      response = await fetch(serviceUrl(base, path), {
         method,
         redirect: 'manual',
         headers: {
@@ -141,4 +141,11 @@ export class AiServiceClient {
     const { code, retryable, details } = body as ErrorInfo;
     throw new AiServiceError(code, retryable, response.status, details);
   }
+}
+
+/** Joins a route such as `/v1/operations` onto the base URL, keeping the base's path (D-41). */
+function serviceUrl(base: string, route: string): URL {
+  const url = new URL(base);
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}${route}`;
+  return url;
 }

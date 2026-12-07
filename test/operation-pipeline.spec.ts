@@ -58,17 +58,17 @@ const result: OperationResult = {
 };
 
 it('builds and validates the request using the persisted input and revision references', () => {
-  expect(buildOperationRequest(operation, snapshot)).toEqual(request);
-  expect(validate('operation-request', buildOperationRequest(operation, snapshot))).toEqual({
-    valid: true,
+  expect(buildOperationRequest(operation, snapshot)).toEqual({ request });
+  expect(validate('operation-request', request)).toEqual({ valid: true });
+  expect(buildOperationRequest({ ...operation, inputHash: 'invalid' }, snapshot)).toEqual({
+    refused: 'request_invalid',
   });
-  expect(buildOperationRequest({ ...operation, inputHash: 'invalid' }, snapshot)).toBeUndefined();
   expect(
     buildOperationRequest(operation, {
       ...snapshot,
       dependsOn: [{ record_type: 'brand', record_id: request.snapshot_id, revision: 0 }],
     }),
-  ).toBeUndefined();
+  ).toEqual({ refused: 'request_invalid' });
 });
 
 it('caps the doubling status schedule at five seconds', () => {
@@ -203,6 +203,18 @@ describe('AI service client', () => {
       expect(call?.[1]?.signal).toBeInstanceOf(AbortSignal);
       expect(timeout).toHaveBeenNthCalledWith(index + 1, 10_000);
     }
+  });
+
+  it.each([
+    ['http://gateway.test/content', 'http://gateway.test/content/v1/operations'],
+    ['http://gateway.test/content/', 'http://gateway.test/content/v1/operations'],
+    ['http://gateway.test', 'http://gateway.test/v1/operations'],
+  ])('keeps the base path of %s', async (base, expected) => {
+    const fetch = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ...state, created: true }, { status: 201 }));
+    await new AiServiceClient({ ...validEnv, AI_SERVICE_URL: base }).submit(request);
+    expect(fetch.mock.calls[0]?.[0]).toEqual(new URL(expected));
   });
 
   it.each([

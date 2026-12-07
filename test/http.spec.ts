@@ -50,7 +50,19 @@ const { jest } = import.meta;
 class ErrorController {
   @Get()
   fail(): never {
-    throw new Error(`secret SQL: ${validEnv.AI_SHARED_SECRET}`);
+    // Shaped like a Drizzle query error: the message carries SQL and parameters, and the
+    // driver error with the Postgres code is its cause.
+    const driver = Object.assign(new Error('invalid input syntax for type uuid: "secret-param"'), {
+      code: '22P02',
+    });
+    const error = new Error(
+      `secret SQL: ${validEnv.AI_SHARED_SECRET}\nparams: secret-param\nat secret-place`,
+      {
+        cause: driver,
+      },
+    );
+    error.name = 'DrizzleQueryError';
+    throw error;
   }
 }
 
@@ -620,7 +632,22 @@ describe('HTTP foundation', () => {
     expect(output).toContain('error-123');
     expect(output).not.toContain(validEnv.AI_SHARED_SECRET);
     expect(output).not.toContain('secret SQL');
-    expect(output).not.toContain('stack');
+    expect(output).not.toContain('secret-param');
+    expect(output).not.toContain('secret-place');
+    const logged = JSON.parse(
+      output
+        .trim()
+        .split('\n')
+        .find((line) => line.includes('Unhandled HTTP error')) ?? '{}',
+    ) as Record<string, unknown>;
+    expect(logged).toMatchObject({
+      request_id: 'error-123',
+      error_name: 'DrizzleQueryError',
+      error_code: '22P02',
+    });
+    const frames = logged.error_frames;
+    expect(Array.isArray(frames) && frames.length > 0).toBe(true);
+    expect((frames as string[]).every((line) => /^at /.test(line))).toBe(true);
   });
 
   it('correlates malformed JSON errors before body parsing', async () => {

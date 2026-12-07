@@ -114,9 +114,12 @@ it('drops an unknown type while keeping valid neighbors and rejects a malformed 
     input: { passages: [{ label: item.passage, text: item.quote }] },
     dependsOn: parse.depends_on,
   };
-  expect(buildOperationRequest(operation, { ...snapshot, dependsOn: [] })).toBeUndefined();
-  const request = buildOperationRequest(operation, snapshot);
-  if (!request) throw new Error('Expected a valid extraction request');
+  expect(buildOperationRequest(operation, { ...snapshot, dependsOn: [] })).toEqual({
+    refused: 'source_pin_count',
+  });
+  const built = buildOperationRequest(operation, snapshot);
+  if (!('request' in built)) throw new Error('Expected a valid extraction request');
+  const { request } = built;
   const id = 'extraction-test';
   const validate = (output: object) =>
     validateResult(

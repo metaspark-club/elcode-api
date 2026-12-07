@@ -96,17 +96,19 @@ it('checks the photo input schema and exact source revision pin before submissio
     },
     dependsOn: [{ record_type: 'source_revision', record_id: revisionId, revision: 1 }],
   };
-  expect(buildOperationRequest(operation, snapshot)?.input).toEqual(snapshot.input);
+  expect(buildOperationRequest(operation, snapshot)).toMatchObject({
+    request: { input: snapshot.input },
+  });
   expect(
     buildOperationRequest(operation, {
       ...snapshot,
       input: { ...snapshot.input, source_revision_id: snapshotId },
     }),
-  ).toBeUndefined();
+  ).toEqual({ refused: 'source_pin_mismatch' });
   expect(
     buildOperationRequest(operation, {
       ...snapshot,
       input: { ...snapshot.input, media_type: 'application/pdf' },
     }),
-  ).toBeUndefined();
+  ).toEqual({ refused: 'input_invalid' });
 });
