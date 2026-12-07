@@ -13,6 +13,7 @@ export const apiSchemaNames = [
   'api-design-assets',
   'api-design-draft',
   'api-design-generation',
+  'api-design-render',
   'api-design-version',
   'api-error',
   'api-evidence-confirmation',

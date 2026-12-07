@@ -8,6 +8,7 @@ import {
   index,
   jsonb,
   pgTable,
+  pgEnum,
   primaryKey,
   text,
   timestamp,
@@ -16,7 +17,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { aiOperations } from './ai-integration.js';
 import { postCaptionRevisions } from './captions.js';
-import { primaryId } from './columns.js';
+import { primaryId, timestamps } from './columns.js';
 import { posts } from './posts.js';
 
 export const postDesignRuns = pgTable(
@@ -117,6 +118,7 @@ export const designVersions = pgTable(
   },
   (t) => [
     unique('design_versions_design_number_unique').on(t.designId, t.number),
+    unique('design_versions_brand_post_id_unique').on(t.brandId, t.postId, t.id),
     foreignKey({
       name: 'design_versions_design_fk',
       columns: [t.brandId, t.postId, t.designId],
@@ -132,5 +134,56 @@ export const designVersions = pgTable(
       ],
     }),
     check('design_versions_number_check', sql`${t.number} >= 1`),
+  ],
+);
+
+export const designRenderStates = ['queued', 'running', 'succeeded', 'failed'] as const;
+export const designRenderState = pgEnum('design_render_state', designRenderStates);
+
+export const designRenders = pgTable(
+  'design_renders',
+  {
+    versionId: uuid('version_id').primaryKey(),
+    brandId: uuid('brand_id').notNull(),
+    postId: uuid('post_id').notNull(),
+    state: designRenderState('state').notNull().default('queued'),
+    s3Key: text('s3_key'),
+    width: integer('width'),
+    height: integer('height'),
+    sha256: text('sha256'),
+    failure: text('failure'),
+    attempts: integer('attempts').notNull().default(0),
+    generation: uuid('generation').notNull().defaultRandom(),
+    dispatchAt: timestamp('dispatch_at', { withTimezone: true }).notNull().defaultNow(),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'design_renders_version_fk',
+      columns: [t.brandId, t.postId, t.versionId],
+      foreignColumns: [designVersions.brandId, designVersions.postId, designVersions.id],
+    }),
+    index('design_renders_dispatch_idx')
+      .on(t.dispatchAt)
+      .where(sql`${t.state} = 'queued'`),
+    index('design_renders_lease_idx')
+      .on(t.leaseUntil)
+      .where(sql`${t.state} = 'running'`),
+    check('design_renders_attempts_check', sql`${t.attempts} between 0 and 3`),
+    check(
+      'design_renders_lease_check',
+      sql`(${t.state} = 'running') = (${t.leaseUntil} is not null)`,
+    ),
+    check('design_renders_failure_check', sql`${t.state} <> 'failed' or ${t.failure} is not null`),
+    check(
+      'design_renders_output_check',
+      sql`(${t.state} = 'succeeded' and ${t.s3Key} is not null and
+        ${t.width} is not null and ${t.width} > 0 and
+        ${t.height} is not null and ${t.height} > 0 and
+        ${t.sha256} is not null and ${t.sha256} ~ '^[0-9a-f]{64}$')
+        or (${t.state} <> 'succeeded' and ${t.s3Key} is null and
+          ${t.width} is null and ${t.height} is null and ${t.sha256} is null)`,
+    ),
   ],
 );

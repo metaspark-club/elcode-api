@@ -2,11 +2,23 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
 import type { Db, DbExecutor, Transaction } from '../db/db.js';
-import { designs, designVersions } from '../db/schema/designs.js';
+import { designRenders, designs, designVersions } from '../db/schema/designs.js';
 import { posts } from '../db/schema/posts.js';
 
 type DraftValues = Pick<DesignRow, 'captionRevisionId' | 'document'>;
 export type DesignRow = typeof designs.$inferSelect;
+export type DesignVersion = typeof designVersions.$inferSelect;
+
+const versionSummary = {
+  number: designVersions.number,
+  captionRevisionId: designVersions.captionRevisionId,
+  createdAt: designVersions.createdAt,
+  render: {
+    state: designRenders.state,
+    s3Key: designRenders.s3Key,
+    failure: designRenders.failure,
+  },
+};
 
 @Injectable()
 export class DesignsRepository {
@@ -50,20 +62,24 @@ export class DesignsRepository {
 
   listVersions(design: DesignRow, db: DbExecutor) {
     return db
-      .select({
-        number: designVersions.number,
-        captionRevisionId: designVersions.captionRevisionId,
-        createdAt: designVersions.createdAt,
-      })
+      .select(versionSummary)
       .from(designVersions)
+      .innerJoin(designRenders, eq(designRenders.versionId, designVersions.id))
       .where(this.versionScope(design))
       .orderBy(desc(designVersions.number));
   }
 
   async getVersion(design: DesignRow, number: number, db: DbExecutor = this.db) {
     const [version] = await db
-      .select()
+      .select({
+        ...versionSummary,
+        id: designVersions.id,
+        brandId: designVersions.brandId,
+        postId: designVersions.postId,
+        document: designVersions.document,
+      })
       .from(designVersions)
+      .innerJoin(designRenders, eq(designRenders.versionId, designVersions.id))
       .where(and(this.versionScope(design), eq(designVersions.number, number)));
     return version;
   }

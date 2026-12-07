@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-design-render.json",
+  "x-schema-version": 1,
+  "title": "ApiDesignRender",
+  "description": "Status of the PNG export for a frozen design version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["state", "failure"],
+  "properties": {
+    "state": { "type": "string", "enum": ["queued", "running", "succeeded", "failed"] },
+    "failure": { "type": ["string", "null"], "description": "Reason for a failed export." },
+    "download_url": {
+      "type": "string",
+      "pattern": "^https?://[^/?#]+",
+      "description": "Download URL for a successful PNG export. Expires in five minutes."
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "state": { "const": "succeeded" } } },
+      "then": { "properties": { "download_url": true }, "required": ["download_url"] },
+      "else": { "properties": { "download_url": false } }
+    },
+    {
+      "if": { "properties": { "state": { "const": "failed" } } },
+      "then": { "properties": { "failure": { "type": "string" } } },
+      "else": { "properties": { "failure": { "type": "null" } } }
+    }
+  ]
+}

@@ -141,6 +141,13 @@
       "when": 1796656806251,
       "tag": "0019_generated_assets",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796663451529,
+      "tag": "0020_design-renders",
+      "breakpoints": true
     }
   ]
 }

@@ -44,6 +44,8 @@ pnpm start:worker
 
 The worker dispatches pending outbox rows to `ai-operations` once Redis is ready and calls the mock at `AI_SERVICE_URL`. On SIGTERM or SIGINT it stops dispatching, interrupts active AI checks at their saved step, and closes its connections. Start commands and the integration and e2e scripts load `.env`. Existing environment variables take precedence.
 
+The worker host needs Playwright Chromium for PNG exports of frozen design versions. Install it with `pnpm exec playwright install chromium` using the worker account. On Linux, use `pnpm exec playwright install --with-deps chromium` to also install system dependencies. Set `RENDER_WEB_URL` to the base URL of the web app serving `/render/design`. If the setting is absent, the worker records an export failure while continuing to process other work. The integration suite also needs Chromium.
+
 Run `pnpm test:e2e` with Compose Postgres, Redis and SeaweedFS up and the bucket initialized. The suite creates its own database and queue prefix, then starts the built API, worker and mock on the host.
 
 ## Operation recovery

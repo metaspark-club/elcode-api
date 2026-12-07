@@ -862,7 +862,7 @@ export const routes: readonly ApiRoute[] = [
     operationId: 'freezeDesignVersion',
     summary: 'Freeze the current draft as the next immutable design version',
     description:
-      'The draft revision stays the same. Returns 409 REVISION_CONFLICT for a stale draft revision or 409 DESIGN_NOT_EDITABLE when the post cannot be edited.',
+      'Queues a PNG export and keeps the same draft revision. Returns 409 REVISION_CONFLICT for a stale draft revision or 409 DESIGN_NOT_EDITABLE when the post cannot be edited.',
     tag: 'Posts',
     params: postPath,
     body: designRevisionBody,
@@ -876,6 +876,16 @@ export const routes: readonly ApiRoute[] = [
     tag: 'Posts',
     params: designVersionPath,
     responses: { 200: 'api-design-version', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/versions/{number}/render',
+    operationId: 'retryDesignRender',
+    summary: 'Retry a failed PNG export',
+    description: 'Returns 409 DESIGN_RENDER_NOT_FAILED if the current render is not failed.',
+    tag: 'Posts',
+    params: designVersionPath,
+    responses: { 202: 'api-design-render', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {
     method: 'post',

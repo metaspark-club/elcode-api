@@ -68,6 +68,7 @@ const configSchema = z.object({
   AI_SERVICE_URL: serviceUrl(),
   // `content.*` operations go here when set; otherwise to AI_SERVICE_URL.
   CONTENT_AI_SERVICE_URL: serviceUrl().optional(),
+  RENDER_WEB_URL: serviceUrl().optional(),
   AI_SHARED_SECRET: nonempty,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
