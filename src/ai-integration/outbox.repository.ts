@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, asc } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, or } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
 import type { Db, DbExecutor, Transaction } from '../db/db.js';
 import { outboxEvents } from '../db/schema/ai-integration.js';
@@ -38,15 +38,42 @@ export class OutboxRepository {
       .where(and(eq(outboxEvents.operationId, operationId), eq(outboxEvents.brandId, brandId)))
       .orderBy(asc(outboxEvents.dispatchSequence));
   }
-  claimPending(limit: number, tx: Transaction) {
+  claimPending(limit: number, tx: Transaction, now = new Date()) {
     // The system dispatcher claims across brands and carries each row's brand ID into its work.
+    // A row whose enqueue failed waits until its next attempt is due (D-41).
     return tx
       .select()
       .from(outboxEvents)
-      .where(eq(outboxEvents.state, 'pending'))
+      .where(
+        and(
+          eq(outboxEvents.state, 'pending'),
+          or(isNull(outboxEvents.nextAttemptAt), lte(outboxEvents.nextAttemptAt, now)),
+        ),
+      )
       .orderBy(asc(outboxEvents.dispatchSequence))
       .limit(limit)
       .for('update', { skipLocked: true });
+  }
+  async recordFailedAttempt(
+    brandId: string,
+    id: string,
+    attempts: number,
+    nextAttemptAt: Date,
+    db: DbExecutor = this.db,
+  ) {
+    const [row] = await db
+      .update(outboxEvents)
+      .set({ attempts, nextAttemptAt, updatedAt: new Date() })
+      .where(
+        and(
+          eq(outboxEvents.id, id),
+          eq(outboxEvents.brandId, brandId),
+          eq(outboxEvents.state, 'pending'),
+        ),
+      )
+      .returning();
+    if (!row) throw new InvalidStateTransitionError();
+    return row;
   }
   async transition(
     brandId: string,

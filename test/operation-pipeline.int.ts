@@ -25,7 +25,7 @@ import { OutboxDispatcher } from '../src/ai-integration/worker/outbox-dispatcher
 import type { DispatchQueue } from '../src/ai-integration/worker/outbox-dispatcher.js';
 import { InvalidStateTransitionError } from '../src/common/errors/persistence.errors.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
-import { aiOperationDiagnostics } from '../src/db/schema/ai-integration.js';
+import { aiOperationDiagnostics, outboxEvents } from '../src/db/schema/ai-integration.js';
 import { brands } from '../src/db/schema/brands.js';
 import { EL_OS_BRAND_ID as brandA } from '../src/db/seed-data.js';
 import { IngestionRepository } from '../src/ingestion/ingestion.repository.js';
@@ -178,12 +178,78 @@ it('commits the other dispatches when a row in the middle of the batch fails', a
     expect(await outbox.listForOperation(brandA, first.id)).toMatchObject([
       { state: 'dispatched' },
     ]);
-    expect(await outbox.listForOperation(brandB, failing.id)).toMatchObject([{ state: 'pending' }]);
+    const [row] = await outbox.listForOperation(brandB, failing.id);
+    expect(row).toMatchObject({ state: 'pending', attempts: 1 });
     expect(await outbox.listForOperation(brandA, last.id)).toMatchObject([{ state: 'dispatched' }]);
     expect(logger.error).toHaveBeenCalledWith(
-      { brand_id: brandB, operation_id: failing.id, request_id: failing.requestId },
+      {
+        brand_id: brandB,
+        operation_id: failing.id,
+        request_id: failing.requestId,
+        attempt: 1,
+        next_attempt_at: row?.nextAttemptAt?.toISOString(),
+        error_name: 'Error',
+        error_code: undefined,
+      },
       'Outbox dispatch failed',
     );
+  });
+});
+
+it('backs off a failed enqueue in the database and dispatches it once it is due', async () => {
+  await db.transaction(async (existing) => {
+    await outbox.claimPending(2_147_483_647, existing);
+    const operation = (await create(brandA)).operation;
+    const add = jest
+      .fn<ReturnType<DispatchQueue['add']>, Parameters<DispatchQueue['add']>>()
+      .mockRejectedValueOnce(new Error('injected queue failure'))
+      .mockResolvedValue(undefined);
+    const logger = { info: jest.fn(), error: jest.fn() };
+    const dispatcher = new OutboxDispatcher(db, outbox, operations, { add }, logger);
+    const before = Date.now();
+    await dispatcher.dispatchBatch();
+    const [failed] = await outbox.listForOperation(brandA, operation.id);
+    expect(failed).toMatchObject({ state: 'pending', attempts: 1 });
+    expect(failed?.nextAttemptAt?.getTime()).toBeGreaterThanOrEqual(before + 1000);
+    // Not due yet: the row is not claimed again.
+    await dispatcher.dispatchBatch();
+    expect(add).toHaveBeenCalledTimes(1);
+    await db
+      .update(outboxEvents)
+      .set({ nextAttemptAt: new Date(Date.now() - 1) })
+      .where(eq(outboxEvents.operationId, operation.id));
+    await dispatcher.dispatchBatch();
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(await outbox.listForOperation(brandA, operation.id)).toMatchObject([
+      { state: 'dispatched', attempts: 1 },
+    ]);
+  });
+});
+
+it('dispatches a due row without queueing once its operation has failed at the deadline', async () => {
+  await db.transaction(async (existing) => {
+    await outbox.claimPending(2_147_483_647, existing);
+    const operation = (await create(brandA)).operation;
+    await operations.transition(brandA, operation.id, 'queued', 'failed', {
+      failureCode: 'timeout',
+      failureReason: 'The AI service did not finish in time.',
+    });
+    await db
+      .update(outboxEvents)
+      .set({ attempts: 7, nextAttemptAt: new Date(Date.now() - 1) })
+      .where(eq(outboxEvents.operationId, operation.id));
+    const add = jest.fn<ReturnType<DispatchQueue['add']>, Parameters<DispatchQueue['add']>>();
+    await new OutboxDispatcher(
+      db,
+      outbox,
+      operations,
+      { add },
+      { info: jest.fn(), error: jest.fn() },
+    ).dispatchBatch();
+    expect(add).not.toHaveBeenCalled();
+    expect(await outbox.listForOperation(brandA, operation.id)).toMatchObject([
+      { state: 'dispatched' },
+    ]);
   });
 });
 
@@ -271,6 +337,19 @@ it('commits a failure and its diagnostic together and rejects a cross-brand diag
       ),
     ),
   ).rejects.toThrow();
+});
+
+it('stores a refused request as an invalid_request diagnostic holding only the reason', async () => {
+  let { operation } = await create(brandA);
+  operation = await operations.transition(brandA, operation.id, 'queued', 'running');
+  await results.fail(operation, { code: 'internal', refused: 'source_pin_count' });
+  expect(await operations.getById(brandA, operation.id)).toMatchObject({
+    state: 'failed',
+    failureCode: 'internal',
+  });
+  expect(await diagnostics.listForOperation(brandA, operation.id, db)).toMatchObject([
+    { kind: 'invalid_request', details: { reason: 'source_pin_count' } },
+  ]);
 });
 
 it('scopes row locks, revision reads and saved progress to the operation brand', async () => {

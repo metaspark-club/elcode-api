@@ -25,7 +25,7 @@ import { ProposalsRepository } from '../proposals.repository.js';
 import { StrategyAiResultsService } from '../../strategy/strategy-ai-results.service.js';
 import type { StrategyAiResult } from '../../strategy/strategy-ai-results.service.js';
 import { isStrategyAiOperation } from '../../strategy/strategy-ai.rules.js';
-import type { ConflictResult, IngestionResult } from './operation-contract.js';
+import type { ConflictResult, IngestionResult, RequestRefusal } from './operation-contract.js';
 
 const invalidResultReason = 'The AI service returned a result that failed validation.';
 export const failureReasons = {
@@ -36,8 +36,11 @@ export const failureReasons = {
   invalid_content: invalidResultReason,
   retries_exhausted: 'The operation could not be completed after several attempts.',
 };
+/** The worker refused to send the request: its snapshot is gone or the request fails a check. */
+export type RefusedRequest = RequestRefusal | 'snapshot_missing';
 type Failure =
   | { code: 'internal' | 'timeout' | 'retries_exhausted' }
+  | { code: 'internal'; refused: RefusedRequest }
   | { code: 'ai_failed'; details: { code: string; retryable: boolean; needs_input?: string[] } }
   | {
       code: 'invalid_output' | 'invalid_content';
@@ -225,6 +228,13 @@ export class OperationResultsService {
               ? { code: failure.details.code, maxPages: this.config.INGESTION_MAX_PAGES }
               : undefined,
           ),
+          tx,
+        );
+      }
+      if ('refused' in failure) {
+        await this.diagnostics.insert(
+          brandId,
+          { operationId: id, kind: 'invalid_request', details: { reason: failure.refused } },
           tx,
         );
       }

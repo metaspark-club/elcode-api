@@ -212,11 +212,22 @@ export class OperationJobProcessor {
     const { brandId, id, attempts } = operation;
     const snapshot = await this.snapshots.getById(brandId, operation.snapshotId);
     await this.checkCancellation(run);
-    const request = snapshot && buildOperationRequest(operation, snapshot);
-    if (!snapshot || !request) {
-      await this.results.fail(operation, { code: 'internal' });
+    const built = snapshot ? buildOperationRequest(operation, snapshot) : undefined;
+    if (!snapshot || !built || 'refused' in built) {
+      const refused = built && 'refused' in built ? built.refused : 'snapshot_missing';
+      this.logger.error(
+        {
+          brand_id: brandId,
+          operation_id: id,
+          request_id: operation.requestId,
+          reason: refused,
+        },
+        'Operation request refused',
+      );
+      await this.results.fail(operation, { code: 'internal', refused });
       return;
     }
+    const { request } = built;
 
     if (!run.aiOperationId) {
       const submission = await this.call(run, (callSignal) => this.ai.submit(request, callSignal));

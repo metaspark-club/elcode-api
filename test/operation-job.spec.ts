@@ -332,6 +332,44 @@ describe('operation job lifecycle', () => {
     });
   });
 
+  it('fails a refused request as internal, naming the reason without input contents', async () => {
+    getSnapshot.mockResolvedValueOnce({
+      id: snapshotId,
+      brandId: job.brandId,
+      input,
+      inputHash: 'invalid',
+      dependsOn: [{ record_type: 'secret-record', record_id: 'secret-id', revision: 1 }],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await processor.run(job);
+    expect(ai.submit).not.toHaveBeenCalled();
+    expect(results.fail).toHaveBeenCalledWith(operation, {
+      code: 'internal',
+      refused: 'request_invalid',
+    });
+    expect(logger.error).toHaveBeenCalledWith(
+      {
+        brand_id: job.brandId,
+        operation_id: job.operationId,
+        request_id: requestId,
+        reason: 'request_invalid',
+      },
+      'Operation request refused',
+    );
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('exact echo');
+  });
+
+  it('fails as internal with snapshot_missing when the snapshot is gone', async () => {
+    getSnapshot.mockResolvedValueOnce(undefined);
+    await processor.run(job);
+    expect(ai.submit).not.toHaveBeenCalled();
+    expect(results.fail).toHaveBeenCalledWith(operation, {
+      code: 'internal',
+      refused: 'snapshot_missing',
+    });
+  });
+
   it('sanitizes unexpected database errors and leaves the running operation for the reaper', async () => {
     operations.saveRunningStep.mockRejectedValueOnce(new Error('private SQL and input'));
     await expect(processor.run(job)).rejects.toThrow('Operation job failed');

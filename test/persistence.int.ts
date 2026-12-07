@@ -101,13 +101,16 @@ it.each(edges)('persists operation %s -> %s with timestamps and side effects', a
   if (from === 'running')
     operation = await operations.transition(brandA, operation.id, 'queued', 'running');
   const nextAttemptAt = new Date(Date.now() + 5000);
+  // The insert's updated_at comes from the database clock, a transition's from the Node clock;
+  // the two can differ by a millisecond or more, so compare with Node time only.
+  const before = Date.now();
   const updated = await operations.transition(brandA, operation.id, from, to, {
     nextAttemptAt,
     failureCode: 'TEST',
     failureReason: 'Test failure',
   });
   expect(updated.state).toBe(to);
-  expect(updated.updatedAt.getTime()).toBeGreaterThanOrEqual(operation.updatedAt.getTime());
+  expect(updated.updatedAt.getTime()).toBeGreaterThanOrEqual(before);
   if (to === 'running') {
     expect(updated.attempts).toBe(1);
     expect(updated.startedAt).toBeInstanceOf(Date);

@@ -146,7 +146,10 @@ it('retries transport failures in the same run while the AI service is down', as
   expect(await read(id)).toMatchObject({ state: 'running', attempts: 1, aiOperationId: null });
   await harness.startMock();
   await succeeded(id, 1);
-});
+  // Transport retries back off 1, 2, 4, 8 s (calls at about 1, 3, 7 and 15 s). A mock that is
+  // ready just after the 7 s call is reached at 15 s, so this test takes about 14 s or about 25 s,
+  // too close to the 30 s default on a loaded machine (FIX-10).
+}, 60_000);
 
 it('fails a slow operation with a plain timeout reason and cancels it at the AI service', async () => {
   // The API owns deadline_at, so restart this empty harness with the shorter deadline.

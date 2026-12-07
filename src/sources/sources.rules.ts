@@ -17,7 +17,7 @@ const documentMimes = [
 const photoMimes = ['image/jpeg', 'image/png'] as const;
 const fontMimes = ['font/ttf', 'font/otf', 'font/woff', 'font/woff2'] as const;
 export const sourceMimes = [...documentMimes, ...photoMimes, ...fontMimes] as const;
-type SourceMime = (typeof sourceMimes)[number];
+export type SourceMime = (typeof sourceMimes)[number];
 const acceptedMimes: Record<UploadKind, readonly SourceMime[]> = {
   photo: photoMimes,
   font: fontMimes,

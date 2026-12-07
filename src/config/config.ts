@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 const url = (protocols: string[]) =>
   z.url().refine((value) => URL.canParse(value) && protocols.includes(new URL(value).protocol));
+// An AI service base URL may carry a path (a gateway mount, D-41) but no query or fragment,
+// which the client could not join with the route path.
+const serviceUrl = () =>
+  url(['http:', 'https:']).refine((value) => !value.includes('?') && !value.includes('#'));
 const nonempty = z
   .string()
   .min(1)
@@ -61,9 +65,9 @@ const configSchema = z.object({
   AWS_ACCESS_KEY_ID: nonempty,
   AWS_SECRET_ACCESS_KEY: nonempty,
   AWS_REGION: nonempty,
-  AI_SERVICE_URL: url(['http:', 'https:']),
+  AI_SERVICE_URL: serviceUrl(),
   // `content.*` operations go here when set; otherwise to AI_SERVICE_URL.
-  CONTENT_AI_SERVICE_URL: url(['http:', 'https:']).optional(),
+  CONTENT_AI_SERVICE_URL: serviceUrl().optional(),
   AI_SHARED_SECRET: nonempty,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),

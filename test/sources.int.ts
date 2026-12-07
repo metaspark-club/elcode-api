@@ -18,7 +18,7 @@ import { AbandonedUploadCleanup } from '../src/sources/abandoned-upload-cleanup.
 import { SourceStorageProvider } from '../src/sources/source-storage.provider.js';
 import { SourcesRepository } from '../src/sources/sources.repository.js';
 import { MAX_FILE_BYTES, sha256 } from '../src/sources/sources.rules.js';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { captureContractResponses } from './openapi-http.js';
 import { cleanSourceObjects, sourceTestStorage } from './source-storage.js';
 
@@ -376,6 +376,80 @@ describe('source files against real Postgres and S3', () => {
     expect(new Set(removed)).toEqual(new Set(expired.map(({ uploadKey }) => uploadKey)));
     await cleanup.sweep();
     expect(removed).toHaveLength(21);
+  });
+
+  it('reads and publishes the upload before locking the file and revision', async () => {
+    const brandId = await createBrand();
+    const created = await create(brandId);
+    const fileId = created.file.id;
+    await put(created.upload_url, pdf);
+    const db = app.get<Db>(DATABASE);
+    const storage = app.get(SourceStorageProvider);
+    // NOWAIT fails at once when another transaction holds the row lock.
+    const unlocked = () =>
+      db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select 1 from source_files where brand_id = ${brandId} and id = ${fileId} for update nowait`,
+        );
+        await tx.execute(
+          sql`select 1 from source_revisions where brand_id = ${brandId} and file_id = ${fileId} for update nowait`,
+        );
+      });
+    const checks: Promise<void>[] = [];
+    const { jest } = import.meta;
+    for (const method of ['readUpload', 'store'] as const) {
+      const original = storage[method].bind(storage) as (...args: unknown[]) => Promise<unknown>;
+      jest.spyOn(storage, method).mockImplementation(async (...args: unknown[]) => {
+        const check = unlocked();
+        checks.push(check);
+        await check;
+        return original(...args) as never;
+      });
+    }
+    try {
+      await api()
+        .post(`${revPath(`${files(brandId)}/${fileId}`, 1)}/complete`)
+        .expect(200);
+    } finally {
+      jest.restoreAllMocks();
+    }
+    expect(checks).toHaveLength(2);
+    await Promise.all(checks);
+    await assertDownload(brandId, fileId, 1, pdf);
+  });
+
+  it('removes the published copy when the revision is abandoned while it is published', async () => {
+    const brandId = await createBrand();
+    const created = await create(brandId);
+    const fileId = created.file.id;
+    const stagingKey = checkLink(created.upload_url, created.expires_in, brandId, fileId, 1);
+    await put(created.upload_url, pdf);
+    const db = app.get<Db>(DATABASE);
+    const storage = app.get(SourceStorageProvider);
+    const published: string[] = [];
+    const store = storage.store.bind(storage);
+    const { jest } = import.meta;
+    jest.spyOn(storage, 'store').mockImplementation(async (key, bytes, mime) => {
+      await store(key, bytes, mime);
+      published.push(key);
+      // The cleanup sweep abandons the revision between publishing and the locked check.
+      await db
+        .update(sourceRevisions)
+        .set({ processingState: 'abandoned' })
+        .where(and(eq(sourceRevisions.brandId, brandId), eq(sourceRevisions.fileId, fileId)));
+    });
+    try {
+      const response = await api()
+        .post(`${revPath(`${files(brandId)}/${fileId}`, 1)}/complete`)
+        .expect(409);
+      expect(response.body).toMatchObject({ error: { code: 'UPLOAD_ABANDONED' } });
+    } finally {
+      jest.restoreAllMocks();
+    }
+    expect(published).toHaveLength(1);
+    await assertRemoved(published[0] ?? '');
+    // The staging object stays for the cleanup sweep, which owns abandoned uploads.
+    expect(await storage.readUpload(stagingKey)).toEqual({ bytes: pdf });
   });
 
   it('verifies direct uploads, preserves earlier revisions, and archives and restores the file', async () => {
