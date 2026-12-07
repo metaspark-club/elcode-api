@@ -1,0 +1,12 @@
+{
+  "run": {
+    "operation_id": "019a8f00-0000-7000-8000-000000000002",
+    "kind": "rewrite",
+    "state": "succeeded",
+    "stage": "accepting",
+    "failure": null,
+    "draft_revision": 1,
+    "stale": false,
+    "result": { "asset_ids": [], "warnings": [], "needs_input": [] }
+  }
+}

@@ -3,9 +3,13 @@ import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
 import { postPath, postsPath } from '../content/posts.schemas.js';
 import { DesignAssetsService } from './design-assets.service.js';
+import { DesignAiService } from './design-ai.service.js';
 import { DesignGenerationService } from './design-generation.service.js';
 import {
   designAssetsQuery,
+  designBackgroundBody,
+  designCommentBody,
+  designRewriteBody,
   designRevisionBody,
   designVersionPath,
   generateVisualBody,
@@ -28,7 +32,51 @@ export class DesignsController {
   constructor(
     private readonly service: DesignsService,
     private readonly generation: DesignGenerationService,
+    private readonly ai: DesignAiService,
   ) {}
+
+  @Post('ai/comment')
+  @HttpCode(202)
+  comment(@Param() params: unknown, @Body() body: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.ai.start(brandId, postId, {
+      kind: 'comment',
+      ...parse(designCommentBody, body, invalidBody()),
+    });
+  }
+
+  @Post('ai/background')
+  @HttpCode(202)
+  background(@Param() params: unknown, @Body() body: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.ai.start(brandId, postId, {
+      kind: 'background',
+      ...parse(designBackgroundBody, body, invalidBody()),
+    });
+  }
+
+  @Post('ai/rewrite')
+  @HttpCode(202)
+  rewrite(@Param() params: unknown, @Body() body: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.ai.start(brandId, postId, {
+      kind: 'rewrite',
+      ...parse(designRewriteBody, body, invalidBody()),
+    });
+  }
+
+  @Get('ai/latest')
+  getAiRun(@Param() params: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.ai.get(brandId, postId);
+  }
+
+  @Post('ai/latest/cancel')
+  @HttpCode(200)
+  cancelAiRun(@Param() params: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.ai.cancel(brandId, postId);
+  }
 
   @Post('generate')
   @HttpCode(202)

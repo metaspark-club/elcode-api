@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ValidationIssue } from '@elcode-org/contracts';
+import type { ContentGeneratedAsset, ValidationIssue } from '@elcode-org/contracts';
 import type { Transaction } from '../db/db.js';
 import { CaptionsRepository } from '../content/captions.repository.js';
 import type { VisualDraftResult } from '../ai-integration/worker/operation-contract.js';
@@ -25,7 +25,7 @@ export class VisualDraftResultsService {
   async lock(brandId: string, operationId: string, tx: Transaction) {
     const run = await this.runs.byOperation(brandId, operationId, tx);
     if (!run || !(await this.captions.lockPost(brandId, run.postId, tx)))
-      throw new Error('A visual draft operation points at a missing post');
+      throw new Error('A design operation points at a missing post');
     return run;
   }
 
@@ -34,7 +34,7 @@ export class VisualDraftResultsService {
     { output, fileAssetIds }: VisualDraftResult,
     tx: Transaction,
   ): Promise<ValidationIssue | undefined> {
-    const { brandId, operationId, postId } = run;
+    const { brandId, postId } = run;
     if (output.design_document.post_id !== postId)
       return {
         path: '/design_document/post_id',
@@ -47,9 +47,17 @@ export class VisualDraftResultsService {
         message: 'referenced file assets must be eligible for this brand',
         keyword: 'semantic',
       };
+    return this.registerGenerated(run, output.generated_assets, tx);
+  }
+
+  async registerGenerated(
+    { brandId, operationId }: Run,
+    assets: ContentGeneratedAsset[],
+    tx: Transaction,
+  ): Promise<ValidationIssue | undefined> {
     const registered = await this.generated.register(
       brandId,
-      output.generated_assets.map((asset) => ({
+      assets.map((asset) => ({
         brandId,
         operationId,
         assetId: asset.asset_id,

@@ -1,0 +1,21 @@
+{
+  "run": {
+    "operation_id": "019a8f00-0000-7000-8000-000000000002",
+    "kind": "comment",
+    "state": "succeeded",
+    "stage": "accepting",
+    "failure": null,
+    "draft_revision": 1,
+    "stale": false,
+    "result": {
+      "routing": {
+        "target": "parameter",
+        "layer_id": "headline",
+        "clarifying_question": null,
+        "constraint_text": "Make the headline larger."
+      },
+      "patch": { "layer_id": "headline", "set": { "font_size": 64 } },
+      "warnings": []
+    }
+  }
+}

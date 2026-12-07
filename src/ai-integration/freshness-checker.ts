@@ -30,6 +30,7 @@ export class FreshnessChecker {
       ['package_version', context.packageVersionForShare.bind(context)],
       ['brief_revision', context.briefRevisionForShare.bind(context)],
       ['caption_revision', context.captionRevisionForShare.bind(context)],
+      ['design_revision', context.designRevisionForShare.bind(context)],
     ]);
   }
 

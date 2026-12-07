@@ -57,8 +57,7 @@ export class DesignGenerationService {
       if (!post || !caption?.approved) throw approvalRequired();
       if (context.briefRevision !== post.brief.revision)
         throw new ApiError(409, 'REVISION_CONFLICT', 'The brief has changed since it was loaded.');
-      const run = await this.runs.latest(brandId, postId, tx);
-      const previous = run && (await this.operations.getById(brandId, run.operationId, tx));
+      const previous = (await this.runs.latest(brandId, postId, tx, 'all'))?.operation;
       if (previous && running(previous.state))
         throw new ApiError(409, 'DESIGN_IN_PROGRESS', 'A design is already being generated.');
       if (!(await this.assets.allowsFilesForPosts(brandId, body.selected_asset_ids, tx)))
@@ -98,7 +97,7 @@ export class DesignGenerationService {
       async (tx) => {
         if (!(await this.posts.get(brandId, postId, tx))) throw postNotFound();
         const run = await this.runs.latest(brandId, postId, tx);
-        return { generation: run ? await this.present(brandId, run.operationId, tx) : null };
+        return { generation: run ? await this.present(brandId, run.operation.id, tx) : null };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -109,7 +108,7 @@ export class DesignGenerationService {
       if (!(await this.captions.lockPost(brandId, postId, tx))) throw postNotFound();
       const run = await this.runs.latest(brandId, postId, tx);
       if (!run) throw new ApiError(404, 'NOT_FOUND', 'Nothing to cancel');
-      const operation = await this.operations.getForUpdate(brandId, run.operationId, tx);
+      const operation = await this.operations.getForUpdate(brandId, run.operation.id, tx);
       if (!operation) throw new Error('A design generation points at a missing operation');
       if (operation.state !== 'cancelled') {
         if (!running(operation.state))

@@ -3,6 +3,8 @@ export const operationTypes = [
   'system.echo',
   'content.generate_captions',
   'content.generate_visual_draft',
+  'content.interpret_feedback',
+  'content.regenerate_background',
   'content.rewrite_caption_field',
   'ingestion.parse_document',
   'ingestion.screen_passages',

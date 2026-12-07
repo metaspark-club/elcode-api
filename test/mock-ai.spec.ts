@@ -474,17 +474,21 @@ describe('mock AI HTTP contract', () => {
   );
 
   it.each([
-    ['content.regenerate_background', 'content-regenerate-background-input'],
-    ['content.interpret_feedback', 'content-interpret-feedback-input'],
-  ] as const)('rejects %s, which the mock does not answer yet', async (type, schema) => {
-    const body = {
-      ...echoRequest(),
-      operation_type: type,
-      input: fixtures[schema]?.valid['happy-path'],
-    };
-    const rejected = error(await submit(body).expect(400), 'unsupported_operation', false);
-    expect(rejected.details).toBeUndefined();
-  });
+    ['content.regenerate_background', 'happy-path'],
+    ['content.interpret_feedback', 'happy-path'],
+    ['content.rewrite_caption_field', 'poster-layer'],
+  ] as const)(
+    'answers %s for design edits with the submitted request ID',
+    async (type, fixture) => {
+      const body = ingestionRequest(type, fixture);
+      const created = contractBody(await submit(body).expect(201), 'operation-submission');
+      now += 300;
+      expect(await status(created.operation_id)).toMatchObject({ state: 'succeeded' });
+      const completed = await result(created.operation_id);
+      expect(completed).toMatchObject({ request_id: body.request_id, operation_type: type });
+      expect(validateOperationOutput(type, completed.output)).toEqual({ valid: true });
+    },
+  );
 
   it('returns a visual draft with the request post ID and keys scoped to its operation', async () => {
     const body = ingestionRequest('content.generate_visual_draft', 'happy-path');
