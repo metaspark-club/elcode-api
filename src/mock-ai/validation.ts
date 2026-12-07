@@ -1,5 +1,9 @@
 import { validate, validateOperationInput } from '@elcode-org/contracts';
-import type { OperationRequest, SystemEchoInput } from '@elcode-org/contracts';
+import type {
+  ContentRegenerateBackgroundInput,
+  OperationRequest,
+  SystemEchoInput,
+} from '@elcode-org/contracts';
 import {
   describePhoto,
   parseDocument,
@@ -49,6 +53,24 @@ export function assertMockRequest(body: unknown): asserts body is MockRequest {
       message: 'Invalid operation input',
       retryable: false,
       details: { errors: result.errors },
+    });
+  }
+  assertDesignPin(body);
+}
+
+/** The AI service rejects a design whose version differs from its design_revision pin. */
+function assertDesignPin(request: OperationRequest) {
+  if (request.operation_type !== 'content.regenerate_background') return;
+  const { version } = (request.input as ContentRegenerateBackgroundInput).design_document;
+  if (
+    request.depends_on.some(
+      (pin) => pin.record_type === 'design_revision' && pin.revision !== version,
+    )
+  ) {
+    throw new MockAiError(422, {
+      code: 'invalid_request',
+      message: 'Design pin must match the embedded design version',
+      retryable: false,
     });
   }
 }
