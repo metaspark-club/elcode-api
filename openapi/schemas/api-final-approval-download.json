@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "api-final-approval-download.json",
+  "x-schema-version": 1,
+  "title": "ApiFinalApprovalDownload",
+  "description": "A short-lived download URL that sets Content-Disposition to attachment with the file name.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["download_url", "file_name"],
+  "properties": {
+    "download_url": { "type": "string", "pattern": "^https?://[^/?#]+" },
+    "file_name": { "type": "string", "pattern": "^[a-zA-Z0-9._-]+\\.png$" }
+  }
+}

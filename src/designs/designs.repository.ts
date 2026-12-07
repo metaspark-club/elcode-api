@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
 import type { Db, DbExecutor, Transaction } from '../db/db.js';
+import { postCaptionRevisions } from '../db/schema/captions.js';
 import { designRenders, designs, designVersions } from '../db/schema/designs.js';
 import { posts } from '../db/schema/posts.js';
 
@@ -56,7 +57,11 @@ export class DesignsRepository {
       .update(posts)
       .set({ state: 'design_editing' })
       .where(
-        and(eq(posts.brandId, brandId), eq(posts.id, postId), eq(posts.state, 'caption_approved')),
+        and(
+          eq(posts.brandId, brandId),
+          eq(posts.id, postId),
+          inArray(posts.state, ['caption_approved', 'approved']),
+        ),
       );
   }
 
@@ -70,28 +75,51 @@ export class DesignsRepository {
   }
 
   async getVersion(design: DesignRow, number: number, db: DbExecutor = this.db) {
-    const [version] = await db
+    const [version] = await this.versionWithCaption(db).where(
+      and(this.versionScope(design), eq(designVersions.number, number)),
+    );
+    return version;
+  }
+
+  async latestVersion(design: DesignRow, db: DbExecutor) {
+    const [version] = await this.versionWithCaption(db)
+      .where(this.versionScope(design))
+      .orderBy(desc(designVersions.number))
+      .limit(1);
+    return version;
+  }
+
+  private versionWithCaption(db: DbExecutor) {
+    return db
       .select({
         ...versionSummary,
         id: designVersions.id,
         brandId: designVersions.brandId,
         postId: designVersions.postId,
         document: designVersions.document,
+        captionText: postCaptionRevisions.text,
+        captionFactIds: postCaptionRevisions.factIds,
       })
       .from(designVersions)
       .innerJoin(designRenders, eq(designRenders.versionId, designVersions.id))
-      .where(and(this.versionScope(design), eq(designVersions.number, number)));
-    return version;
+      .innerJoin(
+        postCaptionRevisions,
+        and(
+          eq(postCaptionRevisions.brandId, designVersions.brandId),
+          eq(postCaptionRevisions.postId, designVersions.postId),
+          eq(postCaptionRevisions.id, designVersions.captionRevisionId),
+        ),
+      );
   }
 
-  async appendVersion(design: DesignRow, tx: Transaction) {
+  async appendVersion(design: DesignRow, captionRevisionId: string, tx: Transaction) {
     const [latest] = await tx
       .select({ number: designVersions.number })
       .from(designVersions)
       .where(this.versionScope(design))
       .orderBy(desc(designVersions.number))
       .limit(1);
-    const { brandId, postId, id: designId, document, captionRevisionId } = design;
+    const { brandId, postId, id: designId, document } = design;
     const [version] = await tx
       .insert(designVersions)
       .values({

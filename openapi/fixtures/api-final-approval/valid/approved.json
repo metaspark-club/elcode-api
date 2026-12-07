@@ -1,0 +1,23 @@
+{
+  "status": "approved",
+  "approval": {
+    "version_number": 2,
+    "caption_revision_id": "019a8f00-0000-7000-8000-000000000002",
+    "tags": ["Spring"],
+    "approved_at": "2026-12-07T12:00:00.000Z"
+  },
+  "candidate": {
+    "version_number": 2,
+    "render": {
+      "state": "succeeded",
+      "failure": null,
+      "download_url": "https://example.com/design.png"
+    },
+    "caption": {
+      "revision_id": "019a8f00-0000-7000-8000-000000000002",
+      "text": "Book a trial today."
+    },
+    "changed_text": [{ "layer_id": "headline", "text": "Book now" }]
+  },
+  "blockers": []
+}

@@ -535,7 +535,7 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
       () => db.delete(postCaptionRevisions).where(scope),
       () =>
         db.execute(
-          sql`TRUNCATE post_caption_revisions, designs, design_versions, design_renders, post_design_runs`,
+          sql`TRUNCATE post_caption_revisions, designs, design_versions, design_renders, post_design_runs, post_final_approvals`,
         ),
     ];
     for (const attempt of attempts)

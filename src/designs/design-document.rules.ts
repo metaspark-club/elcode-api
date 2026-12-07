@@ -8,6 +8,19 @@ const MAX_LAYERS = 200;
 const invalid = (message: string) => new ApiError(400, 'INVALID_DESIGN_DOCUMENT', message);
 const words = (value: string) => value.trim().replace(/\s+/gu, ' ');
 
+export function designAssetIds(document: DesignDocument) {
+  const ids = new Set<string>();
+  for (const layer of document.layers) {
+    if (layer.type === 'image') {
+      ids.add(layer.props.asset_id);
+      if (layer.props.mask_asset_id !== undefined) ids.add(layer.props.mask_asset_id);
+    }
+    if (layer.type === 'text' && layer.props.font_asset_id !== undefined)
+      ids.add(layer.props.font_asset_id);
+  }
+  return [...ids];
+}
+
 export function validateDesignDocument(input: unknown, postId: string) {
   let json: string;
   try {
@@ -35,23 +48,19 @@ export function validateDesignDocument(input: unknown, postId: string) {
     throw invalid('The design must have exactly one background, as its first layer.');
 
   const layerIds = new Set<string>();
-  const assetIds = new Set<string>();
   for (const layer of document.layers) {
     if (layerIds.has(layer.id)) throw invalid('Layer IDs must be unique.');
     layerIds.add(layer.id);
     if (layer.type === 'image') {
-      const { asset_id, mask_asset_id, crop } = layer.props;
-      assetIds.add(asset_id);
-      if (mask_asset_id !== undefined) assetIds.add(mask_asset_id);
+      const { crop } = layer.props;
       if (crop && (crop.x + crop.w > 1 || crop.y + crop.h > 1))
         throw invalid('Image crops must stay within the image.');
     }
     if (layer.type === 'text') {
-      const { font_asset_id, lines, text } = layer.props;
-      if (font_asset_id !== undefined) assetIds.add(font_asset_id);
+      const { lines, text } = layer.props;
       if (lines && words(lines.join(' ')) !== words(text))
         throw invalid('Text lines must contain the same words in the same order as the text.');
     }
   }
-  return { document, assetIds: [...assetIds] };
+  return { document, assetIds: designAssetIds(document) };
 }

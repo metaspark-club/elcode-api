@@ -1,0 +1,8 @@
+{
+  "status": "none",
+  "approval": null,
+  "candidate": null,
+  "blockers": [
+    { "code": "NO_VERSION", "message": "Save a design version before approving this post." }
+  ]
+}

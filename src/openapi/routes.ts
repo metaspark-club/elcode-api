@@ -18,6 +18,7 @@ import {
   generateVisualBody,
   saveDesignDraftBody,
 } from '../designs/designs.schemas.js';
+import { finalApprovalBody } from '../designs/final-approval.schemas.js';
 import {
   confirmEvidenceBody,
   evidenceDecisionBody,
@@ -850,7 +851,7 @@ export const routes: readonly ApiRoute[] = [
     operationId: 'saveDesignDraft',
     summary: 'Save the design draft and advance its revision',
     description:
-      'Accepts a format 2 design document up to 200 layers and 512 KB (524,288 UTF-8 bytes). Returns 409 REVISION_CONFLICT for a stale draft revision and 409 DESIGN_NOT_EDITABLE when the post is outside caption approval or design editing.',
+      'Accepts a format 2 design document up to 200 layers and 512 KB (524,288 UTF-8 bytes). Saving cancels any final approval and keeps caption approval. Returns 409 REVISION_CONFLICT for a stale draft revision and 409 DESIGN_NOT_EDITABLE when the post does not allow design editing.',
     tag: 'Posts',
     params: postPath,
     body: saveDesignDraftBody,
@@ -898,6 +899,42 @@ export const routes: readonly ApiRoute[] = [
     params: designVersionPath,
     body: designRevisionBody,
     responses: { 200: 'api-design-draft', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}/final-approval',
+    operationId: 'getFinalApproval',
+    summary: 'Read the final approval, saved design, caption and approval blockers',
+    tag: 'Posts',
+    params: postPath,
+    responses: { 200: 'api-final-approval', ...parserErrors, 404: 'api-error' },
+  },
+  {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/final-approval',
+    operationId: 'approveFinalPost',
+    summary: 'Approve the saved post and add it to the library with its tags',
+    description:
+      'Both checks must be true and each added or edited text layer must be acknowledged. Returns 409 with an approval blocker code or REVISION_CONFLICT for a stale version or caption. Missing layer acknowledgements return 400 UNACKNOWLEDGED_LAYER.',
+    tag: 'Posts',
+    params: postPath,
+    body: finalApprovalBody,
+    responses: { 200: 'api-final-approval', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
+    method: 'get',
+    path: '/brands/{brandId}/posts/{postId}/final-approval/download',
+    operationId: 'downloadFinalPost',
+    summary: 'Get a short-lived attachment URL for the approved PNG',
+    description: 'Returns 409 FINAL_APPROVAL_REQUIRED when the post has no active final approval.',
+    tag: 'Posts',
+    params: postPath,
+    responses: {
+      200: 'api-final-approval-download',
+      ...parserErrors,
+      404: 'api-error',
+      409: 'api-error',
+    },
   },
   {
     method: 'get',

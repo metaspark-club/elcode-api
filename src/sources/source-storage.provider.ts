@@ -41,12 +41,15 @@ export class SourceStorageProvider implements OnModuleDestroy {
     });
   }
 
-  downloadUrl(key: string, mime: string, expiresIn = LINK_EXPIRY_SECONDS): Promise<string> {
+  downloadUrl(key: string, mime: string, expiresIn = LINK_EXPIRY_SECONDS, fileName?: string) {
+    const disposition = fileName
+      ? `attachment; filename="${fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}"`
+      : 'attachment';
     return getSignedUrl(
       this.client,
       new GetObjectCommand({
         ...this.object(key),
-        ResponseContentDisposition: 'attachment',
+        ResponseContentDisposition: disposition,
         ResponseContentType: mime,
       }),
       { expiresIn },
