@@ -6,11 +6,12 @@
   "description": "An immutable snapshot of a post's design and the caption it was made for.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["number", "document", "caption_revision_id", "created_at"],
+  "required": ["number", "document", "caption_revision_id", "created_at", "render"],
   "properties": {
     "number": { "type": "integer", "minimum": 1 },
     "document": { "$ref": "design-document.json" },
     "caption_revision_id": { "$ref": "uuid.json" },
-    "created_at": { "type": "string", "format": "date-time" }
+    "created_at": { "type": "string", "format": "date-time" },
+    "render": { "$ref": "api-design-render.json" }
   }
 }

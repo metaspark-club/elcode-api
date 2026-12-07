@@ -53,8 +53,12 @@ export class SourceStorageProvider implements OnModuleDestroy {
     );
   }
 
-  async readUpload(key: string): Promise<{ bytes: Buffer } | { error: 'missing' | 'limit' }> {
-    const signal = AbortSignal.timeout(storageTimeoutMs);
+  async readUpload(
+    key: string,
+    deadline?: AbortSignal,
+  ): Promise<{ bytes: Buffer } | { error: 'missing' | 'limit' }> {
+    const timeout = AbortSignal.timeout(storageTimeoutMs);
+    const signal = deadline ? AbortSignal.any([deadline, timeout]) : timeout;
     try {
       const { Body, ContentLength } = await this.client.send(
         new GetObjectCommand(this.object(key)),
@@ -83,7 +87,8 @@ export class SourceStorageProvider implements OnModuleDestroy {
     }
   }
 
-  async store(key: string, bytes: Buffer, mime: string): Promise<void> {
+  async store(key: string, bytes: Buffer, mime: string, deadline?: AbortSignal): Promise<void> {
+    const timeout = AbortSignal.timeout(storageTimeoutMs);
     await this.client.send(
       new PutObjectCommand({
         ...this.object(key),
@@ -91,7 +96,7 @@ export class SourceStorageProvider implements OnModuleDestroy {
         ContentType: mime,
         ContentDisposition: 'attachment',
       }),
-      { abortSignal: AbortSignal.timeout(storageTimeoutMs) },
+      { abortSignal: deadline ? AbortSignal.any([deadline, timeout]) : timeout },
     );
   }
 

@@ -4,23 +4,15 @@ import type { PostState } from '../content/brief.rules.js';
 import { CaptionsRepository } from '../content/captions.repository.js';
 import { DATABASE } from '../db/db.js';
 import type { Db, DbExecutor, Transaction } from '../db/db.js';
+import { SourceStorageProvider } from '../sources/source-storage.provider.js';
 import { DESIGN_ASSET_RESOLVER } from './design-asset-resolver.js';
 import type { DesignAssetResolver } from './design-asset-resolver.js';
 import { validateDesignDocument } from './design-document.rules.js';
+import { DesignRendersRepository } from './design-renders.repository.js';
 import { DesignsRepository } from './designs.repository.js';
 import type { DesignRow } from './designs.repository.js';
 
-function versionSummary(row: { number: number; captionRevisionId: string; createdAt: Date }) {
-  return {
-    number: row.number,
-    caption_revision_id: row.captionRevisionId,
-    created_at: row.createdAt.toISOString(),
-  };
-}
-
-function versionResponse(row: Parameters<typeof versionSummary>[0] & Pick<DesignRow, 'document'>) {
-  return { ...versionSummary(row), document: row.document };
-}
+type VersionSummary = Awaited<ReturnType<DesignsRepository['listVersions']>>[number];
 
 function requireDesignEditing(state: PostState) {
   if (state !== 'caption_approved' && state !== 'design_editing')
@@ -38,6 +30,8 @@ export class DesignsService {
     private readonly designs: DesignsRepository,
     private readonly captions: CaptionsRepository,
     @Inject(DESIGN_ASSET_RESOLVER) private readonly assets: DesignAssetResolver,
+    private readonly renders: DesignRendersRepository,
+    private readonly storage: SourceStorageProvider,
   ) {}
 
   get(brandId: string, postId: string) {
@@ -61,15 +55,29 @@ export class DesignsService {
   }
 
   freezeVersion(brandId: string, postId: string, expectedRevision: number) {
-    return this.edit(brandId, postId, expectedRevision, async (draft, tx) =>
-      versionResponse(await this.designs.appendVersion(draft, tx)),
-    );
+    return this.edit(brandId, postId, expectedRevision, async (draft, tx) => {
+      const version = await this.designs.appendVersion(draft, tx);
+      const render = await this.renders.enqueue(version, tx);
+      if (!render) throw new Error('Design render insert did not return a row');
+      return { ...(await this.versionSummary({ ...version, render })), document: version.document };
+    });
   }
 
   async getVersion(brandId: string, postId: string, number: number) {
-    return versionResponse(
-      await this.requireVersion(await this.requireDesign(brandId, postId), number),
-    );
+    const version = await this.requireVersion(await this.requireDesign(brandId, postId), number);
+    return { ...(await this.versionSummary(version)), document: version.document };
+  }
+
+  async retryRender(brandId: string, postId: string, number: number) {
+    const version = await this.requireVersion(await this.requireDesign(brandId, postId), number);
+    const render = await this.renders.retry(version);
+    if (!render)
+      throw new ApiError(
+        409,
+        'DESIGN_RENDER_NOT_FAILED',
+        'Only failed design renders can be retried.',
+      );
+    return this.presentRender(render);
   }
 
   restoreVersion(brandId: string, postId: string, number: number, expectedRevision: number) {
@@ -164,7 +172,26 @@ export class DesignsService {
       document: draft.document,
       caption_revision_id: draft.captionRevisionId,
       caption_changed: !caption?.approved || caption.id !== draft.captionRevisionId,
-      versions: versions.map(versionSummary),
+      versions: await Promise.all(versions.map((version) => this.versionSummary(version))),
+    };
+  }
+
+  private async versionSummary(row: VersionSummary) {
+    return {
+      number: row.number,
+      caption_revision_id: row.captionRevisionId,
+      created_at: row.createdAt.toISOString(),
+      render: await this.presentRender(row.render),
+    };
+  }
+
+  private async presentRender({ state, failure, s3Key }: VersionSummary['render']) {
+    return {
+      state,
+      failure: state === 'failed' ? failure : null,
+      ...(state === 'succeeded' && s3Key
+        ? { download_url: await this.storage.downloadUrl(s3Key, 'image/png') }
+        : {}),
     };
   }
 }

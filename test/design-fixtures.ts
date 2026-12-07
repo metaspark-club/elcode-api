@@ -4,10 +4,14 @@ import { ContextRepository } from '../src/context/context.repository.js';
 import type { Db } from '../src/db/db.js';
 import { SourceFileDesignAssetResolver } from '../src/designs/design-asset-resolver.js';
 import { DesignRunsRepository } from '../src/designs/design-runs.repository.js';
+import { DesignRendersRepository } from '../src/designs/design-renders.repository.js';
 import { DesignsRepository } from '../src/designs/designs.repository.js';
 import { DesignsService } from '../src/designs/designs.service.js';
 import { GeneratedAssetsRepository } from '../src/designs/generated-assets.repository.js';
 import { VisualDraftResultsService } from '../src/designs/visual-draft-results.service.js';
+import { SourceStorageProvider } from '../src/sources/source-storage.provider.js';
+import { parseConfig } from '../src/config/config.js';
+import { validEnv } from './fixtures.js';
 
 export function visualDraftResults(db: Db) {
   const captions = new CaptionsRepository(db);
@@ -19,7 +23,14 @@ export function visualDraftResults(db: Db) {
     assets,
     new GeneratedAssetsRepository(assets),
     designs,
-    new DesignsService(db, designs, captions, assets),
+    new DesignsService(
+      db,
+      designs,
+      captions,
+      assets,
+      new DesignRendersRepository(db),
+      new SourceStorageProvider(parseConfig(validEnv)),
+    ),
   );
 }
 

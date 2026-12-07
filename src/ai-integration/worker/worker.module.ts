@@ -25,6 +25,14 @@ import { AiIntegrationModule } from '../ai-integration.module.js';
 import { FreshnessChecker } from '../freshness-checker.js';
 import { OperationDiagnosticsRepository } from '../operation-diagnostics.repository.js';
 import { AiServiceClient } from './ai-service.client.js';
+import { DesignRenderProcessor } from './design-render.processor.js';
+import { DesignRenderQueue } from './design-render.queue.js';
+import {
+  ChromiumDesignRenderer,
+  DESIGN_RENDERER,
+  launchChromium,
+  RENDER_BROWSER,
+} from './design-renderer.js';
 import { OperationJobProcessor } from './operation-job.processor.js';
 import { OperationQueue } from './operation-queue.js';
 import { OperationResultsService } from './operation-results.service.js';
@@ -51,6 +59,9 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     AiServiceClient,
     BrandBatchesRepository,
     BrandBatchSettler,
+    ChromiumDesignRenderer,
+    DesignRenderProcessor,
+    DesignRenderQueue,
     FreshnessChecker,
     FollowUpBatchSweep,
     IngestionProgressService,
@@ -66,6 +77,8 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     SourceStorageProvider,
     SourcesRepository,
     VisualDraftResultsService,
+    { provide: DESIGN_RENDERER, useExisting: ChromiumDesignRenderer },
+    { provide: RENDER_BROWSER, useValue: launchChromium },
     { provide: OPERATION_QUEUE, useExisting: OperationQueue },
   ],
 })

@@ -2,6 +2,7 @@ import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-ap
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from 'nestjs-pino';
+import { DesignRenderQueue } from './ai-integration/worker/design-render.queue.js';
 import { OperationQueue } from './ai-integration/worker/operation-queue.js';
 import { OutboxDispatcher } from './ai-integration/worker/outbox-dispatcher.js';
 import { OperationReaper } from './ai-integration/worker/operation-reaper.js';
@@ -29,6 +30,7 @@ async function main(): Promise<void> {
   const reaper = app.get(OperationReaper);
   const cleanup = app.get(AbandonedUploadCleanup);
   const queue = app.get(OperationQueue);
+  const renderQueue = app.get(DesignRenderQueue);
   const batchSettler = app.get(BrandBatchSettler);
   const conflicts = app.get(ConflictsService);
   const followUps = app.get(FollowUpBatchSweep);
@@ -40,7 +42,13 @@ async function main(): Promise<void> {
     queue.stopProcessing();
     logger.log({ signal }, 'Worker stopping');
     try {
-      await Promise.all([dispatcher.stop(), reaper.stop(), cleanup.stop(), batchSettler.stop()]);
+      await Promise.all([
+        dispatcher.stop(),
+        reaper.stop(),
+        cleanup.stop(),
+        batchSettler.stop(),
+        renderQueue.close(),
+      ]);
     } finally {
       try {
         await queue.close();
@@ -59,6 +67,7 @@ async function main(): Promise<void> {
     });
   }
   if ((await queue.start()) && !lifecycle.stopping) {
+    renderQueue.start();
     dispatcher.start();
     reaper.start();
     cleanup.start();

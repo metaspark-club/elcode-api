@@ -19,6 +19,20 @@ const fileIds = (ids: readonly string[]) => [
   ...new Set(ids.flatMap((id) => fileAssetId.exec(id)?.[1] ?? [])),
 ];
 
+function generatedMime(key: string) {
+  if (/\.jpe?g$/i.test(key)) return 'image/jpeg';
+  if (/\.webp$/i.test(key)) return 'image/webp';
+  return 'image/png';
+}
+
+export interface RenderAsset {
+  assetId: string;
+  s3Key: string;
+  mimeType: string;
+  width: number | null;
+  height: number | null;
+}
+
 @Injectable()
 export class SourceFileDesignAssetResolver implements DesignAssetResolver {
   constructor(
@@ -61,6 +75,39 @@ export class SourceFileDesignAssetResolver implements DesignAssetResolver {
       .select()
       .from(generatedAssets)
       .where(and(eq(generatedAssets.brandId, brandId), inArray(generatedAssets.assetId, ids)));
+  }
+
+  async generatedImages(brandId: string, ids: readonly string[], db: DbExecutor = this.db) {
+    const rows = await this.generated(brandId, ids, db);
+    return rows.map((row) => ({ ...row, mimeType: generatedMime(row.s3Key) }));
+  }
+
+  assetsForRender(brandId: string, ids: readonly string[]): Promise<RenderAsset[]> {
+    return this.db.transaction(
+      async (tx) => {
+        const files = await this.context.currentFileRevisions(brandId, fileIds(ids), tx);
+        const uploads = files.flatMap((row) =>
+          row.s3Key && row.mimeType && isEligibleForPosts(row, row.usage)
+            ? [
+                {
+                  assetId: assetId(row.fileId),
+                  s3Key: row.s3Key,
+                  mimeType: row.mimeType,
+                  width: null,
+                  height: null,
+                },
+              ]
+            : [],
+        );
+        const generated = await this.generatedImages(
+          brandId,
+          ids.filter((id) => !fileAssetId.test(id)),
+          tx,
+        );
+        return [...uploads, ...generated];
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
   }
 
   async uploads(brandId: string, ids: readonly string[]) {

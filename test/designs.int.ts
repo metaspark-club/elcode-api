@@ -1,11 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
+import { crc32, deflateSync } from 'node:zlib';
 import type { DesignDocument } from '@elcode-org/contracts';
 import type { INestApplication } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Express } from 'express';
 import request from 'supertest';
 import { z } from 'zod';
+import { DesignRenderProcessor } from '../src/ai-integration/worker/design-render.processor.js';
+import { DesignRenderQueue } from '../src/ai-integration/worker/design-render.queue.js';
 import { createHttpApp } from '../src/bootstrap.js';
 import { parseConfig } from '../src/config/config.js';
 import { CaptionsRepository } from '../src/content/captions.repository.js';
@@ -13,15 +16,43 @@ import { BrandsRepository } from '../src/db/brands.repository.js';
 import { databaseErrorCode } from '../src/db/database-error.js';
 import { DATABASE } from '../src/db/db.js';
 import type { Db } from '../src/db/db.js';
-import { sourceFiles } from '../src/db/schema/sources.js';
+import { designRenders } from '../src/db/schema/designs.js';
+import { sourceUsageDecisions } from '../src/db/schema/source-usage.js';
+import { sourceFiles, sourceRevisions } from '../src/db/schema/sources.js';
 import { strategyPackageVersions } from '../src/db/schema/strategy.js';
 import { MAX_DESIGN_DOCUMENT_BYTES } from '../src/designs/design-document.rules.js';
+import { SourceFileDesignAssetResolver } from '../src/designs/design-asset-resolver.js';
+import { DesignRendersRepository } from '../src/designs/design-renders.repository.js';
 import { DesignsService } from '../src/designs/designs.service.js';
+import { SourceStorageProvider } from '../src/sources/source-storage.provider.js';
 import { designBackground, designDocument, designText } from './design-fixtures.js';
+import { poll } from './e2e/harness.js';
 import { captureContractResponses } from './openapi-http.js';
 
 const postResponse = z.object({ id: z.uuid(), state: z.string() });
 const versionResponse = z.object({ number: z.number(), created_at: z.string() });
+const { jest } = import.meta;
+
+function blankPng(width: number, height: number) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  const chunk = (type: string, data: Buffer) => {
+    const payload = Buffer.concat([Buffer.from(type), data]);
+    const bytes = Buffer.alloc(data.length + 12);
+    bytes.writeUInt32BE(data.length);
+    payload.copy(bytes, 4);
+    bytes.writeUInt32BE(crc32(payload), bytes.length - 4);
+    return bytes;
+  };
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.alloc((width + 1) * height))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 function expectError(code: string) {
   return ({ body }: { body: unknown }) => {
@@ -130,6 +161,7 @@ describe('design drafts and versions against the real database', () => {
       document: edited,
       caption_revision_id: captionRevisionId,
       created_at,
+      render: { state: 'queued', failure: null },
     });
 
     const newest = { ...document, tokens_ref: 'edit_two' };
@@ -170,8 +202,14 @@ describe('design drafts and versions against the real database', () => {
           number: 2,
           caption_revision_id: captionRevisionId,
           created_at: versionResponse.parse(second.body).created_at,
+          render: { state: 'queued', failure: null },
         },
-        { number: 1, caption_revision_id: captionRevisionId, created_at },
+        {
+          number: 1,
+          caption_revision_id: captionRevisionId,
+          created_at,
+          render: { state: 'queued', failure: null },
+        },
       ],
     });
     await http()
@@ -206,12 +244,137 @@ describe('design drafts and versions against the real database', () => {
     for (const statement of [
       sql`update design_versions set number = 2 where post_id = ${postId}`,
       sql`delete from design_versions where post_id = ${postId}`,
-      sql`truncate design_versions`,
+      sql`truncate design_versions, design_renders`,
     ]) {
       await expect(db.execute(statement).catch(databaseErrorCode)).resolves.toBe('55000');
     }
     await http().get(`${path}/versions/1`).expect(200);
   });
+
+  it('recovers a lost enqueue, rechecks consent, then exports the retried version', async () => {
+    const { path, brandId, postId, photo, create } = await setup();
+    const fileId = photo.slice('asset_'.length);
+    const s3Key = `brands/${brandId}/files/${fileId}/render-source.png`;
+    await db.insert(sourceRevisions).values({
+      brandId,
+      fileId,
+      revision: 1,
+      originalFilename: 'photo.png',
+      mimeType: 'image/png',
+      sizeBytes: 100,
+      sha256: '0'.repeat(64),
+      uploadKey: `${s3Key}.upload`,
+      s3Key,
+      processingState: 'stored',
+    });
+    await db.update(sourceFiles).set({ currentRevision: 1 }).where(eq(sourceFiles.id, fileId));
+    await db.insert(sourceUsageDecisions).values({
+      brandId,
+      fileId,
+      sourceRevision: 1,
+      revision: 1,
+      decision: 'use_in_posts',
+      rightsConfirmed: true,
+      peoplePresent: false,
+    });
+    const usage = (decision: 'do_not_use' | 'use_in_posts') =>
+      db
+        .update(sourceUsageDecisions)
+        .set({ decision })
+        .where(eq(sourceUsageDecisions.fileId, fileId));
+
+    await create();
+    const version = `${path}/versions/1`;
+    await http().post(`${path}/versions`).send({ expected_revision: 1 }).expect(201);
+    await http()
+      .post(`${version}/render`)
+      .expect(409)
+      .expect(expectError('DESIGN_RENDER_NOT_FAILED'));
+    await usage('do_not_use');
+    const renders = app.get(DesignRendersRepository);
+    const read = async () => {
+      const [row] = await db.select().from(designRenders).where(eq(designRenders.postId, postId));
+      if (!row) throw new Error('Expected a render row');
+      return row;
+    };
+    const queued = await read();
+    // Reserve without sending to Redis, like a process exiting between the two operations.
+    expect(await renders.reserveDispatch()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ versionId: queued.versionId })]),
+    );
+    await db
+      .update(designRenders)
+      .set({ dispatchAt: new Date(0) })
+      .where(eq(designRenders.versionId, queued.versionId));
+
+    const bytes = blankPng(1080, 1350);
+    const renderer = { render: jest.fn(() => Promise.resolve(bytes)) };
+    const config = parseConfig({ ...process.env, RENDER_WEB_URL: 'http://render.example.test' });
+    const storage = app.get(SourceStorageProvider);
+    const processor = new DesignRenderProcessor(
+      config,
+      renders,
+      app.get(SourceFileDesignAssetResolver),
+      renderer,
+      storage,
+    );
+    const queue = new DesignRenderQueue(config, renders, processor, { error: () => undefined });
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const pngKey = `renders/${brandId}/${postId}/1-${sha256}.png`;
+    queue.start();
+    try {
+      const failed = await poll(read, (row) => row.state === 'failed', 7_000);
+      expect(failed.attempts).toBe(3);
+      const failure = 'A design asset is unavailable or no longer eligible for posts.';
+      await http()
+        .get(version)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ render: { state: 'failed', failure } });
+        });
+      await usage('use_in_posts');
+      await http().post(`${version}/render`).expect(202, { state: 'queued', failure: null });
+      const succeeded = await poll(read, (row) => row.state === 'succeeded', 7_000);
+      expect(succeeded).toMatchObject({
+        attempts: 1,
+        failure: null,
+        width: 1080,
+        height: 1350,
+        sha256,
+        s3Key: pngKey,
+      });
+      expect(renderer.render).toHaveBeenCalledWith(
+        expect.objectContaining({ post_id: postId }),
+        [expect.objectContaining({ assetId: photo, s3Key })],
+        expect.any(AbortSignal),
+      );
+      await expect(storage.readUpload(pngKey)).resolves.toEqual({ bytes });
+      const signedRender = {
+        state: 'succeeded',
+        failure: null,
+        download_url: expect.any(String) as unknown,
+      };
+      await http()
+        .get(version)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ render: signedRender });
+        });
+      await http()
+        .get(path)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ versions: [{ number: 1, render: signedRender }] });
+        });
+      await http()
+        .post(`${version}/render`)
+        .expect(409)
+        .expect(expectError('DESIGN_RENDER_NOT_FAILED'));
+    } finally {
+      await queue.close();
+      await storage.remove(pngKey);
+    }
+  }, 20_000);
 
   it('rejects cross-brand posts on every route and at proposal creation', async () => {
     const { path, postId, captionRevisionId, document, create } = await setup();
@@ -223,6 +386,7 @@ describe('design drafts and versions against the real database', () => {
     await http().put(`${otherPath}/draft`).send({ expected_revision: 1, document }).expect(404);
     await http().post(`${otherPath}/versions`).send({ expected_revision: 1 }).expect(404);
     await http().get(`${otherPath}/versions/1`).expect(404);
+    await http().post(`${otherPath}/versions/1/render`).expect(404);
     await http().post(`${otherPath}/versions/1/restore`).send({ expected_revision: 1 }).expect(404);
     await expect(
       designs.createFromProposal(otherBrand, postId, captionRevisionId, document),

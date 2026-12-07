@@ -2,6 +2,7 @@
   "number": 0,
   "caption_revision_id": "019a8f00-0000-7000-8000-000000000003",
   "created_at": "2026-12-07T10:00:00.000Z",
+  "render": { "state": "queued", "failure": null },
   "document": {
     "schema_version": 2,
     "post_id": "019a8f00-0000-7000-8000-000000000002",

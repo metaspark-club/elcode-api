@@ -80,6 +80,13 @@ export class DesignsController {
     return this.service.getVersion(brandId, postId, number);
   }
 
+  @Post('versions/:number/render')
+  @HttpCode(202)
+  retryRender(@Param() params: unknown) {
+    const { brandId, postId, number } = parse(designVersionPath, params, missingVersion());
+    return this.service.retryRender(brandId, postId, number);
+  }
+
   @Post('versions/:number/restore')
   @HttpCode(200)
   restoreVersion(@Param() params: unknown, @Body() body: unknown) {

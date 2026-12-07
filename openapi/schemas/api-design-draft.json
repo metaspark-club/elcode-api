@@ -21,13 +21,14 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["number", "caption_revision_id", "created_at"],
+        "required": ["number", "caption_revision_id", "created_at", "render"],
         "properties": {
           "number": { "$ref": "api-design-version.json#/properties/number" },
           "caption_revision_id": {
             "$ref": "api-design-version.json#/properties/caption_revision_id"
           },
-          "created_at": { "$ref": "api-design-version.json#/properties/created_at" }
+          "created_at": { "$ref": "api-design-version.json#/properties/created_at" },
+          "render": { "$ref": "api-design-render.json" }
         }
       }
     }
