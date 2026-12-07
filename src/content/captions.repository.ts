@@ -85,6 +85,31 @@ export class CaptionsRepository {
     return row;
   }
 
+  /**
+   * The post's caption, with `approved` true only when its latest revision is approved and was
+   * saved for the post's current brief. Every reader that reports or relies on approval uses this.
+   */
+  async currentCaption(brandId: string, postId: string, db: DbExecutor = this.db) {
+    const [row] = await db
+      .select({ caption: postCaptionRevisions, briefRevision: posts.currentBriefRevision })
+      .from(postCaptionRevisions)
+      .innerJoin(
+        posts,
+        and(
+          eq(posts.id, postCaptionRevisions.postId),
+          eq(posts.brandId, postCaptionRevisions.brandId),
+        ),
+      )
+      .where(
+        and(eq(postCaptionRevisions.brandId, brandId), eq(postCaptionRevisions.postId, postId)),
+      )
+      .orderBy(desc(postCaptionRevisions.revision))
+      .limit(1);
+    if (!row) return undefined;
+    const { caption, briefRevision } = row;
+    return { ...caption, approved: caption.approved && caption.briefRevision === briefRevision };
+  }
+
   /** Appends the next revision and moves the post to the matching state. */
   async append(
     brandId: string,

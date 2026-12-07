@@ -4,6 +4,7 @@ import { validate } from '@elcode-org/contracts';
 import { PinoLogger } from 'nestjs-pino';
 import { ApiError } from '../common/errors/api.error.js';
 import { BrandsRepository } from '../db/brands.repository.js';
+import type { DbExecutor } from '../db/db.js';
 import { WorkspaceSettingsRepository } from '../db/workspace-settings.repository.js';
 import { PostsRepository } from '../content/posts.repository.js';
 import { factSourceLocator } from '../knowledge/fact-source.js';
@@ -61,6 +62,9 @@ function locatorText(locator: {
   ].filter((part) => part !== undefined);
   return parts.length > 0 ? parts.join(' · ') : 'source file';
 }
+
+/** A canonical UUID, as fact IDs are stored: a fact ID that doesn't match names no fact. */
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Builds the context snapshot for a post's current brief revision (D-35). Reads only the
@@ -128,22 +132,31 @@ export class ContextBuilder {
     };
   }
 
-  /** The statements of those facts that are no longer eligible for posts (D-37). */
-  async ineligibleStatements(brandId: string, factIds: readonly string[]): Promise<string[]> {
+  /**
+   * The statements of those facts that are no longer eligible for posts (D-37). A fact ID that
+   * isn't a UUID can't name a stored fact, so it counts as ineligible without a query.
+   */
+  async ineligibleStatements(
+    brandId: string,
+    factIds: readonly string[],
+    db?: DbExecutor,
+  ): Promise<string[]> {
     if (factIds.length === 0) return [];
-    const eligible = new Set((await this.eligibleFacts(brandId)).map((fact) => fact.factId));
+    const eligible = new Set((await this.eligibleFacts(brandId, db)).map((fact) => fact.factId));
     const missing = factIds.filter((id) => !eligible.has(id));
     return Promise.all(
-      missing.map(
-        async (id) => (await this.facts.getForDisplay(brandId, id))?.statement ?? 'A deleted fact',
+      missing.map(async (id) =>
+        uuidPattern.test(id)
+          ? ((await this.facts.getForDisplay(brandId, id, db))?.statement ?? 'A deleted fact')
+          : "A fact that can't be found",
       ),
     );
   }
 
   /** Facts eligible for posts today (D-13, D-23, D-31), today in the workspace timezone. */
-  private async eligibleFacts(brandId: string): Promise<SnapshotFact[]> {
-    const today = await this.settings.today(this.clock.now());
-    const rows = (await this.facts.listForDisplay(brandId, 'confirmed')).filter((row) =>
+  private async eligibleFacts(brandId: string, db?: DbExecutor): Promise<SnapshotFact[]> {
+    const today = await this.settings.today(this.clock.now(), db);
+    const rows = (await this.facts.listForDisplay(brandId, 'confirmed', db)).filter((row) =>
       isFactEligible(row, today, row.sourceAllowsPosts),
     );
     const locators = new Map(
@@ -154,6 +167,7 @@ export class ContextBuilder {
       [...locators.values()].flatMap((locator) =>
         locator ? [locator.source_revision_id.toLowerCase()] : [],
       ),
+      db,
     );
     return rows.flatMap((row) => {
       const fact = this.snapshotFact(row, locators.get(row.id), files);

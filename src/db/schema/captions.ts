@@ -11,6 +11,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { aiOperations } from './ai-integration.js';
 import { brands } from './brands.js';
 import { primaryId } from './columns.js';
 import { posts } from './posts.js';
@@ -40,12 +41,18 @@ export const postCaptionRuns = pgTable(
       columns: [t.postId, t.brandId],
       foreignColumns: [posts.id, posts.brandId],
     }),
+    foreignKey({
+      name: 'post_caption_runs_operation_fk',
+      columns: [t.operationId, t.brandId],
+      foreignColumns: [aiOperations.id, aiOperations.brandId],
+    }),
   ],
 );
 
 /**
- * Append-only caption text. The latest revision is the post's caption; approving appends an
- * approved copy, so an approval always names exact text and any later edit cancels it.
+ * Append-only caption text; the database rejects changes to stored rows. The latest revision is
+ * the post's caption; approving appends an approved copy, so an approval always names exact
+ * text and any later edit cancels it.
  */
 export const postCaptionRevisions = pgTable(
   'post_caption_revisions',
@@ -95,6 +102,11 @@ export const postCaptionRewrites = pgTable(
       name: 'post_caption_rewrites_post_fk',
       columns: [t.postId, t.brandId],
       foreignColumns: [posts.id, posts.brandId],
+    }),
+    foreignKey({
+      name: 'post_caption_rewrites_operation_fk',
+      columns: [t.operationId, t.brandId],
+      foreignColumns: [aiOperations.id, aiOperations.brandId],
     }),
     check('post_caption_rewrites_field_role_check', sql`${t.fieldRole} in ('hook', 'cta')`),
   ],
