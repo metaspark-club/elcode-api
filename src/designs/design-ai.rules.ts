@@ -133,6 +133,24 @@ export function checkFeedbackResult(
   };
 }
 
+/**
+ * The AI service does not echo a text layer's stored line breaks. The returned overlays are never
+ * saved, so missing `lines` is not a change; different `lines` still is.
+ */
+function withoutDroppedLines(
+  original: DesignDocument['layers'],
+  returned: DesignDocument['layers'],
+) {
+  return original.map((layer, index) => {
+    const echoed = returned[index];
+    if (!('lines' in layer.props) || (echoed && 'lines' in echoed.props)) return layer;
+    const props = Object.fromEntries(
+      Object.entries(layer.props).filter(([key]) => key !== 'lines'),
+    );
+    return { ...layer, props };
+  });
+}
+
 export function checkBackgroundResult(
   document: DesignDocument,
   output: ContentRegenerateBackgroundOutput,
@@ -150,7 +168,7 @@ export function checkBackgroundResult(
   const { layers, ...fields } = checked.document;
   if (
     !isDeepStrictEqual(fields, originalFields) ||
-    !isDeepStrictEqual(layers.slice(1), originalLayers.slice(1))
+    !isDeepStrictEqual(layers.slice(1), withoutDroppedLines(originalLayers, layers).slice(1))
   )
     return { issue: issue('/design_document', 'only the background layer may change') };
 
