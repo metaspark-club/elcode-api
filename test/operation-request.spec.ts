@@ -1,6 +1,6 @@
 import { fixtures } from '@elcode-org/contracts';
 import type { OperationRequest } from '@elcode-org/contracts';
-import { buildOperationRequest } from '../src/ai-integration/worker/operation-contract.js';
+import { buildOperationRequest } from './operation-handlers.js';
 import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
 import type { Dependency, Json } from '../src/ai-integration/input-hash.js';
 import { generateCaptions } from '../src/content/caption.rules.js';

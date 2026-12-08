@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { freshnessChecker } from './operation-handlers.js';
+import type { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { fixtures, validate } from '@elcode-org/contracts';
@@ -7,7 +9,6 @@ import { eq } from 'drizzle-orm';
 import type { Express } from 'express';
 import request from 'supertest';
 import { z } from 'zod';
-import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import { createHttpApp } from '../src/bootstrap.js';
 import { parseConfig } from '../src/config/config.js';
 import { ContextRepository } from '../src/context/context.repository.js';
@@ -257,7 +258,7 @@ describe('context builder against the real database', () => {
     await app.init();
     db = app.get<Db>(DATABASE);
     brands = app.get(BrandsRepository);
-    freshness = new FreshnessChecker(
+    freshness = freshnessChecker(
       new BrandsRepository(db),
       new IngestionRepository(db),
       new ConflictsRepository(db),

@@ -1,4 +1,5 @@
 import { visualDraftResults } from './design-fixtures.js';
+import { freshnessChecker, operationHandlers } from './operation-handlers.js';
 import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { parseConfig } from '../src/config/config.js';
 import { validEnv } from './fixtures.js';
@@ -10,7 +11,6 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
-import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import { ContextRepository } from '../src/context/context.repository.js';
 import type { Dependency } from '../src/ai-integration/input-hash.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
@@ -44,35 +44,37 @@ const proposals = new ProposalsRepository(db);
 const diagnostics = new OperationDiagnosticsRepository();
 const creator = new AiOperationsService(db, new InputSnapshotsRepository(db), operations, outbox);
 const ingestion = new IngestionRepository(db);
-const results = new OperationResultsService(
-  db,
-  operations,
-  proposals,
-  diagnostics,
-  new FreshnessChecker(
-    brandsRepository,
-    ingestion,
-    new ConflictsRepository(db),
-    new ContextRepository(db),
-  ),
-  ingestion,
-  new IngestionProgressService(ingestion, creator, diagnostics, parseConfig(validEnv)),
-  parseConfig(validEnv),
-  new ConflictsService(
+const handlers = operationHandlers(parseConfig(validEnv), {
+  ingestion: ingestion,
+  progress: new IngestionProgressService(ingestion, creator, diagnostics, parseConfig(validEnv)),
+  conflicts: new ConflictsService(
     db,
     parseConfig(validEnv),
     brandsRepository,
     new ConflictsRepository(db),
     creator,
   ),
-  followUpGeneration(db, parseConfig(validEnv), creator, ingestion),
-  new StrategyAiResultsService(
+  followUps: followUpGeneration(db, parseConfig(validEnv), creator, ingestion),
+  strategy: new StrategyAiResultsService(
     brandsRepository,
     new StrategyAnswersRepository(db),
     new StrategyAiRepository(db),
     new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
-  visualDraftResults(db),
+  visuals: visualDraftResults(db),
+});
+const results = new OperationResultsService(
+  db,
+  operations,
+  proposals,
+  diagnostics,
+  freshnessChecker(
+    brandsRepository,
+    ingestion,
+    new ConflictsRepository(db),
+    new ContextRepository(db),
+  ),
+  handlers,
 );
 
 const brandB = randomUUID();

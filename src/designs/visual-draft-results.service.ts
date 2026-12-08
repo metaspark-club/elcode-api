@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { ContentGeneratedAsset, ValidationIssue } from '@elcode-org/contracts';
 import type { Transaction } from '../db/db.js';
 import { CaptionsRepository } from '../content/captions.repository.js';
-import type { VisualDraftResult } from '../ai-integration/worker/operation-contract.js';
+import type { VisualDraftResult } from './design-operation.handlers.js';
 import { SourceFileDesignAssetResolver } from './design-asset-resolver.js';
 import { DesignRunsRepository } from './design-runs.repository.js';
 import { DesignsRepository } from './designs.repository.js';

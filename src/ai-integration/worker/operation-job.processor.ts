@@ -4,11 +4,6 @@ import { PinoLogger } from 'nestjs-pino';
 import { InvalidStateTransitionError } from '../../common/errors/persistence.errors.js';
 import { APP_CONFIG } from '../../config/config.js';
 import type { AppConfig } from '../../config/config.js';
-import {
-  describePhoto,
-  isProcessingOperation,
-  parseDocument,
-} from '../../ingestion/ingestion.rules.js';
 import { AiOperationsRepository } from '../ai-operations.repository.js';
 import type { AiOperation } from '../ai-operations.repository.js';
 import { InputSnapshotsRepository } from '../input-snapshots.repository.js';
@@ -20,6 +15,7 @@ import {
 } from './ai-service.client.js';
 import { needsInputItems } from './needs-input.js';
 import { buildOperationRequest, validateResult } from './operation-contract.js';
+import { OperationHandlerRegistry } from './operation-handler.js';
 import { OperationRecoveryService } from './operation-recovery.service.js';
 import { OperationResultsService } from './operation-results.service.js';
 import {
@@ -67,6 +63,7 @@ export class OperationJobProcessor {
     private readonly logger: PinoLogger,
     private readonly recovery: OperationRecoveryService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly handlers: OperationHandlerRegistry,
   ) {}
 
   stop() {
@@ -212,7 +209,8 @@ export class OperationJobProcessor {
     const { brandId, id, attempts } = operation;
     const snapshot = await this.snapshots.getById(brandId, operation.snapshotId);
     await this.checkCancellation(run);
-    const built = snapshot ? buildOperationRequest(operation, snapshot) : undefined;
+    const handler = this.handlers.get(operation.type);
+    const built = snapshot ? buildOperationRequest(handler, operation, snapshot) : undefined;
     if (!snapshot || !built || 'refused' in built) {
       const refused = built && 'refused' in built ? built.refused : 'snapshot_missing';
       this.logger.error(
@@ -241,8 +239,7 @@ export class OperationJobProcessor {
       );
     }
     signal.throwIfAborted();
-    if (operation.type === parseDocument || operation.type === describePhoto)
-      await this.results.markAnalysing(operation);
+    await handler?.afterSubmit?.(operation);
     await this.operations.saveRunningStep(brandId, id, { step: 'checking' }, attempts);
     if (!(await this.checkStatus(run, run.aiOperationId))) return;
 
@@ -254,7 +251,7 @@ export class OperationJobProcessor {
       true,
     );
     signal.throwIfAborted();
-    const result = validateResult(envelope, request, aiOperationId, built.feedbackDesign);
+    const result = validateResult(handler, envelope, request, aiOperationId, built.context);
     if (!result.valid) {
       await this.results.fail(operation, result);
       return;
@@ -263,7 +260,7 @@ export class OperationJobProcessor {
       await this.operations.saveRunningStep(brandId, id, { step: 'accepting' }, attempts);
     } catch (error) {
       // An ingestion result already fetched at cancellation is still recorded as stale by accept.
-      if (!(error instanceof InvalidStateTransitionError) || !isProcessingOperation(operation.type))
+      if (!(error instanceof InvalidStateTransitionError) || !handler?.acceptsLateCancelledResult)
         throw error;
     }
     signal.throwIfAborted();

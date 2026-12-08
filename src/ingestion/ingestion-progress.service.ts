@@ -10,7 +10,7 @@ import { AiOperationsService } from '../ai-integration/ai-operations.service.js'
 import type { Dependency } from '../ai-integration/input-hash.js';
 import { OperationDiagnosticsRepository } from '../ai-integration/operation-diagnostics.repository.js';
 import { diagnosticOutput } from '../ai-integration/worker/operation-contract.js';
-import type { IngestionResult } from '../ai-integration/worker/operation-contract.js';
+import type { IngestionResult } from './ingestion-operation.handler.js';
 import { APP_CONFIG } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import type { Transaction } from '../db/db.js';

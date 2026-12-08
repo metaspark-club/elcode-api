@@ -1,4 +1,5 @@
 import { visualDraftResults } from './design-fixtures.js';
+import { freshnessChecker, operationHandlers } from './operation-handlers.js';
 import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
@@ -10,7 +11,6 @@ import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.
 import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
 import { ProposalsRepository } from '../src/ai-integration/proposals.repository.js';
 import { OperationDiagnosticsRepository } from '../src/ai-integration/operation-diagnostics.repository.js';
-import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import { ContextRepository } from '../src/context/context.repository.js';
 import { OperationRecoveryRepository } from '../src/ai-integration/worker/operation-recovery.repository.js';
 import { OperationRecoveryService } from '../src/ai-integration/worker/operation-recovery.service.js';
@@ -42,27 +42,34 @@ const claims = new OperationRecoveryRepository();
 const proposals = new ProposalsRepository(db);
 const brands = new BrandsRepository(db);
 const ingestion = new IngestionRepository(db);
-const recovery = new OperationRecoveryService(db, operations, outbox, ingestion);
 const creator = new AiOperationsService(db, new InputSnapshotsRepository(db), operations, outbox);
-const results = new OperationResultsService(
-  db,
-  operations,
-  proposals,
-  new OperationDiagnosticsRepository(),
-  new FreshnessChecker(brands, ingestion, new ConflictsRepository(db), new ContextRepository(db)),
-  ingestion,
-  new IngestionProgressService(ingestion, creator, new OperationDiagnosticsRepository(), config),
-  config,
-  new ConflictsService(db, config, brands, new ConflictsRepository(db), creator),
-  followUpGeneration(db, config, creator, ingestion),
-  new StrategyAiResultsService(
+const handlers = operationHandlers(config, {
+  ingestion: ingestion,
+  progress: new IngestionProgressService(
+    ingestion,
+    creator,
+    new OperationDiagnosticsRepository(),
+    config,
+  ),
+  conflicts: new ConflictsService(db, config, brands, new ConflictsRepository(db), creator),
+  followUps: followUpGeneration(db, config, creator, ingestion),
+  strategy: new StrategyAiResultsService(
     brands,
     new StrategyAnswersRepository(db),
     new StrategyAiRepository(db),
     new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
-  visualDraftResults(db),
+  visuals: visualDraftResults(db),
+});
+const results = new OperationResultsService(
+  db,
+  operations,
+  proposals,
+  new OperationDiagnosticsRepository(),
+  freshnessChecker(brands, ingestion, new ConflictsRepository(db), new ContextRepository(db)),
+  handlers,
 );
+const recovery = new OperationRecoveryService(db, operations, outbox, handlers);
 
 const brandB = randomUUID();
 const accepted = {

@@ -5,11 +5,8 @@ import {
   AiServiceError,
   AiTransportError,
 } from '../src/ai-integration/worker/ai-service.client.js';
-import {
-  buildOperationRequest,
-  validateResult,
-  validateResultEnvelope,
-} from '../src/ai-integration/worker/operation-contract.js';
+import { validateResultEnvelope } from '../src/ai-integration/worker/operation-contract.js';
+import { buildOperationRequest, validateResult } from './operation-handlers.js';
 import {
   INITIAL_STATUS_BACKOFF_MS,
   nextStatusBackoff,

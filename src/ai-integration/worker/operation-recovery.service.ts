@@ -1,12 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE } from '../../db/db.js';
 import type { Db, Transaction } from '../../db/db.js';
-import { IngestionRepository } from '../../ingestion/ingestion.repository.js';
-import { isProcessingOperation, processingFailure } from '../../ingestion/ingestion.rules.js';
 import { AiOperationsRepository } from '../ai-operations.repository.js';
 import type { AiOperation } from '../ai-operations.repository.js';
 import { OutboxRepository } from '../outbox.repository.js';
-import { failureReasons } from './operation-results.service.js';
+import { failureReasons, OperationHandlerRegistry } from './operation-handler.js';
 import { MAX_OPERATION_ATTEMPTS } from './recovery-policy.js';
 
 @Injectable()
@@ -15,7 +13,7 @@ export class OperationRecoveryService {
     @Inject(DATABASE) private readonly db: Db,
     private readonly operations: AiOperationsRepository,
     private readonly outbox: OutboxRepository,
-    private readonly ingestion: IngestionRepository,
+    private readonly handlers: OperationHandlerRegistry,
   ) {}
 
   requeue(
@@ -74,13 +72,7 @@ export class OperationRecoveryService {
       },
       tx,
     );
-    if (isProcessingOperation(operation.type))
-      await this.ingestion.finish(
-        operation.brandId,
-        operation.id,
-        processingFailure(operation.type, failureReasons[code]),
-        tx,
-      );
+    await this.handlers.get(operation.type)?.onFailed?.(operation, { code }, tx);
     return updated;
   }
 }

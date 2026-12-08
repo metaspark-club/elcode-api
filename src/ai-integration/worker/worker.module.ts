@@ -1,4 +1,29 @@
 import { Module } from '@nestjs/common';
+import {
+  CaptionFieldRewriteHandler,
+  captionsHandler,
+  LAYER_REWRITE_HANDLER,
+} from '../../content/caption-operation.handler.js';
+import { contextFreshness } from '../../context/context-freshness.js';
+import { ContextRepository } from '../../context/context.repository.js';
+import { brandFreshness } from '../../db/brand-freshness.js';
+import { BrandsRepository } from '../../db/brands.repository.js';
+import {
+  DesignAiOperationHandler,
+  PosterTextOperationHandler,
+  VisualDraftOperationHandler,
+} from '../../designs/design-operation.handlers.js';
+import { ingestionFreshness } from '../../ingestion/ingestion-freshness.js';
+import { IngestionOperationHandler } from '../../ingestion/ingestion-operation.handler.js';
+import { IngestionRepository } from '../../ingestion/ingestion.repository.js';
+import { ConflictDetectionOperationHandler } from '../../knowledge/conflict-detection-operation.handler.js';
+import { ConflictsRepository } from '../../knowledge/conflicts.repository.js';
+import { FollowUpOperationHandler } from '../../knowledge/follow-up-operation.handler.js';
+import { knowledgeFreshness } from '../../knowledge/knowledge-freshness.js';
+import { StrategyAiOperationHandler } from '../../strategy/strategy-ai-operation.handler.js';
+import { echoHandler } from './echo.handler.js';
+import { OperationHandlerRegistry } from './operation-handler.js';
+import type { AnyOperationHandler } from './operation-handler.js';
 import type { DynamicModule } from '@nestjs/common';
 import { ConfigModule } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/config.js';
@@ -62,7 +87,6 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     ChromiumDesignRenderer,
     DesignRenderProcessor,
     DesignRenderQueue,
-    FreshnessChecker,
     FollowUpBatchSweep,
     IngestionProgressService,
     StrategyAiResultsService,
@@ -77,6 +101,47 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     SourceStorageProvider,
     SourcesRepository,
     VisualDraftResultsService,
+    // Every operation handler, in one list (D-45). A type claimed twice stops startup.
+    CaptionFieldRewriteHandler,
+    ConflictDetectionOperationHandler,
+    DesignAiOperationHandler,
+    FollowUpOperationHandler,
+    IngestionOperationHandler,
+    PosterTextOperationHandler,
+    StrategyAiOperationHandler,
+    VisualDraftOperationHandler,
+    { provide: LAYER_REWRITE_HANDLER, useExisting: PosterTextOperationHandler },
+    {
+      provide: OperationHandlerRegistry,
+      useFactory: (...handlers: AnyOperationHandler[]) =>
+        new OperationHandlerRegistry([echoHandler, captionsHandler, ...handlers]),
+      inject: [
+        CaptionFieldRewriteHandler,
+        ConflictDetectionOperationHandler,
+        DesignAiOperationHandler,
+        FollowUpOperationHandler,
+        IngestionOperationHandler,
+        StrategyAiOperationHandler,
+        VisualDraftOperationHandler,
+      ],
+    },
+    // Freshness resolvers, registered by the modules that own each record type (D-19, D-45).
+    {
+      provide: FreshnessChecker,
+      useFactory: (
+        brands: BrandsRepository,
+        ingestion: IngestionRepository,
+        conflicts: ConflictsRepository,
+        context: ContextRepository,
+      ) =>
+        new FreshnessChecker([
+          brandFreshness(brands),
+          ingestionFreshness(ingestion),
+          knowledgeFreshness(conflicts),
+          contextFreshness(context),
+        ]),
+      inject: [BrandsRepository, IngestionRepository, ConflictsRepository, ContextRepository],
+    },
     { provide: DESIGN_RENDERER, useExisting: ChromiumDesignRenderer },
     { provide: RENDER_BROWSER, useValue: launchChromium },
     { provide: OPERATION_QUEUE, useExisting: OperationQueue },
