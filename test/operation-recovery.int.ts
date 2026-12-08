@@ -60,6 +60,7 @@ const handlers = operationHandlers(config, {
     new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
   ),
   visuals: visualDraftResults(db),
+  context: new ContextRepository(db),
 });
 const results = new OperationResultsService(
   db,

@@ -15,6 +15,7 @@ import {
   designAssetsQuery,
   designBackgroundBody,
   designCommentBody,
+  designRemoveBackgroundBody,
   designRewriteBody,
   designRevisionBody,
   designVersionPath,
@@ -824,12 +825,24 @@ export const routes: readonly ApiRoute[] = [
     responses: { 202: 'api-design-ai-run', ...parserErrors, 404: 'api-error', 409: 'api-error' },
   },
   {
+    method: 'post',
+    path: '/brands/{brandId}/posts/{postId}/design/ai/remove-background',
+    operationId: 'removeDesignPhotoBackground',
+    summary: 'Generate a cut-out mask for a saved design photo layer',
+    description:
+      'The layer must reference a stored brand photo eligible for posts. Returns 409 for an outdated draft, a caption that requires approval, or an active AI design request. Apply the completed run’s mask_asset_id to the layer using the draft endpoint.',
+    tag: 'Posts',
+    params: postPath,
+    body: designRemoveBackgroundBody,
+    responses: { 202: 'api-design-ai-run', ...parserErrors, 404: 'api-error', 409: 'api-error' },
+  },
+  {
     method: 'get',
     path: '/brands/{brandId}/posts/{postId}/design/ai/latest',
     operationId: 'getLatestDesignAiRun',
     summary: 'Read the latest AI design edit run',
     description:
-      'A result can be stale if the draft or approved caption has changed since the request.',
+      'A result can be stale if the draft or approved caption has changed since the request, or if a cut-out’s source photo has changed or is no longer eligible for posts.',
     tag: 'Posts',
     params: postPath,
     responses: { 200: 'api-design-ai-run', ...parserErrors, 404: 'api-error' },

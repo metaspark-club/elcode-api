@@ -41,7 +41,17 @@ export type RequestRefusal =
   | 'statement_not_pinned'
   | 'source_pin_count'
   | 'source_pin_mismatch'
+  | 'source_photo_unavailable'
   | 'answer_pins_mismatch';
+
+/**
+ * Data a run loads for its request that the snapshot must not hold, such as storage keys. The
+ * pipeline passes `data` to `buildInput` and fails a response that echoes any of `secrets`.
+ */
+export interface RequestTransport {
+  data: unknown;
+  secrets: readonly string[];
+}
 
 /** The request input a handler built, and what it keeps for validating this run's result. */
 export type BuiltInput<C> = { input: unknown; context: C } | { refused: RequestRefusal };
@@ -100,8 +110,12 @@ export interface AcceptContext {
 /** The pure part of a handler: building the request and validating the result. */
 export interface OperationContract<C = undefined, V extends ValidResult = ValidResult> {
   readonly types: readonly string[];
-  /** Builds the request input before the envelope is checked. */
-  buildInput(operation: OperationIdentity, snapshot: SnapshotContents): BuiltInput<C>;
+  /** Builds the request input before the envelope is checked; `transport` is `loadTransport`'s data. */
+  buildInput(
+    operation: OperationIdentity,
+    snapshot: SnapshotContents,
+    transport?: unknown,
+  ): BuiltInput<C>;
   /** Checks the request once its envelope is valid. */
   checkRequest?(
     request: OperationRequest,
@@ -123,6 +137,12 @@ export interface OperationHandler<
   V extends ValidResult = ValidResult,
   L = undefined,
 > extends OperationContract<C, V> {
+  /** Loads the run's transport data; `resumed` is true once the AI service has the request. */
+  loadTransport?(
+    operation: AiOperation,
+    snapshot: SnapshotContents,
+    resumed: boolean,
+  ): Promise<RequestTransport>;
   /** Runs after the AI service accepted the request. */
   afterSubmit?(operation: AiOperation): Promise<unknown>;
   /** The worker may still accept a result fetched just before the operation was cancelled. */
@@ -160,8 +180,8 @@ export class ContractHandler<C, V extends ValidResult> {
     this.types = contract.types;
   }
 
-  buildInput(operation: OperationIdentity, snapshot: SnapshotContents) {
-    return this.contract.buildInput(operation, snapshot);
+  buildInput(operation: OperationIdentity, snapshot: SnapshotContents, transport?: unknown) {
+    return this.contract.buildInput(operation, snapshot, transport);
   }
 
   checkRequest(request: OperationRequest, snapshot: SnapshotContents, context: C) {

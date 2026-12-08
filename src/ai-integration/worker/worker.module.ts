@@ -9,6 +9,7 @@ import { ContextRepository } from '../../context/context.repository.js';
 import { brandFreshness } from '../../db/brand-freshness.js';
 import { BrandsRepository } from '../../db/brands.repository.js';
 import {
+  CutoutOperationHandler,
   DesignAiOperationHandler,
   PosterTextOperationHandler,
   VisualDraftOperationHandler,
@@ -104,6 +105,7 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     // Every operation handler, in one list (D-45). A type claimed twice stops startup.
     CaptionFieldRewriteHandler,
     ConflictDetectionOperationHandler,
+    CutoutOperationHandler,
     DesignAiOperationHandler,
     FollowUpOperationHandler,
     IngestionOperationHandler,
@@ -118,6 +120,7 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
       inject: [
         CaptionFieldRewriteHandler,
         ConflictDetectionOperationHandler,
+        CutoutOperationHandler,
         DesignAiOperationHandler,
         FollowUpOperationHandler,
         IngestionOperationHandler,

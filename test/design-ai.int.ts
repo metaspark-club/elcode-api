@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Server } from 'node:http';
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
+import { fixtures } from '@elcode-org/contracts';
+import type { IngestionDescribePhotoOutput } from '@elcode-org/contracts';
 import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-application-context-options.interface.js';
 import { NestFactory } from '@nestjs/core';
 import { eq } from 'drizzle-orm';
@@ -12,8 +14,16 @@ import { createHttpApp } from '../src/bootstrap.js';
 import { parseConfig } from '../src/config/config.js';
 import { DATABASE } from '../src/db/db.js';
 import type { Db } from '../src/db/db.js';
+import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
+import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
+import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import { generatedAssets } from '../src/db/schema/designs.js';
+import { ingestionJobs, photoDescriptions } from '../src/db/schema/ingestion.js';
+import { sourceUsageDecisions } from '../src/db/schema/source-usage.js';
+import { sourceFiles, sourceRevisions } from '../src/db/schema/sources.js';
 import { strategyPackageVersions } from '../src/db/schema/strategy.js';
+import { SourceFileDesignAssetResolver } from '../src/designs/design-asset-resolver.js';
+import { designAssetIds, validateDesignDocument } from '../src/designs/design-document.rules.js';
 import { createMockAiApp } from '../src/mock-ai/bootstrap.js';
 import { parseMockAiConfig } from '../src/mock-ai/config.js';
 import { poll } from './e2e/harness.js';
@@ -90,8 +100,71 @@ const draft = z.object({
   }),
 });
 
-async function designAiPost() {
+async function addPhoto(brandId: string) {
+  const fileId = randomUUID();
+  const s3Key = `brands/${brandId}/files/${fileId}/photo.png`;
+  await db
+    .insert(sourceFiles)
+    .values({ id: fileId, brandId, name: 'Photo', kind: 'photo', currentRevision: 1 });
+  const [photo] = await db
+    .insert(sourceRevisions)
+    .values({
+      brandId,
+      fileId,
+      revision: 1,
+      originalFilename: 'photo.png',
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      sha256: 'a'.repeat(64),
+      uploadKey: randomUUID(),
+      s3Key,
+      processingState: 'stored',
+    })
+    .returning();
+  if (!photo || !api) throw new Error('Expected a stored photo');
+  await db.insert(sourceUsageDecisions).values({
+    brandId,
+    fileId,
+    sourceRevision: 1,
+    revision: 1,
+    decision: 'use_in_posts',
+    rightsConfirmed: true,
+    peoplePresent: false,
+  });
+  const creator = api.get(AiOperationsService);
+  const operation = await db.transaction(async (tx) =>
+    creator.createInTransaction(
+      brandId,
+      {
+        type: 'ingestion.describe_photo',
+        requestId: randomUUID(),
+        input: {},
+        dependsOn: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      tx,
+    ),
+  );
+  await db.insert(ingestionJobs).values({
+    brandId,
+    fileId,
+    revision: 1,
+    operationId: operation.id,
+    state: 'ready_for_review',
+    step: 'describe_photo',
+  });
+  const output = fixtures['ingestion-describe-photo-output']?.valid[
+    'happy-path'
+  ] as IngestionDescribePhotoOutput;
+  await db
+    .insert(photoDescriptions)
+    .values({ brandId, fileId, revision: 1, operationId: operation.id, output });
+  return { fileId, revisionId: photo.id, assetId: `asset_${fileId}`, s3Key };
+}
+
+async function designAiPost(withCutout = false) {
   const brand = await createBrand();
+  const photo = withCutout ? await addPhoto(brand) : undefined;
   await db.insert(strategyPackageVersions).values({
     brandId: brand,
     number: 1,
@@ -121,7 +194,14 @@ async function designAiPost() {
     .object({ generation: runSchema })
     .parse(
       await contractBody(
-        await request('/design/generate', postJson({ background_mode: 'solid' })),
+        await request(
+          '/design/generate',
+          postJson(
+            withCutout
+              ? { background_mode: 'generate', template_preference: 'template_cutout_hero_v1' }
+              : { background_mode: 'solid' },
+          ),
+        ),
         202,
         'api-design-generation',
       ),
@@ -135,7 +215,7 @@ async function designAiPost() {
   const readAi = async () =>
     aiResult.parse(await contractBody(await request('/design/ai/latest'), 200, 'api-design-ai-run'))
       .run;
-  const startAi = async (kind: string, body: object) => {
+  const startAi = async (kind: string, body: object, dispatch = true) => {
     const { run } = aiResult.parse(
       await contractBody(
         await request(`/design/ai/${kind}`, postJson(body)),
@@ -144,7 +224,7 @@ async function designAiPost() {
       ),
     );
     if (!run) throw new Error('Expected a started design edit run');
-    jobs.push(processor.run({ brandId: brand, operationId: run.operation_id }));
+    if (dispatch) jobs.push(processor.run({ brandId: brand, operationId: run.operation_id }));
     return run;
   };
   const finishAi = () =>
@@ -154,10 +234,111 @@ async function designAiPost() {
       ...postJson({ expected_revision: revision, document }),
       method: 'PUT',
     });
-  return { brand, postId, request, read, design, saveCaption, save, startAi, readAi, finishAi };
+  return {
+    brand,
+    postId,
+    request,
+    read,
+    design,
+    saveCaption,
+    save,
+    startAi,
+    readAi,
+    finishAi,
+    photo,
+    generation,
+  };
 }
 
 describe('AI design editing', () => {
+  it('accepts a generated cut-out and registers a new mask for the web to apply', async () => {
+    const visual = await designAiPost(true);
+    const original = await visual.design();
+    const layer = original.document.layers.find(({ role }) => role === 'cutout');
+    if (!api || !visual.photo || !layer)
+      throw new Error('Expected the photo and its cut-out layer');
+    const photo = visual.photo;
+    expect(layer.props).toMatchObject({
+      asset_id: photo.assetId,
+      mask_asset_id: expect.any(String) as unknown,
+    });
+    const resolver = api.get(SourceFileDesignAssetResolver);
+    const render = async () => {
+      const { document } = validateDesignDocument((await visual.design()).document, visual.postId);
+      return resolver.assetsForRender(visual.brand, designAssetIds(document));
+    };
+    expect(await render()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ assetId: photo.assetId, mimeType: 'image/png' }),
+        expect.objectContaining({ assetId: layer.props.mask_asset_id, mimeType: 'image/png' }),
+      ]),
+    );
+    const start = await visual.startAi('remove-background', {
+      draft_revision: 1,
+      layer_id: layer.id,
+    });
+    const done = await visual.finishAi();
+    expect(done).toMatchObject({
+      kind: 'remove_background',
+      state: 'succeeded',
+      stale: false,
+      result: {
+        layer_id: layer.id,
+        mask_asset_id: expect.any(String) as unknown,
+        warnings: expect.any(Array) as unknown,
+      },
+    });
+    const { mask_asset_id } = z.object({ mask_asset_id: z.string() }).parse(done?.result);
+    const operations = api.get(AiOperationsRepository);
+    const snapshots = api.get(InputSnapshotsRepository);
+    for (const id of [visual.generation.operation_id, start.operation_id]) {
+      const operation = await operations.getById(visual.brand, id);
+      if (!operation) throw new Error('Expected an AI operation');
+      const snapshot = await snapshots.getById(visual.brand, operation.snapshotId);
+      expect(snapshot?.dependsOn).toContainEqual({
+        record_type: 'source_revision',
+        record_id: photo.revisionId,
+        revision: 1,
+      });
+      expect(JSON.stringify(snapshot)).not.toContain(photo.s3Key);
+    }
+    expect(await visual.design()).toEqual(original);
+    layer.props.mask_asset_id = mask_asset_id;
+    expect((await visual.save(1, original.document)).status).toBe(200);
+    const resolved = (await render()).find(({ assetId }) => assetId === mask_asset_id);
+    expect(resolved?.s3Key).toMatch(`generated/${visual.brand}/cutouts/`);
+    expect(resolved?.mimeType).toBe('image/png');
+    expect(JSON.stringify(done)).not.toContain(photo.s3Key);
+    expect(JSON.stringify(done)).not.toContain('s3_key');
+    expect(await visual.readAi()).toMatchObject({ stale: true, result: null });
+  });
+
+  it('rejects a non-photo layer and a photo whose usage has been revoked', async () => {
+    const visual = await designAiPost(true);
+    const original = await visual.design();
+    const layer = original.document.layers.find(({ role }) => role === 'cutout');
+    const headline = original.document.layers.find(({ role }) => role === 'headline');
+    if (!visual.photo || !layer || !headline) throw new Error('Expected a photo and headline');
+    const remove = '/design/ai/remove-background';
+    const input = { draft_revision: 1, layer_id: layer.id };
+    expect(
+      await contractBody(
+        await visual.request(remove, postJson({ ...input, layer_id: headline.id })),
+        400,
+        'api-error',
+      ),
+    ).toMatchObject({ error: { code: 'REMOVE_BACKGROUND_TARGET_INVALID' } });
+    const run = await visual.startAi('remove-background', input, false);
+    await db
+      .update(sourceUsageDecisions)
+      .set({ decision: 'do_not_use' })
+      .where(eq(sourceUsageDecisions.fileId, visual.photo.fileId));
+    await processor.run({ brandId: visual.brand, operationId: run.operation_id });
+    expect(await visual.finishAi()).toMatchObject({ state: 'failed', stale: true, result: null });
+    expect(
+      await contractBody(await visual.request(remove, postJson(input)), 400, 'api-error'),
+    ).toMatchObject({ error: { code: 'REMOVE_BACKGROUND_TARGET_INVALID' } });
+  });
   it('routes each kind of comment and drops a patch on a locked layer', async () => {
     const visual = await designAiPost();
     const original = await visual.design();

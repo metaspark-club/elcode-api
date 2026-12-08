@@ -22,10 +22,12 @@ import {
   captionsHandler,
 } from '../src/content/caption-operation.handler.js';
 import { contextFreshness } from '../src/context/context-freshness.js';
-import type { ContextRepository } from '../src/context/context.repository.js';
+import type { ContextRepository, FileRevisionForPosts } from '../src/context/context.repository.js';
 import { brandFreshness } from '../src/db/brand-freshness.js';
 import type { BrandsRepository } from '../src/db/brands.repository.js';
 import {
+  CutoutOperationHandler,
+  cutoutContract,
   DesignAiOperationHandler,
   designEditContract,
   PosterTextOperationHandler,
@@ -66,15 +68,27 @@ export const operationContracts = new OperationRegistry<AnyOperationContract>([
   captionFieldRewriteContract(posterTextContract),
   visualDraftContract,
   designEditContract,
+  cutoutContract,
   ingestionContract,
   conflictDetectionContract,
   followUpContract,
   strategyAiContract,
 ]);
 
-/** Builds a request through the registered contract for the operation's type. */
-export function buildOperationRequest(operation: OperationIdentity, snapshot: SnapshotContents) {
-  return buildRequest(operationContracts.get(operation.type), operation, snapshot);
+/**
+ * Builds a request through the registered contract for the operation's type. `photos` and
+ * `alreadySubmitted` are the photo transport the visual draft and cut-out handlers load.
+ */
+export function buildOperationRequest(
+  operation: OperationIdentity,
+  snapshot: SnapshotContents,
+  photos: readonly FileRevisionForPosts[] = [],
+  alreadySubmitted = false,
+) {
+  return buildRequest(operationContracts.get(operation.type), operation, snapshot, {
+    photos,
+    resumed: alreadySubmitted,
+  });
 }
 
 /** Validates a result through the registered contract for the request's type. */
@@ -117,15 +131,17 @@ export function operationHandlers(
     followUps: FollowUpGenerationService;
     strategy: StrategyAiResultsService;
     visuals: VisualDraftResultsService;
+    context: ContextRepository;
   },
 ) {
-  const { ingestion, progress, conflicts, followUps, strategy, visuals } = services;
+  const { ingestion, progress, conflicts, followUps, strategy, visuals, context } = services;
   return new OperationHandlerRegistry([
     echoHandler,
     captionsHandler,
     new CaptionFieldRewriteHandler(new PosterTextOperationHandler(visuals)),
-    new VisualDraftOperationHandler(visuals),
+    new VisualDraftOperationHandler(visuals, context),
     new DesignAiOperationHandler(visuals),
+    new CutoutOperationHandler(visuals, context),
     new IngestionOperationHandler(ingestion, progress, config),
     new ConflictDetectionOperationHandler(conflicts),
     new FollowUpOperationHandler(followUps),

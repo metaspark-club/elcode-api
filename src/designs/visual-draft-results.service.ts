@@ -78,6 +78,15 @@ export class VisualDraftResultsService {
       };
   }
 
+  async isCutoutSourceCurrent(
+    { brandId }: Run,
+    source: { asset_id: string; source_revision_id: string },
+    tx: Transaction,
+  ) {
+    const photo = await this.assets.eligiblePhoto(brandId, source.asset_id, tx);
+    return photo?.revisionId === source.source_revision_id;
+  }
+
   async applyFirstDesign(run: Run, result: VisualDraftResult, tx: Transaction) {
     const { brandId, postId, captionRevisionId } = run;
     const caption = await this.captions.currentCaption(brandId, postId, tx);

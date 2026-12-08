@@ -25,9 +25,10 @@ export function buildOperationRequest(
   contract: AnyOperationContract | undefined,
   operation: OperationIdentity,
   snapshot: SnapshotContents,
+  transport?: unknown,
 ): BuiltRequest {
   const built = contract
-    ? contract.buildInput(operation, snapshot)
+    ? contract.buildInput(operation, snapshot, transport)
     : { input: snapshot.input, context: undefined };
   if ('refused' in built) return built;
   const request = {

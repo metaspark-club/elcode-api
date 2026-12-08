@@ -48,6 +48,14 @@ interface Run {
   operation: AiOperation;
   aiOperationId?: string;
   signal: AbortSignal;
+  /** Transport values (storage keys) the AI service must never echo back. */
+  secrets?: readonly string[];
+}
+
+function containsSecret(run: Run, response: object) {
+  if (!run.secrets?.length) return false;
+  const json = JSON.stringify(response);
+  return run.secrets.some((key) => json.includes(JSON.stringify(key).slice(1, -1)));
 }
 
 @Injectable()
@@ -105,7 +113,7 @@ export class OperationJobProcessor {
               expectedAttempts: operation.attempts,
               delayMs: transientBackoff(operation.attempts),
             });
-          } else await this.failAi(operation, error.code, error.retryable, error.details);
+          } else await this.failAi(run, error.code, error.retryable, error.details);
         } else throw error;
       }
     } catch (error) {
@@ -208,9 +216,18 @@ export class OperationJobProcessor {
     const { operation, signal } = run;
     const { brandId, id, attempts } = operation;
     const snapshot = await this.snapshots.getById(brandId, operation.snapshotId);
-    await this.checkCancellation(run);
     const handler = this.handlers.get(operation.type);
-    const built = snapshot ? buildOperationRequest(handler, operation, snapshot) : undefined;
+    // Transport data such as storage keys is derived from the pinned revisions. It stays out
+    // of operation snapshots and hashes, like the signed URLs used by ingestion.
+    const transport =
+      snapshot && handler?.loadTransport
+        ? await handler.loadTransport(operation, snapshot, Boolean(run.aiOperationId))
+        : undefined;
+    run.secrets = transport?.secrets ?? [];
+    await this.checkCancellation(run);
+    const built = snapshot
+      ? buildOperationRequest(handler, operation, snapshot, transport?.data)
+      : undefined;
     if (!snapshot || !built || 'refused' in built) {
       const refused = built && 'refused' in built ? built.refused : 'snapshot_missing';
       this.logger.error(
@@ -251,6 +268,18 @@ export class OperationJobProcessor {
       true,
     );
     signal.throwIfAborted();
+    if (containsSecret(run, envelope)) {
+      await this.results.fail(operation, {
+        code: 'invalid_content',
+        details: {
+          errors: [
+            { path: '', message: 'must not echo a source storage key', keyword: 'semantic' },
+          ],
+          output: null,
+        },
+      });
+      return;
+    }
     const result = validateResult(handler, envelope, request, aiOperationId, built.context);
     if (!result.valid) {
       await this.results.fail(operation, result);
@@ -275,16 +304,11 @@ export class OperationJobProcessor {
       );
       if (status.state === 'succeeded') return true;
       if (status.state === 'failed') {
-        await this.failAi(
-          run.operation,
-          status.error.code,
-          status.error.retryable,
-          status.error.details,
-        );
+        await this.failAi(run, status.error.code, status.error.retryable, status.error.details);
         return false;
       }
       if (status.state === 'cancelled') {
-        await this.failAi(run.operation, 'cancelled', false);
+        await this.failAi(run, 'cancelled', false);
         return false;
       }
       await this.wait(run, delay);
@@ -348,9 +372,13 @@ export class OperationJobProcessor {
     }
   }
 
-  private failAi(operation: AiOperation, code: string, retryable: boolean, details?: unknown) {
+  private failAi(run: Run, code: string, retryable: boolean, details?: unknown) {
+    if (containsSecret(run, { code, details })) {
+      code = 'invalid_response';
+      details = undefined;
+    }
     const asked = code === 'needs_input' ? needsInputItems(details) : [];
-    return this.results.fail(operation, {
+    return this.results.fail(run.operation, {
       code: 'ai_failed',
       details: { code, retryable, ...(asked.length > 0 ? { needs_input: asked } : {}) },
     });

@@ -45,6 +45,18 @@
             {
               "required": ["kind", "result"],
               "properties": {
+                "kind": { "const": "remove_background" },
+                "result": {
+                  "anyOf": [
+                    { "$ref": "api-design-ai-run.json#/$defs/removeBackground" },
+                    { "type": "null" }
+                  ]
+                }
+              }
+            },
+            {
+              "required": ["kind", "result"],
+              "properties": {
                 "kind": { "const": "rewrite" },
                 "result": {
                   "anyOf": [{ "$ref": "api-design-ai-run.json#/$defs/rewrite" }, { "type": "null" }]
@@ -97,6 +109,16 @@
         },
         "warnings": { "type": "array", "items": { "$ref": "content-warning.json" } },
         "needs_input": { "type": "array", "items": { "$ref": "content-needs-input-item.json" } }
+      }
+    },
+    "removeBackground": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layer_id", "mask_asset_id", "warnings"],
+      "properties": {
+        "layer_id": { "$ref": "content-id.json" },
+        "mask_asset_id": { "$ref": "content-asset-id.json" },
+        "warnings": { "type": "array", "items": { "$ref": "content-warning.json" } }
       }
     },
     "rewrite": {
