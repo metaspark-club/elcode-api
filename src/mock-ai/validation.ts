@@ -1,9 +1,11 @@
 import { validate, validateOperationInput } from '@elcode-org/contracts';
 import type {
   ContentRegenerateBackgroundInput,
+  ContentRemoveBackgroundInput,
   OperationRequest,
   SystemEchoInput,
 } from '@elcode-org/contracts';
+import { designAiTypes } from '../designs/design-ai.rules.js';
 import {
   describePhoto,
   parseDocument,
@@ -56,6 +58,19 @@ export function assertMockRequest(body: unknown): asserts body is MockRequest {
     });
   }
   assertDesignPin(body);
+  if (body.operation_type === designAiTypes.remove_background) {
+    const { source_revision_id } = body.input as ContentRemoveBackgroundInput;
+    if (
+      body.depends_on.filter(
+        (pin) => pin.record_type === 'source_revision' && pin.record_id === source_revision_id,
+      ).length !== 1
+    )
+      throw new MockAiError(422, {
+        code: 'invalid_request',
+        message: 'Source pin must match the photo revision',
+        retryable: false,
+      });
+  }
 }
 
 /** The AI service rejects a design whose version differs from its design_revision pin. */

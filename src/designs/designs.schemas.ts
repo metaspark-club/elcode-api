@@ -31,6 +31,7 @@ export const generateVisualBody = z.strictObject({
 export type GenerateVisualBody = z.infer<typeof generateVisualBody>;
 
 const draftRevision = z.number().int().min(1).max(2_147_483_647);
+const layerId = z.string().regex(/^\S+$/u);
 const editInstruction = z
   .string()
   .min(1)
@@ -45,7 +46,11 @@ export const designBackgroundBody = z.strictObject({
   draft_revision: draftRevision,
   instruction: editInstruction,
 });
-export const designRewriteBody = designCommentBody.extend({ layer_id: z.string().regex(/^\S+$/u) });
+export const designRemoveBackgroundBody = z.strictObject({
+  draft_revision: draftRevision,
+  layer_id: layerId,
+});
+export const designRewriteBody = designCommentBody.extend({ layer_id: layerId });
 
 export const designAssetsQuery = z.strictObject({
   ids: z

@@ -7,6 +7,8 @@ import type {
   ContentInterpretFeedbackOutput,
   ContentRegenerateBackgroundInput,
   ContentRegenerateBackgroundOutput,
+  ContentRemoveBackgroundInput,
+  ContentRemoveBackgroundOutput,
   ContentRewriteCaptionFieldInput,
   ContentRewriteCaptionFieldOutput,
   DesignDocument,
@@ -38,13 +40,20 @@ import {
   rewriteCaptionField,
   withSnapshotId,
 } from '../../content/caption.rules.js';
+import { assetId } from '../../context/context-snapshot.rules.js';
+import type { FileRevisionForPosts } from '../../context/context.repository.js';
 import {
   checkBackgroundResult,
   checkFeedbackResult,
   designAiTypes,
   designSummary,
 } from '../../designs/design-ai.rules.js';
-import { checkVisualOutput, generateVisualDraft } from '../../designs/visual-draft.rules.js';
+import {
+  checkGeneratedAsset,
+  checkVisualOutput,
+  cutoutPrefix,
+  generateVisualDraft,
+} from '../../designs/visual-draft.rules.js';
 import { checkScreening } from '../../ingestion/evidence.rules.js';
 import {
   checkParseOutput,
@@ -57,6 +66,7 @@ import {
   signedFileInputForSchema,
 } from '../../ingestion/ingestion.rules.js';
 import { checkPhotoDescription } from '../../ingestion/photo-description.rules.js';
+import { isEligibleForPosts } from '../../sources/source-usage.rules.js';
 import { checkConflictResults, detectConflicts } from '../../knowledge/conflict-detection.rules.js';
 import {
   checkFollowUpOutput,
@@ -94,20 +104,55 @@ export type RequestRefusal =
   | 'statement_not_pinned'
   | 'source_pin_count'
   | 'source_pin_mismatch'
+  | 'source_photo_unavailable'
   | 'answer_pins_mismatch';
 
 export type BuiltRequest =
-  { request: OperationRequest; feedbackDesign?: DesignDocument } | { refused: RequestRefusal };
+  | { request: OperationRequest; feedbackDesign?: DesignDocument; cutoutLayerId?: string }
+  | { refused: RequestRefusal };
+
+const cutoutInput = z.strictObject({
+  layer_id: z.string().regex(/^\S+$/u),
+  asset_id: z.string(),
+  source_revision_id: z.string(),
+  language: z.string(),
+});
 
 export function buildOperationRequest(
   operation: Pick<AiOperation, 'brandId' | 'requestId' | 'type' | 'snapshotId' | 'inputHash'>,
   snapshot: SnapshotContents,
+  photos: readonly FileRevisionForPosts[] = [],
+  alreadySubmitted = false,
 ): BuiltRequest {
   const refused = (reason: RequestRefusal): BuiltRequest => ({ refused: reason });
   let input: unknown = embedsSnapshot(operation.type)
     ? withSnapshotId(snapshot.input, operation.snapshotId)
     : snapshot.input;
   let feedbackDesign: DesignDocument | undefined;
+  let cutoutLayerId: string | undefined;
+  const photoPin = (id: string) =>
+    snapshot.dependsOn.find((pin) => pin.record_type === 'source_revision' && pin.record_id === id);
+  const pinnedPhoto = (id: string, revisionId: string) =>
+    photos.find(
+      (photo) =>
+        photo.brandId === operation.brandId &&
+        photo.kind === 'photo' &&
+        photo.revisionId === revisionId &&
+        assetId(photo.fileId) === id &&
+        photoPin(revisionId)?.revision === photo.revision,
+    );
+  if (operation.type === designAiTypes.remove_background) {
+    const parsed = cutoutInput.safeParse(input);
+    if (!parsed.success) return refused('input_invalid');
+    const { layer_id, ...reference } = parsed.data;
+    if (!photoPin(reference.source_revision_id)) return refused('source_pin_mismatch');
+    const photo = pinnedPhoto(reference.asset_id, reference.source_revision_id);
+    // A resumed poll can finish with a stale proposal after the source changes.
+    if (!photo?.s3Key || (!alreadySubmitted && !isEligibleForPosts(photo, photo.usage)))
+      return refused('source_photo_unavailable');
+    input = { ...reference, s3_key: photo.s3Key };
+    cutoutLayerId = layer_id;
+  }
   if (operation.type === designAiTypes.comment) {
     const { design_document, ...feedback } = input as Record<string, unknown>;
     if (!validate('design-document', design_document).valid) return refused('input_invalid');
@@ -126,7 +171,7 @@ export function buildOperationRequest(
   };
   if (!validate('operation-request', request).valid) return refused('request_invalid');
   if (
-    embedsSnapshot(operation.type) &&
+    (embedsSnapshot(operation.type) || operation.type === designAiTypes.remove_background) &&
     !validateOperationInput(operation.type, request.input).valid
   )
     return refused('input_invalid');
@@ -145,6 +190,18 @@ export function buildOperationRequest(
       )
     )
       return refused('input_invalid');
+    const photoSources = input.snapshot.retrieval_candidates.photos.flatMap((candidate) => {
+      if (candidate.brand_id !== operation.brandId) return [];
+      const photo = pinnedPhoto(candidate.asset_id, candidate.source_revision_id);
+      return photo?.s3Key && isEligibleForPosts(photo, photo.usage)
+        ? [{ asset_id: candidate.asset_id, s3_key: photo.s3Key }]
+        : [];
+    });
+    if (photoSources.length) {
+      request.input = { ...input, photo_sources: photoSources };
+      if (!validateOperationInput(operation.type, request.input).valid)
+        return refused('input_invalid');
+    }
   }
   if (
     operation.type === designAiTypes.comment ||
@@ -234,9 +291,11 @@ export function buildOperationRequest(
         return refused('answer_pins_mismatch');
     }
   }
-  return feedbackDesign
-    ? { request: request as OperationRequest, feedbackDesign }
-    : { request: request as OperationRequest };
+  return {
+    request: request as OperationRequest,
+    ...(feedbackDesign && { feedbackDesign }),
+    ...(cutoutLayerId && { cutoutLayerId }),
+  };
 }
 
 interface InvalidResult {
@@ -262,6 +321,7 @@ export interface VisualDraftResult {
 
 export interface DesignAiResult {
   generatedAssets: ContentGeneratedAsset[];
+  cutoutSource?: { asset_id: string; source_revision_id: string };
 }
 
 export type IngestionResult =
@@ -373,6 +433,7 @@ export function validateResult(
   request: OperationRequest,
   aiOperationId: string,
   feedbackDesign?: DesignDocument,
+  cutoutLayerId?: string,
 ) {
   if (!envelope.valid) return envelope;
   const { result } = envelope;
@@ -518,6 +579,7 @@ export function validateResult(
   if (
     result.operation_type === designAiTypes.comment ||
     result.operation_type === designAiTypes.background ||
+    result.operation_type === designAiTypes.remove_background ||
     (result.operation_type === rewriteCaptionField &&
       property(request.input, 'target_kind') === 'layer')
   ) {
@@ -544,6 +606,20 @@ export function validateResult(
       if (checked.issue) return invalidResult('invalid_content', [checked.issue], result.output);
       output = checked.result;
       designAiResult.generatedAssets = produced.generated_assets;
+    } else if (result.operation_type === designAiTypes.remove_background) {
+      if (!cutoutLayerId) return { valid: false as const, code: 'internal' as const };
+      const { mask_asset, warnings } = result.output as ContentRemoveBackgroundOutput;
+      const issue = checkGeneratedAsset(mask_asset, '/mask_asset', [
+        cutoutPrefix(request.brand_id),
+      ]);
+      if (issue) return invalidResult('invalid_content', [issue], null);
+      const input = request.input as ContentRemoveBackgroundInput;
+      designAiResult.cutoutSource = {
+        asset_id: input.asset_id,
+        source_revision_id: input.source_revision_id,
+      };
+      output = { layer_id: cutoutLayerId, mask_asset_id: mask_asset.asset_id, warnings };
+      designAiResult.generatedAssets = [mask_asset];
     } else {
       const input = request.input as Extract<
         ContentRewriteCaptionFieldInput,

@@ -17,6 +17,7 @@ import { checkGeneratedBackground } from './visual-draft.rules.js';
 export const designAiTypes = {
   comment: 'content.interpret_feedback',
   background: 'content.regenerate_background',
+  remove_background: 'content.remove_background',
   rewrite: rewriteCaptionField,
 } as const;
 

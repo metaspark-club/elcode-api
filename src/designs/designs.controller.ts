@@ -9,6 +9,7 @@ import {
   designAssetsQuery,
   designBackgroundBody,
   designCommentBody,
+  designRemoveBackgroundBody,
   designRewriteBody,
   designRevisionBody,
   designVersionPath,
@@ -62,6 +63,16 @@ export class DesignsController {
     return this.ai.start(brandId, postId, {
       kind: 'rewrite',
       ...parse(designRewriteBody, body, invalidBody()),
+    });
+  }
+
+  @Post('ai/remove-background')
+  @HttpCode(202)
+  removeBackground(@Param() params: unknown, @Body() body: unknown) {
+    const { brandId, postId } = parse(postPath, params, missingDesign());
+    return this.ai.start(brandId, postId, {
+      kind: 'remove_background',
+      ...parse(designRemoveBackgroundBody, body, invalidBody()),
     });
   }
 

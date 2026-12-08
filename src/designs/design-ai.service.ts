@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { AiOperationsRepository } from '../ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../ai-integration/ai-operations.service.js';
-import type { Json } from '../ai-integration/input-hash.js';
+import type { Dependency, Json } from '../ai-integration/input-hash.js';
 import { InputSnapshotsRepository } from '../ai-integration/input-snapshots.repository.js';
 import { OperationDiagnosticsRepository } from '../ai-integration/operation-diagnostics.repository.js';
 import { ProposalsRepository } from '../ai-integration/proposals.repository.js';
@@ -18,17 +18,20 @@ import { ContextBuilder } from '../context/context-builder.service.js';
 import { DATABASE } from '../db/db.js';
 import type { Db, Transaction } from '../db/db.js';
 import { designAiTypes, rewriteLayer } from './design-ai.rules.js';
+import { SourceFileDesignAssetResolver } from './design-asset-resolver.js';
 import { DesignRunsRepository } from './design-runs.repository.js';
 import { DesignsRepository } from './designs.repository.js';
 import type {
   designBackgroundBody,
   designCommentBody,
+  designRemoveBackgroundBody,
   designRewriteBody,
 } from './designs.schemas.js';
 
 type Edit =
   | ({ kind: 'comment' } & z.infer<typeof designCommentBody>)
   | ({ kind: 'background' } & z.infer<typeof designBackgroundBody>)
+  | ({ kind: 'remove_background' } & z.infer<typeof designRemoveBackgroundBody>)
   | ({ kind: 'rewrite' } & z.infer<typeof designRewriteBody>);
 type Run = NonNullable<Awaited<ReturnType<DesignRunsRepository['byOperation']>>>;
 
@@ -43,6 +46,7 @@ export class DesignAiService {
     private readonly posts: PostsRepository,
     private readonly captions: CaptionsRepository,
     private readonly designs: DesignsRepository,
+    private readonly assets: SourceFileDesignAssetResolver,
     private readonly context: ContextBuilder,
     private readonly runs: DesignRunsRepository,
     private readonly creator: AiOperationsService,
@@ -86,6 +90,7 @@ export class DesignAiService {
 
       const { document } = draft;
       const common = { language: document.language, snapshot: context.snapshot };
+      const sourcePins: Dependency[] = [];
       let input;
       switch (edit.kind) {
         case 'comment':
@@ -117,6 +122,34 @@ export class DesignAiService {
             comment: edit.comment,
           };
           break;
+        case 'remove_background': {
+          const layer = document.layers.find(({ id }) => id === edit.layer_id);
+          const assetId = layer?.type === 'image' ? layer.props.asset_id : undefined;
+          const photo = assetId && (await this.assets.eligiblePhoto(brandId, assetId, tx));
+          if (!assetId || !photo)
+            throw new ApiError(
+              400,
+              'REMOVE_BACKGROUND_TARGET_INVALID',
+              'Select an image layer with a stored photo eligible for posts.',
+            );
+          if (
+            !context.dependsOn.some(
+              (pin) => pin.record_type === 'source_revision' && pin.record_id === photo.revisionId,
+            )
+          )
+            sourcePins.push({
+              record_type: 'source_revision',
+              record_id: photo.revisionId,
+              revision: photo.revision,
+            });
+          input = {
+            layer_id: edit.layer_id,
+            asset_id: assetId,
+            source_revision_id: photo.revisionId,
+            language: document.language,
+          };
+          break;
+        }
       }
       const operation = await this.creator.createInTransaction(
         brandId,
@@ -126,6 +159,7 @@ export class DesignAiService {
           input: JSON.parse(JSON.stringify(input)) as Json,
           dependsOn: [
             ...context.dependsOn,
+            ...sourcePins,
             { record_type: 'caption_revision', record_id: postId, revision: caption.revision },
             { record_type: 'design_revision', record_id: postId, revision: draft.draftRevision },
           ],
@@ -180,12 +214,10 @@ export class DesignAiService {
     operation: AiOperation,
     tx: Transaction,
   ) {
-    const kind =
-      operation.type === designAiTypes.comment
-        ? 'comment'
-        : operation.type === designAiTypes.background
-          ? 'background'
-          : 'rewrite';
+    const kind = (Object.keys(designAiTypes) as Edit['kind'][]).find(
+      (key) => designAiTypes[key] === operation.type,
+    );
+    if (!kind) throw new Error('A design edit run has an unexpected operation type');
     const snapshot = await this.snapshots.getById(brandId, operation.snapshotId, tx);
     const revision = snapshot?.dependsOn.find(
       ({ record_type, record_id }) => record_type === 'design_revision' && record_id === postId,
@@ -195,11 +227,20 @@ export class DesignAiService {
     const caption = await this.captions.currentCaption(brandId, postId, tx);
     let stale =
       draft?.draftRevision !== revision || caption?.id !== captionRevisionId || !caption.approved;
+    if (kind === 'remove_background' && !stale) {
+      const input = snapshot?.input;
+      if (!input || typeof input !== 'object' || Array.isArray(input))
+        throw new Error('A remove background operation has no photo reference');
+      const photo =
+        typeof input.asset_id === 'string' &&
+        (await this.assets.eligiblePhoto(brandId, input.asset_id, tx, false));
+      stale = !photo || photo.revisionId !== input.source_revision_id;
+    }
     let result: Json = null;
     if (operation.state === 'succeeded') {
       const [proposal] = await this.proposals.listForOperation(brandId, operation.id, tx);
       stale ||= proposal?.state === 'stale';
-      result = proposal?.output ?? null;
+      if (kind !== 'remove_background' || !stale) result = proposal?.output ?? null;
     } else if (kind === 'background' && operation.failureCode === 'ai_failed') {
       const rows = await this.diagnostics.listForOperation(brandId, operation.id, tx);
       const details = rows.at(-1)?.details;
