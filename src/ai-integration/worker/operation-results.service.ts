@@ -191,11 +191,14 @@ export class OperationResultsService {
           if (fresh && (await this.visuals.applyFirstDesign(visualRun, visualResult, tx)))
             await this.proposals.transition(brandId, proposal.id, 'available', 'applied', tx);
         } else if (designAiResult && visualRun) {
-          const issue = await this.visuals.registerGenerated(
-            visualRun,
-            designAiResult.generatedAssets,
-            tx,
-          );
+          const { cutoutSource, generatedAssets } = designAiResult;
+          const fresh =
+            (await this.freshness.isFresh(brandId, dependencies, tx)) &&
+            (!cutoutSource ||
+              (await this.visuals.isCutoutSourceCurrent(visualRun, cutoutSource, tx)));
+          const issue =
+            (!cutoutSource || fresh) &&
+            (await this.visuals.registerGenerated(visualRun, generatedAssets, tx));
           if (issue) {
             await this.fail(
               operation,
@@ -204,7 +207,6 @@ export class OperationResultsService {
             );
             return;
           }
-          const fresh = await this.freshness.isFresh(brandId, dependencies, tx);
           await this.storeProposal(brandId, id, output, provenance, fresh, tx);
         } else {
           const fresh = await this.freshness.isFresh(brandId, dependencies, tx);

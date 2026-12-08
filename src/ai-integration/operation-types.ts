@@ -5,6 +5,7 @@ export const operationTypes = [
   'content.generate_visual_draft',
   'content.interpret_feedback',
   'content.regenerate_background',
+  'content.remove_background',
   'content.rewrite_caption_field',
   'ingestion.parse_document',
   'ingestion.screen_passages',

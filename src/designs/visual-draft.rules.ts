@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type {
+  ContentGeneratedAsset,
   ContentGenerateVisualDraftInput,
   ContentGenerateVisualDraftOutput,
   ValidationIssue,
@@ -17,6 +18,28 @@ const issue = (path: string, message: string): ValidationIssue => ({
   message,
   keyword: 'semantic',
 });
+
+export const cutoutPrefix = (brandId: string) => `generated/${brandId}/cutouts/`;
+
+export function checkGeneratedAsset(
+  asset: ContentGeneratedAsset,
+  path: string,
+  prefixes: string[],
+  generated?: ReadonlySet<string>,
+) {
+  if (
+    !prefixes.some(
+      (prefix) => asset.s3_key.startsWith(prefix) && asset.s3_key.length > prefix.length,
+    ) ||
+    asset.s3_key.split('/').some((part) => part === '' || part === '.' || part === '..') ||
+    asset.s3_key.includes('\\')
+  )
+    return issue(`${path}/s3_key`, 'must name an image in the allowed storage prefix');
+  if (asset.asset_id !== generatedAssetId(asset.s3_key) || generated?.has(asset.asset_id))
+    return issue(`${path}/asset_id`, 'must uniquely identify its generated key');
+  if (![asset.seed, asset.width, asset.height].every(Number.isSafeInteger))
+    return issue(path, 'seed and dimensions must be safe integers');
+}
 
 export function checkVisualOutput(
   input: ContentGenerateVisualDraftInput,
@@ -49,26 +72,15 @@ export function checkGeneratedBackground(
   aiOperationId: string,
 ) {
   const generated = new Set<string>();
+  const prefixes = [`generated/${brandId}/${aiOperationId}/`, cutoutPrefix(brandId)];
   for (const [index, asset] of output.generated_assets.entries()) {
-    const path = `/generated_assets/${String(index)}`;
-    const prefixes = [`generated/${brandId}/${aiOperationId}/`, `generated/${brandId}/cutouts/`];
-    if (
-      !prefixes.some(
-        (prefix) => asset.s3_key.startsWith(prefix) && asset.s3_key.length > prefix.length,
-      ) ||
-      asset.s3_key.split('/').some((part) => part === '' || part === '.' || part === '..') ||
-      asset.s3_key.includes('\\')
-    )
-      return {
-        issue: issue(
-          `${path}/s3_key`,
-          'must name an image in the operation or brand cut-out prefix',
-        ),
-      };
-    if (asset.asset_id !== generatedAssetId(asset.s3_key) || generated.has(asset.asset_id))
-      return { issue: issue(`${path}/asset_id`, 'must uniquely identify its generated key') };
-    if (![asset.seed, asset.width, asset.height].every(Number.isSafeInteger))
-      return { issue: issue(path, 'seed and dimensions must be safe integers') };
+    const issue = checkGeneratedAsset(
+      asset,
+      `/generated_assets/${String(index)}`,
+      prefixes,
+      generated,
+    );
+    if (issue) return { issue };
     generated.add(asset.asset_id);
   }
 

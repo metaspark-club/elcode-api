@@ -68,6 +68,17 @@ export class ContextRepository {
     );
   }
 
+  photoRevisionsById(brandId: string, revisionIds: string[]) {
+    if (revisionIds.length === 0) return Promise.resolve([]);
+    return this.revisions(brandId).where(
+      and(
+        eq(sourceRevisions.brandId, brandId),
+        eq(sourceFiles.kind, 'photo'),
+        inArray(sql`${sourceRevisions.id}::text`, revisionIds),
+      ),
+    );
+  }
+
   /** Current described photos marked use in posts, newest first; callers apply the full rule. */
   describedPhotos(brandId: string) {
     return this.revisions(brandId)

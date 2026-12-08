@@ -19,6 +19,7 @@ import { designAiTypes } from '../designs/design-ai.rules.js';
 import {
   buildContentOutput,
   buildBackgroundOutput,
+  buildRemoveBackgroundOutput,
   buildVisualDraftOutput,
   editScenario,
   isContentOperation,
@@ -135,9 +136,11 @@ export class MockAiService {
               request.brand_id,
               operation.id,
             )
-          : isContentOperation(type)
-            ? buildContentOutput(type, request.input)
-            : echoOutput(request);
+          : type === designAiTypes.remove_background
+            ? buildRemoveBackgroundOutput(request.brand_id, operation.id)
+            : isContentOperation(type)
+              ? buildContentOutput(type, request.input)
+              : echoOutput(request);
     return {
       ...this.identity(operation),
       brand_id: request.brand_id,

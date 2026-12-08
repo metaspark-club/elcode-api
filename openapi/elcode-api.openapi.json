@@ -12665,11 +12665,216 @@
         }
       }
     },
+    "/brands/{brandId}/posts/{postId}/design/ai/remove-background": {
+      "post": {
+        "operationId": "removeDesignPhotoBackground",
+        "summary": "Generate a cut-out mask for a saved design photo layer",
+        "description": "The layer must reference a stored brand photo eligible for posts. Returns 409 for an outdated draft, a caption that requires approval, or an active AI design request. Apply the completed run’s mask_asset_id to the layer using the draft endpoint.",
+        "tags": [
+          "Posts"
+        ],
+        "parameters": [
+          {
+            "name": "brandId",
+            "in": "path",
+            "required": true,
+            "description": "Brand workspace UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "description": "Post UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "description": "Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "draft_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "layer_id": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  }
+                },
+                "required": [
+                  "draft_revision",
+                  "layer_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api-design-ai-run"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api-error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api-error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api-error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api-error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api-error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Correlation ID: 1–128 ASCII letters, digits, underscores or hyphens. Invalid or absent request headers are replaced with a UUID. Every response echoes the accepted or generated ID.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api-error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/brands/{brandId}/posts/{postId}/design/ai/latest": {
       "get": {
         "operationId": "getLatestDesignAiRun",
         "summary": "Read the latest AI design edit run",
-        "description": "A result can be stale if the draft or approved caption has changed since the request.",
+        "description": "A result can be stale if the draft or approved caption has changed since the request, or if a cut-out’s source photo has changed or is no longer eligible for posts.",
         "tags": [
           "Posts"
         ],
@@ -18041,6 +18246,27 @@
                     ],
                     "properties": {
                       "kind": {
+                        "const": "remove_background"
+                      },
+                      "result": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/api-design-ai-run/$defs/removeBackground"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "kind",
+                      "result"
+                    ],
+                    "properties": {
+                      "kind": {
                         "const": "rewrite"
                       },
                       "result": {
@@ -18160,6 +18386,29 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/content-needs-input-item"
+                }
+              }
+            }
+          },
+          "removeBackground": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "layer_id",
+              "mask_asset_id",
+              "warnings"
+            ],
+            "properties": {
+              "layer_id": {
+                "$ref": "#/components/schemas/content-id"
+              },
+              "mask_asset_id": {
+                "$ref": "#/components/schemas/content-asset-id"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/content-warning"
                 }
               }
             }
@@ -27104,7 +27353,7 @@
         ]
       },
       "operation-type": {
-        "x-schema-version": 2,
+        "x-schema-version": 3,
         "title": "OperationType",
         "description": "The AI operations the API may request. Each type has an input and an output schema named after it, for example system.echo uses system-echo-input.json and system-echo-output.json.",
         "type": "string",
@@ -27115,6 +27364,7 @@
           "content.clarify",
           "content.generate_visual_draft",
           "content.regenerate_background",
+          "content.remove_background",
           "content.interpret_feedback",
           "ingestion.parse_document",
           "ingestion.screen_passages",

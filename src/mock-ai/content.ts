@@ -14,13 +14,18 @@ import type {
   ContentInterpretFeedbackOutput,
   ContentRegenerateBackgroundInput,
   ContentRegenerateBackgroundOutput,
+  ContentRemoveBackgroundOutput,
   ContentRewriteCaptionFieldInput,
   ContentRewriteCaptionFieldOutput,
   ContextSnapshotFact,
   OperationType,
   SchemaName,
 } from '@elcode-org/contracts';
-import { generatedAssetId, generateVisualDraft } from '../designs/visual-draft.rules.js';
+import {
+  cutoutPrefix,
+  generatedAssetId,
+  generateVisualDraft,
+} from '../designs/visual-draft.rules.js';
 import { designAiTypes } from '../designs/design-ai.rules.js';
 
 // Pure builders from a text content operation's input to its output (D-36). The brief IDs,
@@ -34,6 +39,7 @@ export const contentOperationTypes = [
   generateVisualDraft,
   designAiTypes.comment,
   designAiTypes.background,
+  designAiTypes.remove_background,
   'content.clarify',
 ] as const;
 export type ContentOperationType = (typeof contentOperationTypes)[number];
@@ -97,6 +103,11 @@ const templates = {
     'content-regenerate-background-output',
     'solid-background-fallback',
   ) as ContentRegenerateBackgroundOutput,
+  cutout: loadFixture(
+    designAiTypes.remove_background,
+    'content-remove-background-output',
+    'happy-path',
+  ) as ContentRemoveBackgroundOutput,
   clarify: loadFixture(
     'content.clarify',
     'content-clarify-output',
@@ -379,6 +390,14 @@ export function buildBackgroundOutput(
   return output;
 }
 
+export function buildRemoveBackgroundOutput(brandId: string, operationId: string) {
+  const output = structuredClone(templates.cutout);
+  const key = `${cutoutPrefix(brandId)}${operationId}/mask.png`;
+  output.mask_asset.s3_key = key;
+  output.mask_asset.asset_id = generatedAssetId(key);
+  return output;
+}
+
 export function buildVisualDraftOutput(
   input: ContentGenerateVisualDraftInput,
   brandId: string,
@@ -465,6 +484,27 @@ export function buildVisualDraftOutput(
     if (layer.type === 'image' && layer.role === 'logo' && logo) layer.props.asset_id = logo;
     if (layer.type === 'text' && layer.role === 'headline' && headline) layer.props.text = headline;
   }
+  const photo = input.photo_sources?.[0];
+  if (
+    photo &&
+    input.background_mode === 'generate' &&
+    design.canvas.template === 'template_cutout_hero_v1'
+  ) {
+    const { mask_asset } = buildRemoveBackgroundOutput(brandId, operationId);
+    output.generated_assets.push(mask_asset);
+    design.layers.splice(1, 0, {
+      ...background,
+      id: 'mock-cutout',
+      role: 'cutout',
+      bbox: { x: 360, y: 0, w: 720, h: 1350 },
+      props: {
+        asset_id: photo.asset_id,
+        mask_asset_id: mask_asset.asset_id,
+        fit: 'contain',
+        opacity: 1,
+      },
+    });
+  }
   output.alt_text = 'An editable graphic with a headline from the approved caption.';
   return output;
 }
@@ -475,7 +515,12 @@ export function isContentOperation(type: OperationType): type is ContentOperatio
 
 /** The operation's output, built from an input that already passed schema validation. */
 export function buildContentOutput(
-  type: Exclude<ContentOperationType, typeof generateVisualDraft | typeof designAiTypes.background>,
+  type: Exclude<
+    ContentOperationType,
+    | typeof generateVisualDraft
+    | typeof designAiTypes.background
+    | typeof designAiTypes.remove_background
+  >,
   input: object,
 ): object {
   switch (type) {

@@ -4,6 +4,9 @@ import { PinoLogger } from 'nestjs-pino';
 import { InvalidStateTransitionError } from '../../common/errors/persistence.errors.js';
 import { APP_CONFIG } from '../../config/config.js';
 import type { AppConfig } from '../../config/config.js';
+import { ContextRepository } from '../../context/context.repository.js';
+import { designAiTypes } from '../../designs/design-ai.rules.js';
+import { generateVisualDraft } from '../../designs/visual-draft.rules.js';
 import {
   describePhoto,
   isProcessingOperation,
@@ -52,6 +55,13 @@ interface Run {
   operation: AiOperation;
   aiOperationId?: string;
   signal: AbortSignal;
+  photoKeys?: string[];
+}
+
+function containsPhotoKey(run: Run, response: object) {
+  if (!run.photoKeys?.length) return false;
+  const json = JSON.stringify(response);
+  return run.photoKeys.some((key) => json.includes(JSON.stringify(key).slice(1, -1)));
 }
 
 @Injectable()
@@ -62,6 +72,7 @@ export class OperationJobProcessor {
   constructor(
     private readonly operations: AiOperationsRepository,
     private readonly snapshots: InputSnapshotsRepository,
+    private readonly context: ContextRepository,
     private readonly ai: AiServiceClient,
     private readonly results: OperationResultsService,
     private readonly logger: PinoLogger,
@@ -108,7 +119,7 @@ export class OperationJobProcessor {
               expectedAttempts: operation.attempts,
               delayMs: transientBackoff(operation.attempts),
             });
-          } else await this.failAi(operation, error.code, error.retryable, error.details);
+          } else await this.failAi(run, error.code, error.retryable, error.details);
         } else throw error;
       }
     } catch (error) {
@@ -211,8 +222,23 @@ export class OperationJobProcessor {
     const { operation, signal } = run;
     const { brandId, id, attempts } = operation;
     const snapshot = await this.snapshots.getById(brandId, operation.snapshotId);
+    // Storage keys are transport data derived from the pinned revisions. They stay out
+    // of operation snapshots and hashes, like the signed URLs used by ingestion.
+    const photos =
+      snapshot &&
+      (operation.type === generateVisualDraft || operation.type === designAiTypes.remove_background)
+        ? await this.context.photoRevisionsById(
+            brandId,
+            snapshot.dependsOn.flatMap(({ record_type, record_id }) =>
+              record_type === 'source_revision' ? [record_id] : [],
+            ),
+          )
+        : [];
+    run.photoKeys = photos.flatMap(({ s3Key }) => (s3Key ? [s3Key] : []));
     await this.checkCancellation(run);
-    const built = snapshot ? buildOperationRequest(operation, snapshot) : undefined;
+    const built = snapshot
+      ? buildOperationRequest(operation, snapshot, photos, Boolean(run.aiOperationId))
+      : undefined;
     if (!snapshot || !built || 'refused' in built) {
       const refused = built && 'refused' in built ? built.refused : 'snapshot_missing';
       this.logger.error(
@@ -254,7 +280,25 @@ export class OperationJobProcessor {
       true,
     );
     signal.throwIfAborted();
-    const result = validateResult(envelope, request, aiOperationId, built.feedbackDesign);
+    if (containsPhotoKey(run, envelope)) {
+      await this.results.fail(operation, {
+        code: 'invalid_content',
+        details: {
+          errors: [
+            { path: '', message: 'must not echo a source storage key', keyword: 'semantic' },
+          ],
+          output: null,
+        },
+      });
+      return;
+    }
+    const result = validateResult(
+      envelope,
+      request,
+      aiOperationId,
+      built.feedbackDesign,
+      built.cutoutLayerId,
+    );
     if (!result.valid) {
       await this.results.fail(operation, result);
       return;
@@ -278,16 +322,11 @@ export class OperationJobProcessor {
       );
       if (status.state === 'succeeded') return true;
       if (status.state === 'failed') {
-        await this.failAi(
-          run.operation,
-          status.error.code,
-          status.error.retryable,
-          status.error.details,
-        );
+        await this.failAi(run, status.error.code, status.error.retryable, status.error.details);
         return false;
       }
       if (status.state === 'cancelled') {
-        await this.failAi(run.operation, 'cancelled', false);
+        await this.failAi(run, 'cancelled', false);
         return false;
       }
       await this.wait(run, delay);
@@ -351,9 +390,13 @@ export class OperationJobProcessor {
     }
   }
 
-  private failAi(operation: AiOperation, code: string, retryable: boolean, details?: unknown) {
+  private failAi(run: Run, code: string, retryable: boolean, details?: unknown) {
+    if (containsPhotoKey(run, { code, details })) {
+      code = 'invalid_response';
+      details = undefined;
+    }
     const asked = code === 'needs_input' ? needsInputItems(details) : [];
-    return this.results.fail(operation, {
+    return this.results.fail(run.operation, {
       code: 'ai_failed',
       details: { code, retryable, ...(asked.length > 0 ? { needs_input: asked } : {}) },
     });

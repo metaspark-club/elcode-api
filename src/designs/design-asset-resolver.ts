@@ -62,18 +62,28 @@ export class SourceFileDesignAssetResolver implements DesignAssetResolver {
     const ids = fileIds(assetIds);
     if (ids.length !== new Set(assetIds).size) return false;
     if (ids.length === 0) return true;
-    // Source updates take the owning file lock before changing the current revision or consent.
-    if (lockFiles) {
-      const files = await db
-        .select({ id: sourceFiles.id })
-        .from(sourceFiles)
-        .where(and(eq(sourceFiles.brandId, brandId), inArray(sourceFiles.id, ids)))
-        .orderBy(sourceFiles.id)
-        .for('share');
-      if (files.length !== ids.length) return false;
-    }
+    if (lockFiles && (await this.lockFiles(brandId, ids, db)).length !== ids.length) return false;
     const rows = await this.context.currentFileRevisions(brandId, ids, db);
     return rows.length === ids.length && rows.every((row) => isEligibleForPosts(row, row.usage));
+  }
+
+  async eligiblePhoto(brandId: string, assetId: string, db: DbExecutor, lockFile = true) {
+    const ids = fileIds([assetId]);
+    if (ids.length === 0) return undefined;
+    if (lockFile && (await this.lockFiles(brandId, ids, db)).length !== 1) return undefined;
+    const [row] = await this.context.currentFileRevisions(brandId, ids, db);
+    if (row?.kind === 'photo' && row.s3Key && isEligibleForPosts(row, row.usage))
+      return { revisionId: row.revisionId, revision: row.revision };
+  }
+
+  private lockFiles(brandId: string, ids: string[], db: DbExecutor) {
+    // Source updates take the owning file lock before changing the current revision or consent.
+    return db
+      .select({ id: sourceFiles.id })
+      .from(sourceFiles)
+      .where(and(eq(sourceFiles.brandId, brandId), inArray(sourceFiles.id, ids)))
+      .orderBy(sourceFiles.id)
+      .for('share');
   }
 
   generated(brandId: string, ids: readonly string[], db: DbExecutor = this.db) {

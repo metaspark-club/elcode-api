@@ -17,6 +17,7 @@ import { OperationJobProcessor } from '../src/ai-integration/worker/operation-jo
 import { OperationQueue } from '../src/ai-integration/worker/operation-queue.js';
 import { OperationResultsService } from '../src/ai-integration/worker/operation-results.service.js';
 import { APP_CONFIG, parseConfig } from '../src/config/config.js';
+import { ContextRepository } from '../src/context/context.repository.js';
 import { EL_OS_BRAND_ID } from '../src/db/seed-data.js';
 import { validEnv } from './fixtures.js';
 
@@ -126,6 +127,10 @@ describe('operation job lifecycle', () => {
         OperationJobProcessor,
         { provide: AiOperationsRepository, useValue: operations },
         { provide: InputSnapshotsRepository, useValue: { getById: getSnapshot } },
+        {
+          provide: ContextRepository,
+          useValue: { photoRevisionsById: jest.fn().mockResolvedValue([]) },
+        },
         { provide: AiServiceClient, useValue: ai },
         { provide: OperationResultsService, useValue: results },
         { provide: OperationRecoveryService, useValue: recovery },
