@@ -5,15 +5,15 @@ import type {
   IngestionDescribePhotoOutput,
   IngestionExtractEvidenceInput,
   IngestionExtractEvidenceItem,
-  IngestionExtractEvidenceOutput,
   IngestionParseDocumentOutput,
-  IngestionScreenPassagesInput,
   IngestionScreenPassagesOutput,
   OperationResult,
 } from '@elcode-org/contracts';
 import type { AiOperation } from '../ai-integration/ai-operations.repository.js';
 import type { Json } from '../ai-integration/input-hash.js';
 import {
+  checkedInput,
+  checkedOutput,
   checkOutputSchema,
   diagnosticOutput,
   invalidResult,
@@ -81,25 +81,25 @@ function accepted(result: OperationResult, ingestionResult: IngestionResult) {
 function extractResult(result: OperationResult, input: IngestionExtractEvidenceInput) {
   const rawItems = property(result.output, 'items');
   // Check the wrapper independently so an invalid item cannot discard the valid items.
-  const shape = checkOutputSchema(
-    result,
-    Array.isArray(rawItems) ? { ...result.output, items: [] } : result.output,
-  );
+  const wrapper = Array.isArray(rawItems) ? { ...result.output, items: [] } : result.output;
+  const shape = checkOutputSchema(result, wrapper);
   if (shape) return shape;
-  const { dropped_items } = result.output as IngestionExtractEvidenceOutput;
+  const { dropped_items } = checkedOutput(extractEvidence, wrapper);
   if (!Number.isSafeInteger(dropped_items) || !Array.isArray(rawItems))
     return unsafeOutput(result.output);
-  const items: IngestionExtractEvidenceItem[] = [];
+  const kept: unknown[] = [];
   const dropped: DroppedEvidence[] = [];
   for (const rawItem of rawItems) {
     const checked = validate('ingestion-extract-evidence-item', rawItem);
     const item = diagnosticOutput(rawItem);
     if (checked.valid && item !== null) {
-      items.push(rawItem as IngestionExtractEvidenceItem);
+      kept.push(rawItem);
     } else {
       dropped.push({ reason: checked.valid ? 'invalid_text' : 'invalid_item_schema', item });
     }
   }
+  // Every kept item passed the item schema, so the output with only those items is valid.
+  const { items } = checkedOutput(extractEvidence, { ...wrapper, items: kept });
   return accepted(result, {
     type: extractEvidence,
     input,
@@ -132,20 +132,19 @@ export const ingestionContract: OperationContract<undefined, IngestionValidResul
     if (diagnosticOutput(result.provenance) === null) return unsafeOutput(result.output);
     if (result.operation_type === extractEvidence) {
       // checkRequest already validated the ingestion input for this operation.
-      return extractResult(result, request.input as IngestionExtractEvidenceInput);
+      return extractResult(result, checkedInput(extractEvidence, request.input));
     }
     const schema = checkOutputSchema(result);
     if (schema) return schema;
     if (result.operation_type === parseDocument) {
-      // The operation-specific schema has validated this output.
-      const parsedDocument = result.output as IngestionParseDocumentOutput;
+      const parsedDocument = checkedOutput(parseDocument, result.output);
       const issue = checkParseOutput(parsedDocument);
       if (issue) return invalidResult('invalid_content', [issue], result.output);
       return accepted(result, { type: parseDocument, output: parsedDocument });
     }
     if (result.operation_type === screenPassages) {
-      const output = result.output as IngestionScreenPassagesOutput;
-      const { passages } = request.input as IngestionScreenPassagesInput;
+      const output = checkedOutput(screenPassages, result.output);
+      const { passages } = checkedInput(screenPassages, request.input);
       const issue = checkScreening(passages, output);
       if (issue) return invalidResult('invalid_content', [issue], result.output);
       return accepted(result, { type: screenPassages, output });
@@ -154,10 +153,10 @@ export const ingestionContract: OperationContract<undefined, IngestionValidResul
       if (diagnosticOutput(result.output) === null) return unsafeOutput(result.output);
       return accepted(result, {
         type: classifySource,
-        output: result.output as IngestionClassifySourceOutput,
+        output: checkedOutput(classifySource, result.output),
       });
     }
-    const output = result.output as IngestionDescribePhotoOutput;
+    const output = checkedOutput(describePhoto, result.output);
     const issue = checkPhotoDescription(output);
     if (issue) return invalidResult('invalid_content', [issue], result.output);
     return accepted(result, { type: describePhoto, output });

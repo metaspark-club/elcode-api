@@ -29,7 +29,8 @@ import type { DynamicModule } from '@nestjs/common';
 import { ConfigModule } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/config.js';
 import { ConflictsModule } from '../../knowledge/conflicts.module.js';
-import { BrandBatchSettler } from '../../ingestion/brand-batch-settler.js';
+import { BRAND_BATCH_SETTLED, BrandBatchSettler } from '../../ingestion/brand-batch-settler.js';
+import { BrandBatchSettlement } from '../../knowledge/brand-batch-settlement.js';
 import { BrandBatchesRepository } from '../../ingestion/brand-batches.repository.js';
 import { BrandsModule } from '../../db/brands.module.js';
 import { DatabaseModule } from '../../db/database.module.js';
@@ -67,6 +68,28 @@ import { OperationReaper } from './operation-reaper.js';
 import { OperationRecoveryRepository } from './operation-recovery.repository.js';
 import { OperationRecoveryService } from './operation-recovery.service.js';
 
+/** The handlers that need no dependencies. */
+export const plainOperationHandlers: readonly AnyOperationHandler[] = [
+  echoHandler,
+  captionsHandler,
+];
+
+/**
+ * Every handler class the registry is built from (D-45). The poster-text handler is reached through
+ * the caption-field rewrite handler (`LAYER_REWRITE_HANDLER`), not registered on its own. The test
+ * wiring (`test/operation-handlers.ts`) is checked against this list.
+ */
+export const registeredHandlerClasses = [
+  CaptionFieldRewriteHandler,
+  ConflictDetectionOperationHandler,
+  CutoutOperationHandler,
+  DesignAiOperationHandler,
+  FollowUpOperationHandler,
+  IngestionOperationHandler,
+  StrategyAiOperationHandler,
+  VisualDraftOperationHandler,
+] as const;
+
 @Module({
   imports: [
     AiIntegrationModule,
@@ -85,6 +108,8 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     AiServiceClient,
     BrandBatchesRepository,
     BrandBatchSettler,
+    BrandBatchSettlement,
+    { provide: BRAND_BATCH_SETTLED, useExisting: BrandBatchSettlement },
     ChromiumDesignRenderer,
     DesignRenderProcessor,
     DesignRenderQueue,
@@ -102,31 +127,15 @@ import { OperationRecoveryService } from './operation-recovery.service.js';
     SourceStorageProvider,
     SourcesRepository,
     VisualDraftResultsService,
-    // Every operation handler, in one list (D-45). A type claimed twice stops startup.
-    CaptionFieldRewriteHandler,
-    ConflictDetectionOperationHandler,
-    CutoutOperationHandler,
-    DesignAiOperationHandler,
-    FollowUpOperationHandler,
-    IngestionOperationHandler,
+    // Every operation handler, from the one list above (D-45). A type claimed twice stops startup.
+    ...registeredHandlerClasses,
     PosterTextOperationHandler,
-    StrategyAiOperationHandler,
-    VisualDraftOperationHandler,
     { provide: LAYER_REWRITE_HANDLER, useExisting: PosterTextOperationHandler },
     {
       provide: OperationHandlerRegistry,
       useFactory: (...handlers: AnyOperationHandler[]) =>
-        new OperationHandlerRegistry([echoHandler, captionsHandler, ...handlers]),
-      inject: [
-        CaptionFieldRewriteHandler,
-        ConflictDetectionOperationHandler,
-        CutoutOperationHandler,
-        DesignAiOperationHandler,
-        FollowUpOperationHandler,
-        IngestionOperationHandler,
-        StrategyAiOperationHandler,
-        VisualDraftOperationHandler,
-      ],
+        new OperationHandlerRegistry([...plainOperationHandlers, ...handlers]),
+      inject: [...registeredHandlerClasses],
     },
     // Freshness resolvers, registered by the modules that own each record type (D-19, D-45).
     {

@@ -17,6 +17,7 @@ import { StrategyAnswersRepository } from '../strategy/strategy-answers.reposito
 import { FollowUpQuestionsRepository } from './follow-up-questions.repository.js';
 import type { FollowUpQuestion } from './follow-up-questions.repository.js';
 import type { answerFollowUpBody } from './follow-up.schemas.js';
+import { brandNotFound } from '../common/parse.js';
 
 function serialize(question: FollowUpQuestion) {
   return {
@@ -56,8 +57,7 @@ export class FollowUpQuestionsService {
   ) {}
 
   async list(brandId: string) {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     return { questions: (await this.repository.list(brandId)).map(serialize) };
   }
 
@@ -123,8 +123,7 @@ export class FollowUpQuestionsService {
   ) {
     try {
       return await this.db.transaction(async (tx) => {
-        if (!(await this.brands.lockForStrategy(brandId, tx)))
-          throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+        if (!(await this.brands.lockForStrategy(brandId, tx))) throw brandNotFound();
         const question = await this.repository.get(brandId, id, tx);
         if (!question) throw new ApiError(404, 'NOT_FOUND', 'Follow-up question not found');
         return serialize(await change(question, tx));

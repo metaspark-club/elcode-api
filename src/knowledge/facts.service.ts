@@ -6,7 +6,7 @@ import {
   PersistenceNotFoundError,
   RevisionConflictError,
 } from '../common/errors/persistence.errors.js';
-import { BrandsRepository } from '../db/brands.repository.js';
+import { BrandsService } from '../brands/brands.service.js';
 import type { CurrentFact } from '../db/schema/facts.js';
 import { FactsRepository } from './facts.repository.js';
 import type { DisplayedFact } from './facts.repository.js';
@@ -83,14 +83,14 @@ export function presentFact(row: DisplayedFact, today: string): PublicFact {
 @Injectable()
 export class FactsService {
   constructor(
-    private readonly brands: BrandsRepository,
+    private readonly brands: BrandsService,
     private readonly repository: FactsRepository,
     @Inject(FACTS_CLOCK) private readonly clock: FactsClock,
     private readonly settings: WorkspaceSettingsRepository,
   ) {}
 
   async list(brandId: string, query: z.infer<typeof factsQuery>): Promise<{ facts: PublicFact[] }> {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     const today = await this.today();
     const facts = (await this.repository.listForDisplay(brandId, query.status)).map((row) =>
       this.present(row, today),
@@ -99,12 +99,12 @@ export class FactsService {
   }
 
   async get(brandId: string, factId: string): Promise<PublicFact> {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     return this.present(await this.requireDisplayed(brandId, factId), await this.today());
   }
 
   async create(brandId: string, body: z.infer<typeof createFactBody>): Promise<PublicFact> {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     const content: FactContent = {
       statement: body.statement,
       type: body.type,
@@ -127,7 +127,7 @@ export class FactsService {
     factId: string,
     body: z.infer<typeof updateFactBody>,
   ): Promise<PublicFact> {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     const current = await this.repository.get(brandId, factId);
     if (!current) throw new ApiError(404, 'NOT_FOUND', 'Fact not found');
     const content: FactContent = {
@@ -156,7 +156,7 @@ export class FactsService {
     action: FactAction,
     body: z.infer<typeof factActionBody>,
   ): Promise<PublicFact> {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     const current = await this.repository.get(brandId, factId);
     if (!current) throw new ApiError(404, 'NOT_FOUND', 'Fact not found');
     if (body.expected_revision !== current.revision) throw revisionConflict();
@@ -193,11 +193,6 @@ export class FactsService {
 
   private present(row: DisplayedFact, today: string): PublicFact {
     return presentFact(row, today);
-  }
-
-  private async requireBrand(brandId: string) {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
   }
 
   private async requireDisplayed(brandId: string, factId: string) {

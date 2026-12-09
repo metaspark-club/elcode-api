@@ -1,3 +1,5 @@
+import { brandNotFound } from '../common/parse.js';
+import type { DbExecutor } from '../db/db.js';
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors/api.error.js';
 import { DuplicateRecordError } from '../common/errors/persistence.errors.js';
@@ -37,6 +39,11 @@ export class BrandsService {
       }
       throw error;
     }
+  }
+
+  /** Throws the shared 404 unless the brand exists; `db` runs the check inside a transaction. */
+  async require(brandId: string, db?: DbExecutor) {
+    if (!(await this.brands.getById(brandId, brandId, db))) throw brandNotFound();
   }
 
   private serialize(row: typeof brands.$inferSelect): PublicBrand {

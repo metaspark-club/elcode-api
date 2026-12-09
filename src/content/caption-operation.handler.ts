@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { validateOperationInput } from '@elcode-org/contracts';
 import {
+  checkedInput,
+  checkedOutput,
   checkOutputSchema,
   invalidResult,
   property,
@@ -53,7 +55,10 @@ export const captionsHandler: OperationHandler = {
     if (schema) return schema;
     const stored = storableResult(result);
     if (!stored.valid) return stored;
-    const issue = checkCaptionOutput(request.input, result.output);
+    const issue = checkCaptionOutput(
+      checkedInput(generateCaptions, request.input),
+      checkedOutput(generateCaptions, result.output),
+    );
     return issue ? invalidResult('invalid_content', [issue], result.output) : stored;
   },
   accept: acceptProposal,
@@ -75,60 +80,77 @@ const captionRewriteContract: OperationContract = {
     if (schema) return schema;
     const stored = storableResult(result);
     if (!stored.valid) return stored;
-    const issue = checkRewriteOutput(request.input, result.output);
+    const issue = checkRewriteOutput(
+      checkedInput(rewriteCaptionField, request.input),
+      checkedOutput(rewriteCaptionField, result.output),
+    );
     return issue ? invalidResult('invalid_content', [issue], result.output) : stored;
   },
 };
 
-const targetsLayer = (input: unknown) => property(input, 'target_kind') === 'layer';
+/** Which owner a caption-field rewrite belongs to, read once from its input. */
+export type RewriteTarget = 'caption' | 'layer';
+
+/** A valid rewrite result, carrying the target its request was routed by. */
+export type RewriteValidResult = ValidResult & { rewriteTarget: RewriteTarget };
+
+const rewriteTarget = (input: unknown): RewriteTarget =>
+  property(input, 'target_kind') === 'layer' ? 'layer' : 'caption';
 
 /**
  * `content.rewrite_caption_field` has two owners: a caption field, or poster text on the canvas
- * (`target_kind: 'layer'`), whose every step belongs to the layer handler.
+ * (`target_kind: 'layer'`), whose every step belongs to the layer handler. Every step routes by
+ * `rewriteTarget`: the build and request checks from the input, and the lock and acceptance from
+ * the target the validated result carries.
  */
-export function captionFieldRewriteContract(layer: AnyOperationContract): AnyOperationContract {
-  const contractFor = (input: unknown): AnyOperationContract =>
-    targetsLayer(input) ? layer : captionRewriteContract;
+export function captionFieldRewriteContract(
+  layer: AnyOperationContract,
+): OperationContract<unknown, RewriteValidResult> {
+  const contractFor = (target: RewriteTarget): AnyOperationContract =>
+    target === 'layer' ? layer : captionRewriteContract;
   return {
     types: [rewriteCaptionField],
     buildInput: (operation, snapshot) =>
-      contractFor(snapshot.input).buildInput(operation, snapshot),
+      contractFor(rewriteTarget(snapshot.input)).buildInput(operation, snapshot),
     checkRequest: (request, snapshot, context) =>
-      contractFor(request.input).checkRequest?.(request, snapshot, context),
-    validate: (result, request, context, aiOperationId) =>
-      contractFor(request.input).validate(result, request, context, aiOperationId),
+      contractFor(rewriteTarget(request.input)).checkRequest?.(request, snapshot, context),
+    validate: (result, request, context, aiOperationId) => {
+      const target = rewriteTarget(request.input);
+      const checked = contractFor(target).validate(result, request, context, aiOperationId);
+      return checked.valid ? { ...checked, rewriteTarget: target } : checked;
+    },
   };
 }
 
 @Injectable()
 export class CaptionFieldRewriteHandler
-  extends ContractHandler<unknown, ValidResult>
-  implements AnyOperationHandler
+  extends ContractHandler<unknown, RewriteValidResult>
+  implements OperationHandler<unknown, RewriteValidResult, unknown>
 {
   constructor(@Inject(LAYER_REWRITE_HANDLER) private readonly layer: AnyOperationHandler) {
     super(captionFieldRewriteContract(layer));
   }
 
-  /** Only the layer handler's results carry design results; the caption path takes no lock. */
-  private layerResult(result: ValidResult) {
-    return 'designAiResult' in result;
+  /** The caption path takes no lock and rejects a repeated result; the layer path is the layer handler's. */
+  async lock(operation: AcceptedOperation, result: RewriteValidResult, context: AcceptContext) {
+    return result.rewriteTarget === 'layer'
+      ? this.layer.lock?.(operation, result, context)
+      : undefined;
   }
 
-  async lock(operation: AcceptedOperation, result: ValidResult, context: AcceptContext) {
-    return this.layerResult(result) ? this.layer.lock?.(operation, result, context) : undefined;
-  }
-
-  ignoresRepeatedResult(result: ValidResult) {
-    return this.layerResult(result) && (this.layer.ignoresRepeatedResult?.(result) ?? false);
+  ignoresRepeatedResult(result: RewriteValidResult) {
+    return (
+      result.rewriteTarget === 'layer' && (this.layer.ignoresRepeatedResult?.(result) ?? false)
+    );
   }
 
   accept(
     operation: AcceptedOperation,
-    result: ValidResult,
+    result: RewriteValidResult,
     locked: unknown,
     context: AcceptContext,
   ) {
-    return this.layerResult(result)
+    return result.rewriteTarget === 'layer'
       ? this.layer.accept(operation, result, locked, context)
       : acceptProposal(operation, result, locked, context);
   }

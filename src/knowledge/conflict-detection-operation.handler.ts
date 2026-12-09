@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { validateOperationInput } from '@elcode-org/contracts';
+import { isOperationInput } from '@elcode-org/contracts';
 import type {
   IngestionDetectConflictsInput,
   IngestionDetectConflictsOutput,
 } from '@elcode-org/contracts';
 import {
+  checkedInput,
+  checkedOutput,
   checkOutputSchema,
   diagnosticOutput,
   invalidResult,
@@ -34,9 +36,8 @@ export const conflictDetectionContract: OperationContract<undefined, ConflictVal
   types: [detectConflicts],
   buildInput: (_operation, snapshot) => ({ input: snapshot.input, context: undefined }),
   checkRequest(_request, snapshot) {
-    if (!validateOperationInput(detectConflicts, snapshot.input).valid) return 'input_invalid';
-    const validatedInput: unknown = snapshot.input;
-    const input = validatedInput as IngestionDetectConflictsInput;
+    const input: unknown = snapshot.input;
+    if (!isOperationInput(detectConflicts, input)) return 'input_invalid';
     const statementIds = new Set(
       snapshot.dependsOn
         .filter(({ record_type }) => record_type === 'fact' || record_type === 'evidence')
@@ -53,8 +54,8 @@ export const conflictDetectionContract: OperationContract<undefined, ConflictVal
     if (output === null || diagnosticOutput(result.provenance) === null)
       return unsafeOutput(result.output);
     const conflictResult: ConflictResult = {
-      input: request.input as IngestionDetectConflictsInput,
-      output: result.output as IngestionDetectConflictsOutput,
+      input: checkedInput(detectConflicts, request.input),
+      output: checkedOutput(detectConflicts, result.output),
     };
     const issue = checkConflictResults(conflictResult.input, conflictResult.output);
     if (issue) return invalidResult('invalid_content', [issue], result.output);

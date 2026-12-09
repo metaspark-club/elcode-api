@@ -1,13 +1,11 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
-import { ApiError } from '../common/errors/api.error.js';
 import { postPath } from '../content/posts.schemas.js';
 import { finalApprovalBody } from './final-approval.schemas.js';
 import { FinalApprovalService } from './final-approval.service.js';
+import { badRequest, notFound, parse } from '../common/parse.js';
 
 function parsePath(params: unknown) {
-  const result = postPath.safeParse(params);
-  if (!result.success) throw new ApiError(404, 'NOT_FOUND', 'Post not found');
-  return result.data;
+  return parse(postPath, params, notFound('Post not found'));
 }
 
 @Controller('brands/:brandId/posts/:postId/final-approval')
@@ -24,9 +22,8 @@ export class FinalApprovalController {
   @HttpCode(200)
   approve(@Param() params: unknown, @Body() body: unknown) {
     const { brandId, postId } = parsePath(params);
-    const result = finalApprovalBody.safeParse(body);
-    if (!result.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid final approval request');
-    return this.service.approve(brandId, postId, result.data);
+    const result = parse(finalApprovalBody, body, badRequest('Invalid final approval request'));
+    return this.service.approve(brandId, postId, result);
   }
 
   @Get('download')

@@ -24,6 +24,8 @@ import {
   wireGap,
 } from './follow-up-question.rules.js';
 import { FollowUpQuestionsRepository } from './follow-up-questions.repository.js';
+import { brandNotFound } from '../common/parse.js';
+import { deadlineFromNow } from '../ai-integration/operation-deadline.js';
 
 @Injectable()
 export class FollowUpGenerationService {
@@ -43,7 +45,7 @@ export class FollowUpGenerationService {
   manual(brandId: string) {
     return this.db.transaction(async (tx) => {
       const brand = await this.brands.lockForStrategy(brandId, tx);
-      if (!brand) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      if (!brand) throw brandNotFound();
       const active = await this.questions.activeGeneration(brandId, tx);
       if (active) return { operation_id: active };
       const context = await this.context(brandId, brand.name, tx);
@@ -78,15 +80,21 @@ export class FollowUpGenerationService {
     });
   }
 
+  /** Lock order step 2 (D-45): the brand strategy lock, taken before the operation row. */
+  async lock(brandId: string, tx: Transaction) {
+    return Boolean(await this.brands.lockForStrategy(brandId, tx));
+  }
+
   // The output has been checked against the original input. Recheck only its targets and capacity.
+  // `brandLocked` is what `lock` returned in the same transaction.
   async accept(
+    brandLocked: boolean,
     brandId: string,
     operationId: string,
     output: IngestionGenerateQuestionsOutput,
     tx: Transaction,
   ) {
-    const brand = await this.brands.lockForStrategy(brandId, tx);
-    if (!brand) return;
+    if (!brandLocked) return;
     const answers = currentAnswers(await this.answers.listCurrent(brandId, tx));
     const history = await this.questions.list(brandId, tx);
     const gaps = strategyGaps(
@@ -135,7 +143,7 @@ export class FollowUpGenerationService {
         requestId: randomUUID(),
         input,
         dependsOn: [],
-        deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+        deadlineAt: deadlineFromNow(this.config),
       },
       tx,
     );

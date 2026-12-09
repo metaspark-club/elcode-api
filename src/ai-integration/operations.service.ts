@@ -15,6 +15,8 @@ import type { AiOperation } from './ai-operations.repository.js';
 import { AiOperationsService } from './ai-operations.service.js';
 import type { Dependency } from './input-hash.js';
 import { ProposalsRepository } from './proposals.repository.js';
+import { brandNotFound } from '../common/parse.js';
+import { deadlineFromNow } from './operation-deadline.js';
 
 interface CreateEcho {
   type: 'system.echo';
@@ -79,11 +81,11 @@ export class OperationsService {
           input: { ...data.input },
           requestId: data.requestId ?? randomUUID(),
           dependsOn,
-          deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+          deadlineAt: deadlineFromNow(this.config),
         },
         async (tx) => {
           const revision = await this.brands.getRevisionForShare(brandId, brandId, tx);
-          if (revision === undefined) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+          if (revision === undefined) throw brandNotFound();
           if (expectedRevision !== undefined && expectedRevision !== revision) {
             throw new ApiError(409, 'REVISION_CONFLICT', 'The brand revision has changed');
           }

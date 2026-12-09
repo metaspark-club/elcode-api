@@ -18,6 +18,8 @@ import { clusterStatements, detectConflicts } from './conflict-detection.rules.j
 import { ConflictsRepository } from './conflicts.repository.js';
 import type { FactConflict } from './conflicts.repository.js';
 import type { resolveConflictBody } from './conflicts.schemas.js';
+import { brandNotFound } from '../common/parse.js';
+import { deadlineFromNow } from '../ai-integration/operation-deadline.js';
 
 function serializeConflict(row: FactConflict) {
   return {
@@ -50,15 +52,13 @@ export class ConflictsService {
   ) {}
 
   async list(brandId: string) {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     return { conflicts: (await this.conflicts.list(brandId)).map(serializeConflict) };
   }
 
   detect(brandId: string) {
     return this.db.transaction(async (tx) => {
-      if (!(await this.brands.getById(brandId, brandId, tx)))
-        throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      if (!(await this.brands.getById(brandId, brandId, tx))) throw brandNotFound();
       return this.queueDetection(brandId, randomUUID(), tx);
     });
   }
@@ -78,7 +78,7 @@ export class ConflictsService {
         requestId,
         input,
         dependsOn,
-        deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+        deadlineAt: deadlineFromNow(this.config),
       },
       tx,
     );

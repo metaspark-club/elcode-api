@@ -26,6 +26,8 @@ import {
   sourceReference,
   StrategyEvidenceRepository,
 } from './strategy-evidence.repository.js';
+import { brandNotFound } from '../common/parse.js';
+import { deadlineFromNow } from '../ai-integration/operation-deadline.js';
 
 export function suggestionNotFound() {
   return new ApiError(404, 'NOT_FOUND', 'Suggestion not found');
@@ -85,8 +87,7 @@ export class StrategySuggestionsService {
         ? strategySections
         : strategySections.filter((s) => s.id === sectionId);
     return this.db.transaction(async (tx) => {
-      if (!(await this.brands.lockForStrategy(brandId, tx)))
-        throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      if (!(await this.brands.lockForStrategy(brandId, tx))) throw brandNotFound();
       if (!sections.length) throw new ApiError(404, 'NOT_FOUND', 'Section not found');
 
       const current = new Map(
@@ -202,7 +203,7 @@ export class StrategySuggestionsService {
                 ...(knownGaps.size ? { known_gaps: [...knownGaps] } : {}),
               },
               dependsOn: [...pins.values()],
-              deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+              deadlineAt: deadlineFromNow(this.config),
             },
             tx,
           );
@@ -226,8 +227,7 @@ export class StrategySuggestionsService {
   list(brandId: string) {
     return this.db.transaction(
       async (tx) => {
-        if (!(await this.brands.getById(brandId, brandId, tx)))
-          throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+        if (!(await this.brands.getById(brandId, brandId, tx))) throw brandNotFound();
         const rows = await this.repository.listSuggestions(brandId, tx);
         const { stale, available } = await this.suggestionState(brandId, rows, tx);
         return {

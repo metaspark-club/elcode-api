@@ -1,14 +1,14 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { validateOperationInput } from '@elcode-org/contracts';
 import type { SystemEchoInput } from '@elcode-org/contracts';
-import { ApiError } from '../common/errors/api.error.js';
 import { OperationsService } from './operations.service.js';
 import { createBody, operationPath, uuid } from './operations.schemas.js';
+import { badRequest, notFound, parse } from '../common/parse.js';
+
+const invalidInput = badRequest('Invalid operation input');
 
 function parseOperationPath(params: unknown) {
-  const result = operationPath.safeParse(params);
-  if (!result.success) throw new ApiError(404, 'NOT_FOUND', 'Operation not found');
-  return result.data;
+  return parse(operationPath, params, notFound('Operation not found'));
 }
 
 @Controller('brands/:brandId/operations')
@@ -18,17 +18,14 @@ export class OperationsController {
   @Post()
   @HttpCode(202)
   create(@Param('brandId') brandId: string, @Body() body: unknown) {
-    const brand = uuid.safeParse(brandId);
-    if (!brand.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid brand ID');
-    const parsed = createBody.safeParse(body);
-    if (!parsed.success || !validateOperationInput(parsed.data.type, parsed.data.input).valid) {
-      throw new ApiError(400, 'BAD_REQUEST', 'Invalid operation input');
-    }
-    return this.operations.create(brand.data, {
-      type: parsed.data.type,
-      input: parsed.data.input as SystemEchoInput,
-      expectedRevision: parsed.data.expected_revision,
-      requestId: parsed.data.request_id,
+    const brand = parse(uuid, brandId, badRequest('Invalid brand ID'));
+    const parsed = parse(createBody, body, invalidInput);
+    if (!validateOperationInput(parsed.type, parsed.input).valid) throw invalidInput();
+    return this.operations.create(brand, {
+      type: parsed.type,
+      input: parsed.input as SystemEchoInput,
+      expectedRevision: parsed.expected_revision,
+      requestId: parsed.request_id,
     });
   }
 

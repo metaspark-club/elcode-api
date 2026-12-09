@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
-import { BrandsRepository } from '../db/brands.repository.js';
+import { BrandsService } from '../brands/brands.service.js';
 import type { Transaction } from '../db/db.js';
 import { IngestionService } from '../ingestion/ingestion.service.js';
 import { SourceStorageProvider } from './source-storage.provider.js';
@@ -99,7 +99,7 @@ function uploadError(error: UploadError) {
 @Injectable()
 export class SourcesService {
   constructor(
-    private readonly brands: BrandsRepository,
+    private readonly brands: BrandsService,
     private readonly repository: SourcesRepository,
     private readonly storage: SourceStorageProvider,
     private readonly ingestion: IngestionService,
@@ -107,12 +107,12 @@ export class SourcesService {
   ) {}
 
   async list(brandId: string, archived: boolean) {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     return { files: (await this.repository.list(brandId, archived)).map(publicFile) };
   }
 
   async reviewQueue(brandId: string) {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     const rows = await this.repository.listReviewQueue(brandId);
     return {
       files: rows.map(({ file, aiPeoplePresent }) => ({
@@ -129,7 +129,7 @@ export class SourcesService {
   }
 
   async create(brandId: string, body: z.infer<typeof createSourceBody>) {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     return this.repository.transaction(async (tx) => {
       const file = await this.repository.createFile(
         brandId,
@@ -160,7 +160,7 @@ export class SourcesService {
   }
 
   async createNote(brandId: string, body: z.infer<typeof createNoteBody>) {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     const bytes = Buffer.from(body.text, 'utf8');
     return this.repository.transaction(async (tx) => {
       const file = await this.repository.createFile(
@@ -368,11 +368,6 @@ export class SourcesService {
       upload_url: await this.storage.uploadUrl(uploadKey),
       expires_in: LINK_EXPIRY_SECONDS,
     };
-  }
-
-  private async requireBrand(brandId: string) {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
   }
 
   private async requireFile(brandId: string, fileId: string, tx: Transaction) {

@@ -1,10 +1,14 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
 import { parseConfig } from '../src/config/config.js';
 import { validEnv } from './fixtures.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
-import { migrateDatabase } from '../src/db/migrations.js';
+import { migrateDatabase, migrationsFolder } from '../src/db/migrations.js';
 import { seedDatabase, EL_OS_BRAND_ID } from '../src/db/seed-data.js';
 import { BrandsRepository } from '../src/db/brands.repository.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
@@ -71,6 +75,25 @@ it('migrates and seeds twice without changes', async () => {
   expect(result.rows[0]?.count).toBe('1');
   expect((await brands.getById(brandA, brandA))?.name).toBe('EL-OS');
 });
+it('keeps every applied migration matching its file content and journal time, so a rename applies nothing again', async () => {
+  // Drizzle applies the journal entries newer than the last applied `created_at`.
+  const journal = z
+    .object({ entries: z.array(z.object({ tag: z.string(), when: z.number() })) })
+    .parse(JSON.parse(readFileSync(join(migrationsFolder, 'meta/_journal.json'), 'utf8')));
+  const hashes = journal.entries.map(({ tag }) =>
+    createHash('sha256')
+      .update(readFileSync(join(migrationsFolder, `${tag}.sql`), 'utf8'))
+      .digest('hex'),
+  );
+  const applied = await db.execute<{ hash: string; created_at: string }>(
+    sql`SELECT hash, created_at::text AS created_at FROM drizzle.__drizzle_migrations ORDER BY id`,
+  );
+  expect(applied.rows.map(({ hash }) => hash)).toEqual(hashes);
+  expect(applied.rows.map(({ created_at }) => Number(created_at))).toEqual(
+    journal.entries.map(({ when }) => when),
+  );
+});
+
 it('creates the snapshot, queued operation and ordered pending outbox together', async () => {
   const input = args();
   const { operation, created } = await service.create(brandA, input);

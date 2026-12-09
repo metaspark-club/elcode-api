@@ -2,6 +2,10 @@ import type { OperationRequest } from '@elcode-org/contracts';
 import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import { echoHandler } from '../src/ai-integration/worker/echo.handler.js';
 import {
+  plainOperationHandlers,
+  registeredHandlerClasses,
+} from '../src/ai-integration/worker/worker.module.js';
+import {
   buildOperationRequest as buildRequest,
   validateResult as checkResult,
 } from '../src/ai-integration/worker/operation-contract.js';
@@ -135,9 +139,7 @@ export function operationHandlers(
   },
 ) {
   const { ingestion, progress, conflicts, followUps, strategy, visuals, context } = services;
-  return new OperationHandlerRegistry([
-    echoHandler,
-    captionsHandler,
+  const handlers = [
     new CaptionFieldRewriteHandler(new PosterTextOperationHandler(visuals)),
     new VisualDraftOperationHandler(visuals, context),
     new DesignAiOperationHandler(visuals),
@@ -146,5 +148,19 @@ export function operationHandlers(
     new ConflictDetectionOperationHandler(conflicts),
     new FollowUpOperationHandler(followUps),
     new StrategyAiOperationHandler(strategy),
-  ]);
+  ];
+  assertSameHandlers(handlers.map(({ constructor }) => constructor));
+  return new OperationHandlerRegistry([...plainOperationHandlers, ...handlers]);
+}
+
+/** The test wiring must build exactly the handler classes the worker module registers. */
+export function assertSameHandlers(classes: readonly unknown[]) {
+  const names = (list: readonly unknown[]) =>
+    list.map((value) => (value as { name: string }).name).sort();
+  const wired = names(classes);
+  const registered = names(registeredHandlerClasses);
+  if (wired.join() !== registered.join())
+    throw new Error(
+      `Test handlers ${wired.join(', ')} differ from the worker module's ${registered.join(', ')}`,
+    );
 }

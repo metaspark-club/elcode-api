@@ -1,5 +1,4 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
-import { ApiError } from '../common/errors/api.error.js';
 import {
   acceptSuggestionBody,
   answerPath,
@@ -9,6 +8,7 @@ import {
 } from './strategy.schemas.js';
 import { StrategyService } from './strategy.service.js';
 import { StrategySuggestionsService, suggestionNotFound } from './strategy-suggestions.service.js';
+import { badRequest, brandNotFound, notFound, parse } from '../common/parse.js';
 
 @Controller('brands/:brandId/strategy')
 export class StrategySuggestionsController {
@@ -21,9 +21,12 @@ export class StrategySuggestionsController {
   @HttpCode(202)
   generate(@Param() params: unknown, @Body() body: unknown) {
     const { brandId } = this.brand(params);
-    const parsed = generateSuggestionsBody.safeParse(body === undefined ? {} : body);
-    if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid suggestion request');
-    return this.suggestions.generate(brandId, parsed.data.section_id);
+    const parsed = parse(
+      generateSuggestionsBody,
+      body === undefined ? {} : body,
+      badRequest('Invalid suggestion request'),
+    );
+    return this.suggestions.generate(brandId, parsed.section_id);
   }
 
   @Get('suggestions')
@@ -35,9 +38,8 @@ export class StrategySuggestionsController {
   @HttpCode(200)
   accept(@Param() params: unknown, @Body() body: unknown) {
     const { brandId, suggestionId } = this.suggestion(params);
-    const parsed = acceptSuggestionBody.safeParse(body);
-    if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid accept request');
-    return this.answers.accept(brandId, suggestionId, parsed.data.expected_revision);
+    const parsed = parse(acceptSuggestionBody, body, badRequest('Invalid accept request'));
+    return this.answers.accept(brandId, suggestionId, parsed.expected_revision);
   }
 
   @Post('suggestions/:suggestionId/dismiss')
@@ -50,21 +52,16 @@ export class StrategySuggestionsController {
   @Get('answers/:questionId/analysis')
   analysis(@Param() params: unknown) {
     this.brand(params);
-    const path = answerPath.safeParse(params);
-    if (!path.success) throw new ApiError(404, 'NOT_FOUND', 'Question not found');
-    return this.answers.getAnalysis(path.data.brandId, path.data.questionId);
+    const path = parse(answerPath, params, notFound('Question not found'));
+    return this.answers.getAnalysis(path.brandId, path.questionId);
   }
 
   private brand(params: unknown) {
-    const path = answersPath.safeParse(params);
-    if (!path.success) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
-    return path.data;
+    return parse(answersPath, params, brandNotFound);
   }
 
   private suggestion(params: unknown) {
     this.brand(params);
-    const path = suggestionPath.safeParse(params);
-    if (!path.success) throw suggestionNotFound();
-    return path.data;
+    return parse(suggestionPath, params, suggestionNotFound);
   }
 }

@@ -3,7 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { ContentGenerateVisualDraftOutput } from '@elcode-org/contracts';
 import { AiOperationsRepository } from '../ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../ai-integration/ai-operations.service.js';
-import type { Dependency, Json } from '../ai-integration/input-hash.js';
+import { type Dependency, toJson } from '../ai-integration/input-hash.js';
 import { OperationDiagnosticsRepository } from '../ai-integration/operation-diagnostics.repository.js';
 import { ProposalsRepository } from '../ai-integration/proposals.repository.js';
 import { needsInputItems } from '../ai-integration/worker/needs-input.js';
@@ -20,6 +20,7 @@ import { DesignRunsRepository } from './design-runs.repository.js';
 import type { GenerateVisualBody } from './designs.schemas.js';
 import { visualDraftInput } from './visual-draft-input.js';
 import { generateVisualDraft } from './visual-draft.rules.js';
+import { deadlineFromNow } from '../ai-integration/operation-deadline.js';
 
 const running = (state: string) => state === 'queued' || state === 'running';
 const approvalRequired = () =>
@@ -78,9 +79,9 @@ export class DesignGenerationService {
         {
           type: generateVisualDraft,
           requestId: randomUUID(),
-          input: JSON.parse(JSON.stringify(input)) as Json,
+          input: toJson(input),
           dependsOn: [...context.dependsOn, captionPin],
-          deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+          deadlineAt: deadlineFromNow(this.config),
         },
         tx,
       );

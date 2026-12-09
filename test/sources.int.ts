@@ -370,12 +370,15 @@ describe('source files against real Postgres and S3', () => {
       config,
       { error: () => undefined },
     );
+    // Each abandoned revision removes its staging key and its published key.
     await cleanup.sweep();
-    expect(removed).toHaveLength(20);
+    expect(removed).toHaveLength(40);
     await cleanup.sweep();
-    expect(new Set(removed)).toEqual(new Set(expired.map(({ uploadKey }) => uploadKey)));
+    expect(new Set(removed)).toEqual(
+      new Set(expired.flatMap(({ uploadKey, s3Key }) => [uploadKey, s3Key])),
+    );
     await cleanup.sweep();
-    expect(removed).toHaveLength(21);
+    expect(removed).toHaveLength(42);
   });
 
   it('reads and publishes the upload before locking the file and revision', async () => {
@@ -416,6 +419,38 @@ describe('source files against real Postgres and S3', () => {
     expect(checks).toHaveLength(2);
     await Promise.all(checks);
     await assertDownload(brandId, fileId, 1, pdf);
+  });
+
+  it('removes the published object as well as the staging object of an abandoned upload', async () => {
+    const brandId = await createBrand();
+    const created = await create(brandId);
+    const fileId = created.file.id;
+    const stagingKey = checkLink(created.upload_url, created.expires_in, brandId, fileId, 1);
+    await put(created.upload_url, pdf);
+    const db = app.get<Db>(DATABASE);
+    const revision = and(eq(sourceRevisions.brandId, brandId), eq(sourceRevisions.fileId, fileId));
+    const [row] = await db.select().from(sourceRevisions).where(revision);
+    const publishedKey = row?.s3Key;
+    if (!publishedKey) throw new Error('The revision has no published key');
+    // A completion published the bytes, then its transaction failed and it was never retried.
+    const storage = app.get(SourceStorageProvider);
+    await storage.store(publishedKey, pdf, 'application/pdf');
+    const expired = new Date(Date.now() - 15 * 60_000);
+    await db
+      .update(sourceRevisions)
+      .set({ createdAt: expired, updatedAt: expired })
+      .where(revision);
+
+    await new AbandonedUploadCleanup(app.get(SourcesRepository), storage, config, {
+      error: () => undefined,
+    }).sweep();
+    await assertRemoved(stagingKey);
+    await assertRemoved(publishedKey);
+    expect((await db.select().from(sourceRevisions).where(revision))[0]).toMatchObject({
+      processingState: 'abandoned',
+      uploadKey: null,
+      s3Key: publishedKey,
+    });
   });
 
   it('removes the published copy when the revision is abandoned while it is published', async () => {

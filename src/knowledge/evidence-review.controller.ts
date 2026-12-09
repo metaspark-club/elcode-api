@@ -1,6 +1,4 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import type { z } from 'zod';
-import { ApiError } from '../common/errors/api.error.js';
 import {
   confirmEvidenceBody,
   evidenceDecisionBody,
@@ -9,13 +7,7 @@ import {
 } from './evidence-review.schemas.js';
 import { EvidenceReviewService } from './evidence-review.service.js';
 import { factsPath } from './facts.schemas.js';
-
-function parse<T>(schema: z.ZodType<T>, input: unknown, message: string, status: 400 | 404 = 400) {
-  const result = schema.safeParse(input);
-  if (!result.success)
-    throw new ApiError(status, status === 404 ? 'NOT_FOUND' : 'BAD_REQUEST', message);
-  return result.data;
-}
+import { badRequest, brandNotFound, notFound, parse } from '../common/parse.js';
 
 @Controller('brands/:brandId/evidence')
 export class EvidenceReviewController {
@@ -23,37 +15,40 @@ export class EvidenceReviewController {
 
   @Get()
   list(@Param() params: unknown, @Query() query: unknown) {
-    const { brandId } = parse(factsPath, params, 'Brand not found', 404);
-    return this.service.list(brandId, parse(evidenceQuery, query, 'Invalid evidence filter'));
+    const { brandId } = parse(factsPath, params, brandNotFound);
+    return this.service.list(
+      brandId,
+      parse(evidenceQuery, query, badRequest('Invalid evidence filter')),
+    );
   }
 
   @Post(':evidenceId/confirm')
   @HttpCode(200)
   confirm(@Param() params: unknown, @Body() body: unknown) {
-    const { brandId, evidenceId } = parse(evidencePath, params, 'Evidence not found', 404);
+    const { brandId, evidenceId } = parse(evidencePath, params, notFound('Evidence not found'));
     return this.service.review(brandId, evidenceId, {
       action: 'confirm',
-      body: parse(confirmEvidenceBody, body, 'Invalid evidence confirmation'),
+      body: parse(confirmEvidenceBody, body, badRequest('Invalid evidence confirmation')),
     });
   }
 
   @Post(':evidenceId/reject')
   @HttpCode(200)
   reject(@Param() params: unknown, @Body() body: unknown) {
-    const { brandId, evidenceId } = parse(evidencePath, params, 'Evidence not found', 404);
+    const { brandId, evidenceId } = parse(evidencePath, params, notFound('Evidence not found'));
     return this.service.review(brandId, evidenceId, {
       action: 'reject',
-      body: parse(evidenceDecisionBody, body, 'Invalid evidence rejection'),
+      body: parse(evidenceDecisionBody, body, badRequest('Invalid evidence rejection')),
     });
   }
 
   @Post(':evidenceId/reopen')
   @HttpCode(200)
   reopen(@Param() params: unknown, @Body() body: unknown) {
-    const { brandId, evidenceId } = parse(evidencePath, params, 'Evidence not found', 404);
+    const { brandId, evidenceId } = parse(evidencePath, params, notFound('Evidence not found'));
     return this.service.review(brandId, evidenceId, {
       action: 'reopen',
-      body: parse(evidenceDecisionBody, body, 'Invalid evidence reopen'),
+      body: parse(evidenceDecisionBody, body, badRequest('Invalid evidence reopen')),
     });
   }
 }

@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import { isOperationOutput } from '@elcode-org/contracts';
+import { PinoLogger } from 'nestjs-pino';
+import type {
+  ContentGenerateCaptionsOutput,
+  ContentRewriteCaptionFieldOutput,
+  OperationOutputs,
+} from '@elcode-org/contracts';
 import type { z } from 'zod';
 import { AiOperationsRepository } from '../ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../ai-integration/ai-operations.service.js';
 import { InputSnapshotsRepository } from '../ai-integration/input-snapshots.repository.js';
-import type { Json } from '../ai-integration/input-hash.js';
+import { toJson } from '../ai-integration/input-hash.js';
 import { OperationDiagnosticsRepository } from '../ai-integration/operation-diagnostics.repository.js';
 import { ProposalsRepository } from '../ai-integration/proposals.repository.js';
 import { ApiError } from '../common/errors/api.error.js';
@@ -33,6 +40,7 @@ import type {
 import { CaptionsRepository } from './captions.repository.js';
 import { PostsRepository } from './posts.repository.js';
 import { PostsService } from './posts.service.js';
+import { deadlineFromNow } from '../ai-integration/operation-deadline.js';
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
@@ -59,27 +67,26 @@ function ledger(input: unknown) {
 }
 
 /** The service's output as the screens show it, with cited facts spelled out. */
-export function presentResult(input: unknown, output: unknown) {
-  const body = record(output);
+export function presentResult(input: unknown, output: ContentGenerateCaptionsOutput) {
   const facts = ledger(input);
-  const audits = new Map(records(body.audits).map((a) => [a.candidate, records(a.claims)]));
-  const scores = new Map(records(body.scores).map((s) => [s.candidate, s.overall]));
-  const rank = texts(body.rank);
-  const candidates = records(body.candidates)
+  const proposals = 'candidates' in output ? output : null;
+  const audits = new Map(proposals?.audits.map((a) => [a.candidate, a.claims]));
+  const scores = new Map(proposals?.scores.map((s) => [s.candidate, s.overall]));
+  const rank: string[] = proposals?.rank ?? [];
+  const candidates = (proposals?.candidates ?? [])
     .map((candidate) => {
-      const id = text(candidate.angle_id);
-      const score = scores.get(id);
+      const id = candidate.angle_id;
       return {
         id,
-        title: text(candidate.title),
-        caption: text(candidate.caption),
-        hashtags: texts(candidate.hashtags),
-        recommended: body.recommended === id,
-        voice_score: typeof score === 'number' ? score : null,
+        title: candidate.title,
+        caption: candidate.caption,
+        hashtags: candidate.hashtags,
+        recommended: proposals?.recommended === id,
+        voice_score: scores.get(id) ?? null,
         claims: (audits.get(id) ?? []).map((claim) => ({
-          text: text(claim.span),
+          text: claim.span,
           support:
-            typeof claim.fact_id === 'string'
+            'fact_id' in claim && typeof claim.fact_id === 'string'
               ? (facts.get(claim.fact_id) ?? null)
               : claim.verdict === 'supported'
                 ? 'The price in your brief'
@@ -88,27 +95,25 @@ export function presentResult(input: unknown, output: unknown) {
       };
     })
     .sort((a, b) => rank.indexOf(a.id) - rank.indexOf(b.id));
-  const question = record(body.intent).clarifying_question;
   return {
     candidates,
-    question: typeof question === 'string' ? question : null,
-    needs_input: texts(body.needs_input),
-    warnings: texts(body.warnings),
+    question: 'intent' in output ? output.intent.clarifying_question : null,
+    needs_input: output.needs_input,
+    warnings: output.warnings,
   };
 }
 
 /** Rewrite options as the screens show them, with the facts each one states. */
-export function presentRewrite(input: unknown, output: unknown) {
-  const body = record(output);
+export function presentRewrite(input: unknown, output: ContentRewriteCaptionFieldOutput) {
   const facts = ledger(input);
   return {
-    options: records(body.options).map((option, index) => ({
-      text: text(option.text),
-      why: text(option.why),
+    options: output.options.map((option, index) => ({
+      text: option.text,
+      why: option.why,
       facts: optionFacts(output, index).map((id) => facts.get(id) ?? id),
     })),
-    needs_input: texts(body.needs_input),
-    warnings: texts(body.warnings),
+    needs_input: output.needs_input,
+    warnings: output.warnings,
   };
 }
 
@@ -128,6 +133,7 @@ export class CaptionsService {
     private readonly diagnostics: OperationDiagnosticsRepository,
     private readonly repository: CaptionsRepository,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly logger: PinoLogger,
   ) {}
 
   async get(brandId: string, postId: string) {
@@ -153,18 +159,30 @@ export class CaptionsService {
   }
 
   /** An operation's state with its accepted output, or why there is none. */
-  private async outcome(brandId: string, operationId: string) {
+  private async outcome<T extends typeof generateCaptions | typeof rewriteCaptionField>(
+    brandId: string,
+    operationId: string,
+    type: T,
+  ) {
     const operation = await this.operations.getById(brandId, operationId);
     if (!operation) throw new Error('A caption request points at a missing operation');
-    let output: { input: unknown; value: unknown } | null = null;
+    let output: { input: unknown; value: OperationOutputs[T] } | null = null;
     let stale = false;
     let needsInput: string[] = [];
     if (operation.state === 'succeeded') {
       const [proposal] = await this.proposals.listForOperation(brandId, operation.id);
       const snapshot = await this.snapshots.getById(brandId, operation.snapshotId);
       // Only a result the user may still act on is offered (D-39).
-      if (proposal && (proposal.state === 'available' || proposal.state === 'applied'))
-        output = { input: snapshot?.input, value: proposal.output };
+      // The output passed its operation schema before it was stored (D-47).
+      if (proposal && (proposal.state === 'available' || proposal.state === 'applied')) {
+        if (isOperationOutput(type, proposal.output))
+          output = { input: snapshot?.input, value: proposal.output };
+        else
+          this.logger.error(
+            { brand_id: brandId, operation_id: operationId },
+            'Stored caption proposal does not match its operation output schema',
+          );
+      }
       stale = proposal?.state === 'stale';
     } else if (operation.state === 'failed' && operation.failureCode === 'ai_failed') {
       const rows = await this.diagnostics.listForOperation(brandId, operation.id, this.db);
@@ -177,7 +195,11 @@ export class CaptionsService {
   }
 
   private async generation(brandId: string, run: { operationId: string; briefRevision: number }) {
-    const { operation, output, stale, needsInput } = await this.outcome(brandId, run.operationId);
+    const { operation, output, stale, needsInput } = await this.outcome(
+      brandId,
+      run.operationId,
+      generateCaptions,
+    );
     const result = output ? presentResult(output.input, output.value) : null;
     return {
       operation_id: operation.id,
@@ -197,7 +219,11 @@ export class CaptionsService {
     brandId: string,
     row: NonNullable<Awaited<ReturnType<CaptionsRepository['latestRewrite']>>>,
   ) {
-    const { operation, output, stale, needsInput } = await this.outcome(brandId, row.operationId);
+    const { operation, output, stale, needsInput } = await this.outcome(
+      brandId,
+      row.operationId,
+      rewriteCaptionField,
+    );
     const result = output ? presentRewrite(output.input, output.value) : null;
     return {
       id: row.id,
@@ -264,9 +290,9 @@ export class CaptionsService {
         {
           type: generateCaptions,
           requestId: randomUUID(),
-          input: JSON.parse(JSON.stringify(input)) as Json,
+          input: toJson(input),
           dependsOn: context.dependsOn,
-          deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+          deadlineAt: deadlineFromNow(this.config),
         },
         tx,
       );
@@ -316,7 +342,7 @@ export class CaptionsService {
       new ApiError(400, 'CANDIDATE_NOT_FOUND', 'That caption option is no longer available.');
     const run = await this.repository.latestRun(brandId, postId);
     if (run?.operationId !== operation_id) throw notFound();
-    const { output } = await this.outcome(brandId, operation_id);
+    const { output } = await this.outcome(brandId, operation_id, generateCaptions);
     const facts = output && candidateFacts(output.value, candidate_id);
     if (!facts) throw notFound();
     return facts;
@@ -392,12 +418,12 @@ export class CaptionsService {
         {
           type: rewriteCaptionField,
           requestId: randomUUID(),
-          input: JSON.parse(JSON.stringify(input)) as Json,
+          input: toJson(input),
           dependsOn: [
             ...context.dependsOn,
             { record_type: 'caption_revision', record_id: postId, revision: caption.revision },
           ],
-          deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+          deadlineAt: deadlineFromNow(this.config),
         },
         tx,
       );
@@ -426,14 +452,14 @@ export class CaptionsService {
     const post = await this.posts.get(brandId, postId);
     const rewrite = await this.repository.getRewrite(brandId, postId, rewriteId);
     if (!rewrite) throw new ApiError(404, 'NOT_FOUND', 'Rewrite not found');
-    const { output, stale } = await this.outcome(brandId, rewrite.operationId);
+    const { output, stale } = await this.outcome(brandId, rewrite.operationId, rewriteCaptionField);
     if (!output)
       throw new ApiError(
         409,
         'REWRITE_NOT_AVAILABLE',
         stale ? staleRewriteFailure : 'These options are not ready.',
       );
-    const option = records(record(output.value).options)[body.option];
+    const option = output.value.options[body.option];
     if (!option) throw new ApiError(400, 'BAD_REQUEST', 'Invalid option');
     if (rewrite.captionRevision !== body.expected_revision) throw conflict();
     await this.write(brandId, postId, body.expected_revision, async (current, tx) => {
@@ -441,7 +467,7 @@ export class CaptionsService {
       // The user chose this rewrite's options (D-39).
       await this.markApplied(brandId, rewrite.operationId, tx);
       return {
-        text: replaceTarget(current.text, rewrite.currentText, text(option.text).trim()),
+        text: replaceTarget(current.text, rewrite.currentText, option.text.trim()),
         briefRevision: post.brief.revision,
         approved: false,
         factIds: [...new Set([...current.factIds, ...optionFacts(output.value, body.option)])],

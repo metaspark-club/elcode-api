@@ -1,5 +1,17 @@
-import { validate, validateOperationOutput } from '@elcode-org/contracts';
-import type { OperationRequest, OperationResult, ValidationIssue } from '@elcode-org/contracts';
+import {
+  isOperationInput,
+  isOperationOutput,
+  validate,
+  validateOperationOutput,
+} from '@elcode-org/contracts';
+import type {
+  OperationInputs,
+  OperationOutputs,
+  OperationRequest,
+  OperationResult,
+  OperationType,
+  ValidationIssue,
+} from '@elcode-org/contracts';
 import { z } from 'zod';
 import type { Json } from '../input-hash.js';
 import type {
@@ -87,6 +99,27 @@ export function checkOutputSchema(result: OperationResult, checked: unknown = re
   return outputSchema.valid
     ? undefined
     : invalidResult('invalid_output', outputSchema.errors, result.output);
+}
+
+/**
+ * A request's input, typed by the contracts guard (D-47). The request was validated when it was
+ * built, so a mismatch means a contract read input it never checked: an internal error.
+ */
+export function checkedInput<T extends OperationType>(type: T, input: unknown): OperationInputs[T] {
+  if (!isOperationInput(type, input)) throw new Error(`Unchecked ${type} input`);
+  return input;
+}
+
+/**
+ * An output after `checkOutputSchema` passed for it, typed by the contracts guard (D-47). A
+ * mismatch means the schema check was skipped: an internal error.
+ */
+export function checkedOutput<T extends OperationType>(
+  type: T,
+  output: unknown,
+): OperationOutputs[T] {
+  if (!isOperationOutput(type, output)) throw new Error(`Unchecked ${type} output`);
+  return output;
 }
 
 /** The accepted result with no feature value: the output must be storable JSON. */

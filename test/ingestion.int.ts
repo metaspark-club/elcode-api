@@ -1,8 +1,9 @@
 import { visualDraftResults } from './design-fixtures.js';
 import { WorkspaceSettingsRepository } from '../src/db/workspace-settings.repository.js';
 import { Buffer } from 'node:buffer';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { z } from 'zod';
@@ -43,6 +44,7 @@ import {
   sourceClassifications,
   sourcePassages,
 } from '../src/db/schema/ingestion.js';
+import { followUpQuestions } from '../src/db/schema/follow-up-questions.js';
 import { sourceUsageDecisionLog } from '../src/db/schema/source-usage.js';
 import { strategyPackageVersions } from '../src/db/schema/strategy.js';
 import { IngestionRepository } from '../src/ingestion/ingestion.repository.js';
@@ -50,6 +52,8 @@ import { ConflictsRepository } from '../src/knowledge/conflicts.repository.js';
 import { ConflictsService } from '../src/knowledge/conflicts.service.js';
 import { IngestionProgressService } from '../src/ingestion/ingestion-progress.service.js';
 import { PipelineHarness, poll } from './e2e/harness.js';
+import { buildIngestionOutput } from '../src/mock-ai/ingestion.js';
+import type { IngestionOperationType } from '../src/mock-ai/ingestion.js';
 import {
   contractBody,
   ingestionBrand,
@@ -83,6 +87,7 @@ const freshness = freshnessChecker(
 const diagnostics = new OperationDiagnosticsRepository();
 const outbox = new OutboxRepository(db);
 const creator = new AiOperationsService(db, snapshots, operations, outbox);
+const followUps = followUpGeneration(db, config, creator, jobs);
 const handlers = operationHandlers(config, {
   ingestion: jobs,
   progress: new IngestionProgressService(jobs, creator, diagnostics, config),
@@ -93,7 +98,7 @@ const handlers = operationHandlers(config, {
     new ConflictsRepository(db),
     creator,
   ),
-  followUps: followUpGeneration(db, config, creator, jobs),
+  followUps,
   strategy: new StrategyAiResultsService(
     new BrandsRepository(db),
     new StrategyAnswersRepository(db),
@@ -561,6 +566,160 @@ it('cancels superseded extraction and records a late result as stale once', asyn
       .where(and(eq(ingestionJobs.brandId, brandId), eq(ingestionJobs.fileId, old.fileId))),
   ).toHaveLength(2);
 }, 25_000);
+
+it('settles a processing result racing its discard by a new revision without a deadlock (D-45 lock order)', async () => {
+  await harness.stopWorker();
+  for (let round = 0; round < 4; round++) {
+    await harness.startWorker(workerEnv);
+    const old = await uploadDocument(harness, brandId, `race-${String(round)}.pdf`, bytes);
+    const operation = await submittedStep(old.fileId, 1, 'parse_document');
+    if (!operation) throw new Error('Parse operation is missing');
+    await harness.killWorker();
+    const { result, dependencies } = await acceptedResult(operation);
+
+    // The result takes the source freshness locks, then the operation row. A new revision
+    // discards the job: file and revision first, then the same operation row.
+    // Spread the acceptance across the new revision's upload and completion.
+    const outcomes = await Promise.allSettled([
+      uploadDocument(harness, brandId, `race-${String(round)}-new.pdf`, bytes, old),
+      sleep(round * 30).then(() => results.accept(operation, dependencies, result)),
+    ]);
+    expect(outcomes.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
+    const settled = await operations.getById(brandId, operation.id);
+    expect(['succeeded', 'cancelled']).toContain(settled?.state);
+    const stored = await proposals.listForOperation(brandId, operation.id);
+    expect(stored.length).toBeLessThanOrEqual(1);
+    if (settled?.state === 'cancelled')
+      expect(stored.every(({ state }) => state === 'stale')).toBe(true);
+    expect(await jobFor(old.fileId, 1)).toMatchObject({ cancelled: true });
+  }
+  await harness.startWorker(workerEnv);
+}, 120_000);
+
+/** Starts a queued operation by hand and builds a valid mock result for it, without the worker. */
+async function runByHand(operation: AiOperation, type: IngestionOperationType) {
+  const running = await operations.transition(brandId, operation.id, 'queued', 'running');
+  const snapshot = await snapshots.getById(brandId, running.snapshotId);
+  const built = snapshot && buildOperationRequest(running, snapshot);
+  if (!snapshot || !built || !('request' in built)) throw new Error(`${type} was not built`);
+  const { request } = built;
+  const aiOperationId = `ai-race-${running.id}`;
+  const result = validateResult(
+    validateResultEnvelope({
+      schema_version: 2,
+      operation_id: aiOperationId,
+      request_id: request.request_id,
+      brand_id: request.brand_id,
+      snapshot_id: request.snapshot_id,
+      input_hash: request.input_hash,
+      operation_type: request.operation_type,
+      output: buildIngestionOutput(type, request.input),
+      provenance: { prompt_version: null, model: null, pipeline_version: 'race' },
+    }),
+    request,
+    aiOperationId,
+  );
+  if (!result.valid) throw new Error(`${type} result was invalid`);
+  return { running, result, dependencies: snapshot.dependsOn };
+}
+
+function saveAnswer(expectedRevision: number, text: string) {
+  return harness.requestBrand(brandId, '/strategy/answers/1.1', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      expected_revision: expectedRevision,
+      decide_later: false,
+      value: { 's1.category.name': text },
+    }),
+  });
+}
+
+async function currentRevision() {
+  const response = await harness.requestBrand(brandId, '/strategy/answers');
+  const { answers } = z
+    .object({ answers: z.array(z.object({ question_id: z.string(), revision: z.number() })) })
+    .parse(await response.json());
+  return answers.find(({ question_id }) => question_id === '1.1')?.revision ?? 0;
+}
+
+async function queuedAnalysis() {
+  const [row] = await db
+    .select({ id: aiOperations.id })
+    .from(aiOperations)
+    .where(
+      and(
+        eq(aiOperations.brandId, brandId),
+        eq(aiOperations.type, 'ingestion.analyse_answers'),
+        eq(aiOperations.state, 'queued'),
+      ),
+    );
+  return row && operations.getById(brandId, row.id);
+}
+
+it('settles an answer analysis racing a newer answer save without a deadlock (D-45 lock order)', async () => {
+  // The worker stays off so only this test runs the analyses.
+  await harness.stopWorker();
+  try {
+    for (let round = 0; round < 4; round++) {
+      const revision = await currentRevision();
+      const saved = await saveAnswer(revision, `Race category ${String(round)}`);
+      expect(saved.status).toBe(200);
+      const operation = await queuedAnalysis();
+      if (!operation) throw new Error('Answer analysis was not scheduled');
+      const { running, result, dependencies } = await runByHand(
+        operation,
+        'ingestion.analyse_answers',
+      );
+
+      // The result takes the brand strategy lock, then the operation row. A newer answer save
+      // takes the same brand lock, then cancels this analysis.
+      const outcomes = await Promise.allSettled([
+        saveAnswer(revision + 1, `Race category ${String(round)} again`),
+        sleep(round * 10).then(() => results.accept(running, dependencies, result)),
+      ]);
+      expect(outcomes.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
+      const [save] = outcomes;
+      if (save.status === 'fulfilled') expect(save.value.status).toBe(200);
+      expect(['succeeded', 'cancelled']).toContain(
+        (await operations.getById(brandId, operation.id))?.state,
+      );
+    }
+  } finally {
+    await harness.startWorker(workerEnv);
+  }
+}, 60_000);
+
+it('settles follow-up questions racing an answer save without a deadlock (D-45 lock order)', async () => {
+  await harness.stopWorker();
+  try {
+    for (let round = 0; round < 4; round++) {
+      // Generation waits while a question is open; dismiss the previous round's questions.
+      await db
+        .update(followUpQuestions)
+        .set({ status: 'dismissed', revision: sql`${followUpQuestions.revision} + 1` })
+        .where(and(eq(followUpQuestions.brandId, brandId), eq(followUpQuestions.status, 'open')));
+      const { operation_id: operationId } = await followUps.manual(brandId);
+      const operation = await operations.getById(brandId, operationId);
+      if (operation?.state !== 'queued') throw new Error('Follow-up generation is not queued');
+      const { running, result, dependencies } = await runByHand(
+        operation,
+        'ingestion.generate_questions',
+      );
+
+      // Both take the brand strategy lock first: the result before its operation row (D-45).
+      const revision = await currentRevision();
+      const outcomes = await Promise.allSettled([
+        saveAnswer(revision, `Follow-up race ${String(round)}`),
+        sleep(round * 10).then(() => results.accept(running, dependencies, result)),
+      ]);
+      expect(outcomes.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
+      expect((await operations.getById(brandId, operationId))?.state).toBe('succeeded');
+    }
+  } finally {
+    await harness.startWorker(workerEnv);
+  }
+}, 60_000);
 
 it('persists a timed-out state and gives the manual retry a fresh request ID', async () => {
   await harness.stopWorker();

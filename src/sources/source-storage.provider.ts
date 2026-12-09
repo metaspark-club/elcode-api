@@ -24,7 +24,7 @@ export class SourceStorageProvider implements OnModuleDestroy {
     this.client = new S3Client({
       region: config.AWS_REGION,
       endpoint: config.S3_ENDPOINT,
-      forcePathStyle: Boolean(config.S3_ENDPOINT),
+      forcePathStyle: true,
       credentials: {
         accessKeyId: config.AWS_ACCESS_KEY_ID,
         secretAccessKey: config.AWS_SECRET_ACCESS_KEY,

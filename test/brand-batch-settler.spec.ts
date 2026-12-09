@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 import { PinoLogger } from 'nestjs-pino';
 import { APP_CONFIG } from '../src/config/config.js';
 import { DATABASE } from '../src/db/db.js';
-import { BrandBatchSettler } from '../src/ingestion/brand-batch-settler.js';
+import { BRAND_BATCH_SETTLED, BrandBatchSettler } from '../src/ingestion/brand-batch-settler.js';
 import { BrandBatchesRepository } from '../src/ingestion/brand-batches.repository.js';
 
 const { jest } = import.meta;
@@ -37,12 +37,13 @@ it('rolls back failed callbacks, backs off, and abandons the fifth failure', asy
       { provide: APP_CONFIG, useValue: { INGESTION_BATCH_QUIET_MS: 250 } },
       { provide: BrandBatchesRepository, useValue: repository },
       { provide: PinoLogger, useValue: logger },
+      { provide: BRAND_BATCH_SETTLED, useValue: { settled: callback } },
     ],
   }).compile();
   const settler = module.get(BrandBatchSettler);
   jest.useFakeTimers({ now: 0 });
   try {
-    settler.start(callback, () => Promise.resolve());
+    settler.start();
     await jest.advanceTimersByTimeAsync(250);
     expect(callback).toHaveBeenCalledTimes(1);
     expect(callback).toHaveBeenCalledWith({ ...batch, settlementFailures: 0 }, savepoint);
@@ -54,7 +55,7 @@ it('rolls back failed callbacks, backs off, and abandons the fifth failure', asy
     expect(repository.consume).toHaveBeenCalledTimes(1);
     expect(repository.consume).toHaveBeenCalledWith(batch, tx);
     expect(logger.error).toHaveBeenCalledWith(
-      { brand_id: 'brand', request_id: 'batch', attempts: 5 },
+      { brand_id: 'brand', batch_id: 'batch', attempts: 5 },
       'Ingestion batch settlement abandoned after retries',
     );
   } finally {

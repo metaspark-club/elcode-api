@@ -2,6 +2,7 @@ import { fixtures, operationSchemas, validateOperationOutput } from '@elcode-org
 import type {
   ContentClarifyInput,
   ContentClarifyOutput,
+  ContentGenerateCaptionsInput,
   ContentGenerateCaptionsInputOpen,
   ContentGenerateCaptionsInputStructured,
   ContentGenerateCaptionsOutput,
@@ -41,7 +42,7 @@ const structured = () =>
 function captions(input: object): ContentGenerateCaptionsOutput {
   const output = build('content.generate_captions', input) as ContentGenerateCaptionsOutput;
   // The API's own check of a caption result accepts every mock result.
-  expect(checkCaptionOutput(input, output)).toBeUndefined();
+  expect(checkCaptionOutput(input as ContentGenerateCaptionsInput, output)).toBeUndefined();
   return output;
 }
 

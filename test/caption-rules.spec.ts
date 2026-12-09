@@ -7,6 +7,18 @@ import {
   replaceTarget,
   rewriteTarget,
 } from '../src/content/caption.rules.js';
+import type {
+  ContentGenerateCaptionsInput,
+  ContentGenerateCaptionsOutput,
+  ContentRewriteCaptionFieldInput,
+  ContentRewriteCaptionFieldOutput,
+} from '@elcode-org/contracts';
+
+// Partial fixtures: the rules read only the fields given here.
+const rewriteInput = (value: object) => value as ContentRewriteCaptionFieldInput;
+const rewriteOutput = (value: object) => value as ContentRewriteCaptionFieldOutput;
+const captionsInput = (value: object) => value as ContentGenerateCaptionsInput;
+const captionsOutput = (value: object) => value as ContentGenerateCaptionsOutput;
 
 const fact = '019a8f00-0000-7000-8000-0000000000f1';
 const other = '019a8f00-0000-7000-8000-0000000000f2';
@@ -28,10 +40,10 @@ describe('caption rules', () => {
   });
 
   describe('checkRewriteOutput', () => {
-    const input = {
+    const input = rewriteInput({
       max_chars: 20,
       snapshot: { fact_ledger: [{ fact_id: fact }] },
-    };
+    });
     const output = (texts: string[], cited?: string) => ({
       options: texts.map((text) => ({
         text,
@@ -40,45 +52,43 @@ describe('caption rules', () => {
       })),
       audits: texts.map((_, i) => ({ candidate: String(i + 1), claims: [], pass: true })),
     });
+    const check = (value: object) => checkRewriteOutput(input, rewriteOutput(value));
 
     it('accepts options within max_chars citing sent facts', () => {
-      expect(checkRewriteOutput(input, output(['One', 'Two', 'Three'], fact))).toBeUndefined();
+      expect(check(output(['One', 'Two', 'Three'], fact))).toBeUndefined();
     });
 
     it('refuses an over-long option', () => {
-      expect(checkRewriteOutput(input, output(['One', 'x'.repeat(21), 'Three']))?.path).toBe(
-        '/options/1/text',
-      );
+      expect(check(output(['One', 'x'.repeat(21), 'Three']))?.path).toBe('/options/1/text');
     });
 
     it('refuses a fact that was not sent, in an option or an audit', () => {
-      expect(checkRewriteOutput(input, output(['One', 'Two', 'Three'], other))?.path).toBe(
-        '/options',
-      );
+      expect(check(output(['One', 'Two', 'Three'], other))?.path).toBe('/options');
       const audited = output(['One', 'Two', 'Three']);
       audited.audits[0] = {
         candidate: '1',
         claims: [{ fact_id: other }] as never[],
         pass: true,
       };
-      expect(checkRewriteOutput(input, audited)?.path).toBe('/audits');
+      expect(check(audited)?.path).toBe('/audits');
     });
   });
 
   describe('checkCaptionOutput', () => {
-    const input = { snapshot: { fact_ledger: [{ fact_id: fact }] } };
-    const output = (used: string[], audited: string[] = []) => ({
-      candidates: [
-        {
-          angle_id: 'a',
-          caption: 'Hook. Body.',
-          claims_used: used.map((fact_id) => ({ fact_id, text_span: 'Hook.' })),
-        },
-      ],
-      audits: [{ candidate: 'a', claims: audited.map((fact_id) => ({ fact_id })), pass: true }],
-      scores: [{ candidate: 'a', overall: 0.9 }],
-      recommended: 'a',
-    });
+    const input = captionsInput({ snapshot: { fact_ledger: [{ fact_id: fact }] } });
+    const output = (used: string[], audited: string[] = []) =>
+      captionsOutput({
+        candidates: [
+          {
+            angle_id: 'a',
+            caption: 'Hook. Body.',
+            claims_used: used.map((fact_id) => ({ fact_id, text_span: 'Hook.' })),
+          },
+        ],
+        audits: [{ candidate: 'a', claims: audited.map((fact_id) => ({ fact_id })), pass: true }],
+        scores: [{ candidate: 'a', overall: 0.9 }],
+        recommended: 'a',
+      });
 
     it('accepts candidates and audits citing only sent facts', () => {
       expect(checkCaptionOutput(input, output([fact], [fact]))).toBeUndefined();
@@ -95,7 +105,7 @@ describe('caption rules', () => {
   });
 
   it('collects the facts a candidate or an option states', () => {
-    const captions = {
+    const captions = captionsOutput({
       candidates: [
         { angle_id: 'a', claims_used: [{ fact_id: fact, text_span: 'x' }] },
         { angle_id: 'b', claims_used: [] },
@@ -104,18 +114,18 @@ describe('caption rules', () => {
         { candidate: 'a', claims: [{ fact_id: fact }, { fact_id: other }, { verdict: 'price' }] },
         { candidate: 'b', claims: [] },
       ],
-    };
+    });
     expect(candidateFacts(captions, 'a')).toEqual([fact, other]);
     expect(candidateFacts(captions, 'b')).toEqual([]);
     expect(candidateFacts(captions, 'c')).toBeUndefined();
 
-    const rewrite = {
+    const rewrite = rewriteOutput({
       options: [{ claims_used: [] }, { claims_used: [{ fact_id: fact }] }, { claims_used: [] }],
       audits: [
         { candidate: '1', claims: [] },
         { candidate: '2', claims: [{ fact_id: other }] },
       ],
-    };
+    });
     expect(optionFacts(rewrite, 1)).toEqual([fact, other]);
     expect(optionFacts(rewrite, 0)).toEqual([]);
   });

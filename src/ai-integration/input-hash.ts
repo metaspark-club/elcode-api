@@ -1,7 +1,18 @@
 import { createHash } from 'node:crypto';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json | undefined };
 import type { RevisionRef } from '@elcode-org/contracts';
+import { z } from 'zod';
 export type Dependency = RevisionRef;
+
+/**
+ * A plain JSON copy of `value`, as it will be stored and sent: `undefined` fields are dropped and
+ * dates become strings. The copy is checked rather than cast.
+ */
+export function toJson(value: unknown): Json {
+  const copy: unknown = JSON.parse(JSON.stringify(value));
+  return z.json().parse(copy);
+}
+
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean')
     return JSON.stringify(value);

@@ -49,12 +49,15 @@ export class AbandonedUploadCleanup {
         batchSize,
       );
       // The state is committed before deletion. If deletion or its acknowledgement fails,
-      // the key remains on the abandoned row and is safe to delete again.
+      // the staging key remains on the abandoned row, so both deletions run again. An abandoned
+      // revision never becomes current, so its published key (`s3_key`) is never read: a
+      // completion that published its bytes and then failed would otherwise leave them in S3.
       await Promise.all(
-        uploads.map(async ({ id, brandId, uploadKey }) => {
+        uploads.map(async ({ id, brandId, uploadKey, s3Key }) => {
           if (uploadKey === null) return;
           try {
             await this.storage.remove(uploadKey);
+            if (s3Key !== null) await this.storage.remove(s3Key);
             await this.sources.clearAbandonedUploadKey(brandId, id, uploadKey);
           } catch {
             this.logger.error(

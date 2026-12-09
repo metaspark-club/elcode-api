@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { validateOperationInput } from '@elcode-org/contracts';
-import type {
-  IngestionGenerateQuestionsInput,
-  IngestionGenerateQuestionsOutput,
-} from '@elcode-org/contracts';
+import type { IngestionGenerateQuestionsOutput } from '@elcode-org/contracts';
 import {
+  checkedInput,
+  checkedOutput,
   checkOutputSchema,
   diagnosticOutput,
   invalidResult,
@@ -36,10 +35,9 @@ export const followUpContract: OperationContract<undefined, FollowUpValidResult>
     const output = diagnosticOutput(result.output);
     if (output === null || diagnosticOutput(result.provenance) === null)
       return unsafeOutput(result.output);
-    // The input and output were checked against the installed operation schemas.
-    const followUpResult = result.output as IngestionGenerateQuestionsOutput;
+    const followUpResult = checkedOutput(generateQuestions, result.output);
     const issue = checkFollowUpOutput(
-      request.input as IngestionGenerateQuestionsInput,
+      checkedInput(generateQuestions, request.input),
       followUpResult,
     );
     if (issue) return invalidResult('invalid_content', [issue], result.output);
@@ -50,7 +48,7 @@ export const followUpContract: OperationContract<undefined, FollowUpValidResult>
 @Injectable()
 export class FollowUpOperationHandler
   extends ContractHandler<undefined, FollowUpValidResult>
-  implements OperationHandler<undefined, FollowUpValidResult>
+  implements OperationHandler<undefined, FollowUpValidResult, boolean>
 {
   constructor(private readonly followUps: FollowUpGenerationService) {
     super(followUpContract);
@@ -60,13 +58,24 @@ export class FollowUpOperationHandler
     return true;
   }
 
+  /** Lock order step 2: the brand strategy lock, as answer saves and the follow-up sweep take it. */
+  lock({ brandId }: AcceptedOperation, _result: FollowUpValidResult, context: AcceptContext) {
+    return this.followUps.lock(brandId, context.tx);
+  }
+
   async accept(
     { brandId, id }: AcceptedOperation,
     { output, provenance, followUpResult }: FollowUpValidResult,
-    _locked: undefined,
+    brandLocked: boolean,
     context: AcceptContext,
   ) {
-    const selected = await this.followUps.accept(brandId, id, followUpResult, context.tx);
+    const selected = await this.followUps.accept(
+      brandLocked,
+      brandId,
+      id,
+      followUpResult,
+      context.tx,
+    );
     const available = selected && {
       questions: selected.questions.map((question) => ({ ...question })),
     };

@@ -1,13 +1,11 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { ApiError } from '../common/errors/api.error.js';
 import { postPath, postsPath } from '../content/posts.schemas.js';
 import { libraryQuery, newLibraryDraftBody } from './library.schemas.js';
 import { LibraryService } from './library.service.js';
+import { badRequest, brandNotFound, notFound, parse } from '../common/parse.js';
 
 function parsePost(params: unknown) {
-  const result = postPath.safeParse(params);
-  if (!result.success) throw new ApiError(404, 'NOT_FOUND', 'Post not found');
-  return result.data;
+  return parse(postPath, params, notFound('Post not found'));
 }
 
 @Controller('brands/:brandId/library')
@@ -16,11 +14,9 @@ export class LibraryController {
 
   @Get()
   list(@Param() params: unknown, @Query() query: unknown) {
-    const path = postsPath.safeParse(params);
-    if (!path.success) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
-    const result = libraryQuery.safeParse(query);
-    if (!result.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid library query');
-    return this.service.list(path.data.brandId, result.data);
+    const path = parse(postsPath, params, brandNotFound);
+    const result = parse(libraryQuery, query, badRequest('Invalid library query'));
+    return this.service.list(path.brandId, result);
   }
 
   @Get(':postId')
@@ -32,8 +28,11 @@ export class LibraryController {
   @Post(':postId/new-draft')
   newDraft(@Param() params: unknown, @Body() body: unknown) {
     const { brandId, postId } = parsePost(params);
-    const result = newLibraryDraftBody.safeParse(body === undefined ? {} : body);
-    if (!result.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid library draft request');
-    return this.service.newDraft(brandId, postId, result.data.name);
+    const result = parse(
+      newLibraryDraftBody,
+      body === undefined ? {} : body,
+      badRequest('Invalid library draft request'),
+    );
+    return this.service.newDraft(brandId, postId, result.name);
   }
 }

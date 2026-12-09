@@ -10,6 +10,7 @@ import { InputSnapshotsRepository } from './input-snapshots.repository.js';
 import { AiOperationsRepository } from './ai-operations.repository.js';
 import { OutboxRepository } from './outbox.repository.js';
 import type { aiOperations } from '../db/schema/ai-integration.js';
+import { isUniqueViolation } from '../db/database-error.js';
 export interface CreateOperation {
   type: OperationType;
   requestId: string;
@@ -17,17 +18,6 @@ export interface CreateOperation {
   dependsOn: Dependency[];
   deadlineAt: Date;
   nextAttemptAt?: Date;
-}
-function isRequestIdConflict(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  if (
-    'code' in error &&
-    error.code === '23505' &&
-    'constraint' in error &&
-    error.constraint === 'ai_operations_request_id_unique'
-  )
-    return true;
-  return 'cause' in error && isRequestIdConflict(error.cause);
 }
 function existingResult(
   operation: typeof aiOperations.$inferSelect | undefined,
@@ -66,7 +56,7 @@ export class AiOperationsService {
       });
     } catch (error) {
       // The failed transaction is fully rolled back before the winning row is read.
-      const requestIdConflict = isRequestIdConflict(error);
+      const requestIdConflict = isUniqueViolation(error, 'ai_operations_request_id_unique');
       if (verification.inProgress || requestIdConflict) {
         // A replay may have committed while verification was waiting on a brand edit.
         const winner = await this.operations.getByRequestId(brandId, data.requestId);

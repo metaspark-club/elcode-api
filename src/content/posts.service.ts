@@ -5,7 +5,7 @@ import {
   PersistenceNotFoundError,
   RevisionConflictError,
 } from '../common/errors/persistence.errors.js';
-import { BrandsRepository } from '../db/brands.repository.js';
+import { BrandsService } from '../brands/brands.service.js';
 import { WorkspaceSettingsRepository } from '../db/workspace-settings.repository.js';
 import { customerActions } from '../settings/workspace-settings.rules.js';
 import { StrategyPackageRepository } from '../strategy/strategy-package.repository.js';
@@ -51,25 +51,25 @@ export function presentPost({ post, brief, packageVersionNumber }: CurrentPost) 
 @Injectable()
 export class PostsService {
   constructor(
-    private readonly brands: BrandsRepository,
+    private readonly brands: BrandsService,
     private readonly packages: StrategyPackageRepository,
     private readonly settings: WorkspaceSettingsRepository,
     private readonly repository: PostsRepository,
   ) {}
 
   async list(brandId: string) {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     return { posts: (await this.repository.list(brandId)).map(presentPost) };
   }
 
   async get(brandId: string, postId: string) {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     return presentPost(await this.requirePost(brandId, postId));
   }
 
   /** A new post pinned to a published version, its brief empty but for the default action. */
   async create(brandId: string, body: z.infer<typeof createPostBody>) {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     const version = await this.requireVersion(brandId, body.package_version);
     const { defaultCustomerAction } = await this.settings.get();
     const row = await this.repository.create(brandId, body.name, {
@@ -88,7 +88,7 @@ export class PostsService {
 
   /** Saves the whole brief as the next revision; every chosen row must be in the version. */
   async saveBrief(brandId: string, postId: string, body: z.infer<typeof saveBriefBody>) {
-    await this.requireBrand(brandId);
+    await this.brands.require(brandId);
     const current = await this.requirePost(brandId, postId);
     if (body.expected_revision !== current.brief.revision) throw revisionConflict();
     const version = await this.requireVersion(brandId, body.package_version);
@@ -122,11 +122,6 @@ export class PostsService {
         throw new ApiError(404, 'NOT_FOUND', 'Post not found');
       throw error;
     }
-  }
-
-  private async requireBrand(brandId: string) {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
   }
 
   private async requirePost(brandId: string, postId: string) {
