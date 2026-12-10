@@ -43,10 +43,18 @@ jobs:
       - run: pnpm build
 
   stack:
-    name: Integration and end to end (Postgres, Redis, SeaweedFS)
-    # Heavy job: only after the quick checks pass, and not for draft pull requests.
-    needs: checks
+    name: ${{ matrix.name }} (Postgres, Redis, SeaweedFS)
+    # Heavy jobs run beside the quick checks, one per suite, so the run takes as long as its
+    # slowest suite. Skipped for draft pull requests.
     if: github.event.pull_request.draft != true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: integration
+            name: Integration
+          - suite: e2e
+            name: End to end
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -102,13 +110,25 @@ jobs:
             -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=100 -volume.max=40
       - name: Create local bucket and wait for signed readiness
         run: node infra/init-s3.mjs
-      - run: pnpm db:migrate
-      - run: pnpm db:migrate
-      - run: pnpm db:seed
-      - run: pnpm db:seed
+      # Build once: the db and test scripts each rebuild first.
+      - run: pnpm build
+      - name: Migrate and seed twice (both are idempotent)
+        if: matrix.suite == 'integration'
+        run: |
+          node dist/db/migrate.js
+          node dist/db/migrate.js
+          node dist/db/seed.js
+          node dist/db/seed.js
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:int
-      - run: pnpm test:e2e
+      - name: Run the ${{ matrix.name }} suite
+        run: >-
+          node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand
+          --config jest.${{ matrix.suite }}.config.js
       - name: SeaweedFS diagnostics
         if: failure()
         run: docker logs elcode-s3
