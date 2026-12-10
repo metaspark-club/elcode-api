@@ -43,18 +43,12 @@ jobs:
       - run: pnpm build
 
   stack:
-    name: ${{ matrix.name }} (Postgres, Redis, SeaweedFS)
-    # Heavy jobs run beside the quick checks, one per suite, so the run takes as long as its
-    # slowest suite. Skipped for draft pull requests.
+    name: Integration and end to end (Postgres, Redis, SeaweedFS)
+    # Heavy job: only after the quick checks pass, so a lint or type error costs no stack minutes,
+    # and not for draft pull requests. One job runs both suites: a second job would repeat the
+    # install and setup, and each job is billed on its own.
+    needs: checks
     if: github.event.pull_request.draft != true
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - suite: integration
-            name: Integration
-          - suite: e2e
-            name: End to end
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -113,7 +107,6 @@ jobs:
       # Build once: the db and test scripts each rebuild first.
       - run: pnpm build
       - name: Migrate and seed twice (both are idempotent)
-        if: matrix.suite == 'integration'
         run: |
           node dist/db/migrate.js
           node dist/db/migrate.js
@@ -125,10 +118,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps chromium
-      - name: Run the ${{ matrix.name }} suite
-        run: >-
-          node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand
-          --config jest.${{ matrix.suite }}.config.js
+      - name: Integration suite
+        run: node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --config jest.integration.config.js
+      - name: End to end suite
+        run: node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --config jest.e2e.config.js
       - name: SeaweedFS diagnostics
         if: failure()
         run: docker logs elcode-s3

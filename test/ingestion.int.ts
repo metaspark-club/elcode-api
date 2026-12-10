@@ -222,7 +222,7 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE "${databaseName}"`);
   databaseCreated = true;
   await migrateDatabase(db);
-  await harness.start({ DATABASE_URL: config.DATABASE_URL });
+  await harness.start({ DATABASE_URL: config.DATABASE_URL }, { MOCK_AI_SUCCESS_DELAY_MS: '1200' });
   brandId = await ingestionBrand(harness, `Ingestion ${randomUUID()}`);
   otherBrand = await ingestionBrand(harness, `Other Ingestion ${randomUUID()}`);
 }, 15_000);
