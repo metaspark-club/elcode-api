@@ -44,7 +44,9 @@ jobs:
 
   stack:
     name: Integration and end to end (Postgres, Redis, SeaweedFS)
-    # Heavy job: only after the quick checks pass, and not for draft pull requests.
+    # Heavy job: only after the quick checks pass, so a lint or type error costs no stack minutes,
+    # and not for draft pull requests. One job runs both suites: a second job would repeat the
+    # install and setup, and each job is billed on its own.
     needs: checks
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
@@ -102,13 +104,24 @@ jobs:
             -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=100 -volume.max=40
       - name: Create local bucket and wait for signed readiness
         run: node infra/init-s3.mjs
-      - run: pnpm db:migrate
-      - run: pnpm db:migrate
-      - run: pnpm db:seed
-      - run: pnpm db:seed
+      # Build once: the db and test scripts each rebuild first.
+      - run: pnpm build
+      - name: Migrate and seed twice (both are idempotent)
+        run: |
+          node dist/db/migrate.js
+          node dist/db/migrate.js
+          node dist/db/seed.js
+          node dist/db/seed.js
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:int
-      - run: pnpm test:e2e
+      - name: Integration suite
+        run: node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --config jest.integration.config.js
+      - name: End to end suite
+        run: node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --config jest.e2e.config.js
       - name: SeaweedFS diagnostics
         if: failure()
         run: docker logs elcode-s3
