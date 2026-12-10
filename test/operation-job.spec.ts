@@ -13,11 +13,12 @@ import {
 import { OperationRecoveryService } from '../src/ai-integration/worker/operation-recovery.service.js';
 import { InvalidStateTransitionError } from '../src/common/errors/persistence.errors.js';
 import { validateResultEnvelope } from '../src/ai-integration/worker/operation-contract.js';
+import { echoHandler } from '../src/ai-integration/worker/echo.handler.js';
+import { OperationHandlerRegistry } from '../src/ai-integration/worker/operation-handler.js';
 import { OperationJobProcessor } from '../src/ai-integration/worker/operation-job.processor.js';
 import { OperationQueue } from '../src/ai-integration/worker/operation-queue.js';
 import { OperationResultsService } from '../src/ai-integration/worker/operation-results.service.js';
 import { APP_CONFIG, parseConfig } from '../src/config/config.js';
-import { ContextRepository } from '../src/context/context.repository.js';
 import { EL_OS_BRAND_ID } from '../src/db/seed-data.js';
 import { validEnv } from './fixtures.js';
 
@@ -127,13 +128,13 @@ describe('operation job lifecycle', () => {
         OperationJobProcessor,
         { provide: AiOperationsRepository, useValue: operations },
         { provide: InputSnapshotsRepository, useValue: { getById: getSnapshot } },
-        {
-          provide: ContextRepository,
-          useValue: { photoRevisionsById: jest.fn().mockResolvedValue([]) },
-        },
         { provide: AiServiceClient, useValue: ai },
         { provide: OperationResultsService, useValue: results },
         { provide: OperationRecoveryService, useValue: recovery },
+        {
+          provide: OperationHandlerRegistry,
+          useValue: new OperationHandlerRegistry([echoHandler]),
+        },
         { provide: APP_CONFIG, useValue: parseConfig({ ...validEnv, OPERATION_LEASE_MS: '1000' }) },
         { provide: PinoLogger, useValue: logger },
       ],

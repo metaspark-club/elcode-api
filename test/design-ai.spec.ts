@@ -7,11 +7,7 @@ import type {
   ContentRemoveBackgroundInput,
   OperationRequest,
 } from '@elcode-org/contracts';
-import {
-  buildOperationRequest,
-  validateResult,
-  validateResultEnvelope,
-} from '../src/ai-integration/worker/operation-contract.js';
+import { validateResultEnvelope } from '../src/ai-integration/worker/operation-contract.js';
 import type { Json } from '../src/ai-integration/input-hash.js';
 import type { FileRevisionForPosts } from '../src/context/context.repository.js';
 import {
@@ -24,6 +20,7 @@ import { changedDesignText } from '../src/designs/final-approval.rules.js';
 import { buildBackgroundOutput, buildRemoveBackgroundOutput } from '../src/mock-ai/content.js';
 import { assertMockRequest } from '../src/mock-ai/validation.js';
 import { designDocument, designText } from './design-fixtures.js';
+import { buildOperationRequest, validateResult } from './operation-handlers.js';
 
 const feedbackInput = fixtures['content-interpret-feedback-input']?.valid['happy-path'] as
   ContentInterpretFeedbackInput | undefined;
@@ -194,7 +191,7 @@ describe('photo keys for design AI', () => {
   it('sends the pinned key for an eligible photo and keeps the layer ID local', () => {
     const built = buildOperationRequest(operation, snapshot, [row]);
     if ('refused' in built) throw new Error(built.refused);
-    expect(built.cutoutLayerId).toBe('photo');
+    expect(built.context).toBe('photo');
     expect(built.request.input).toEqual({
       asset_id: assetId,
       source_revision_id: input.source_revision_id,
@@ -289,8 +286,7 @@ describe('photo keys for design AI', () => {
         validateResultEnvelope(result),
         built.request,
         result.operation_id,
-        undefined,
-        built.cutoutLayerId,
+        built.context,
       );
     expect(checked()).toMatchObject({
       valid: true,

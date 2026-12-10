@@ -9,17 +9,18 @@ import { z } from 'zod';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
-import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import { ContextRepository } from '../src/context/context.repository.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
 import { OperationDiagnosticsRepository } from '../src/ai-integration/operation-diagnostics.repository.js';
 import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
 import { ProposalsRepository } from '../src/ai-integration/proposals.repository.js';
+import { validateResultEnvelope } from '../src/ai-integration/worker/operation-contract.js';
 import {
   buildOperationRequest,
+  freshnessChecker,
+  operationHandlers,
   validateResult,
-  validateResultEnvelope,
-} from '../src/ai-integration/worker/operation-contract.js';
+} from './operation-handlers.js';
 import { OperationRecoveryService } from '../src/ai-integration/worker/operation-recovery.service.js';
 import { StrategyAiResultsService } from '../src/strategy/strategy-ai-results.service.js';
 import { StrategyAiRepository } from '../src/strategy/strategy-ai.repository.js';
@@ -73,7 +74,7 @@ const jobs = new IngestionRepository(db);
 const operations = new AiOperationsRepository(db, config);
 const snapshots = new InputSnapshotsRepository(db);
 const proposals = new ProposalsRepository(db);
-const freshness = new FreshnessChecker(
+const freshness = freshnessChecker(
   new BrandsRepository(db),
   jobs,
   new ConflictsRepository(db),
@@ -82,27 +83,36 @@ const freshness = new FreshnessChecker(
 const diagnostics = new OperationDiagnosticsRepository();
 const outbox = new OutboxRepository(db);
 const creator = new AiOperationsService(db, snapshots, operations, outbox);
+const handlers = operationHandlers(config, {
+  ingestion: jobs,
+  progress: new IngestionProgressService(jobs, creator, diagnostics, config),
+  conflicts: new ConflictsService(
+    db,
+    config,
+    new BrandsRepository(db),
+    new ConflictsRepository(db),
+    creator,
+  ),
+  followUps: followUpGeneration(db, config, creator, jobs),
+  strategy: new StrategyAiResultsService(
+    new BrandsRepository(db),
+    new StrategyAnswersRepository(db),
+    new StrategyAiRepository(db),
+    new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
+  ),
+  visuals: visualDraftResults(db),
+  context: new ContextRepository(db),
+});
 const results = new OperationResultsService(
   db,
   operations,
   proposals,
   diagnostics,
   freshness,
-  jobs,
-  new IngestionProgressService(jobs, creator, diagnostics, config),
-  config,
-  new ConflictsService(db, config, new BrandsRepository(db), new ConflictsRepository(db), creator),
-  followUpGeneration(db, config, creator, jobs),
-  new StrategyAiResultsService(
-    new BrandsRepository(db),
-    new StrategyAnswersRepository(db),
-    new StrategyAiRepository(db),
-    new StrategyEvidenceRepository(db, new WorkspaceSettingsRepository(db)),
-  ),
-  visualDraftResults(db),
+  handlers,
 );
+const recovery = new OperationRecoveryService(db, operations, outbox, handlers);
 
-const recovery = new OperationRecoveryService(db, operations, outbox, jobs);
 const storage = sourceTestStorage(config);
 const harness = new PipelineHarness();
 const workerEnv = {

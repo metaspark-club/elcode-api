@@ -11,7 +11,7 @@ import { OPERATION_QUEUE } from '../src/ai-integration/worker/outbox-dispatcher.
 import { operationJobId } from '../src/ai-integration/worker/recovery-policy.js';
 import { APP_CONFIG, parseConfig } from '../src/config/config.js';
 import { DATABASE } from '../src/db/db.js';
-import { IngestionRepository } from '../src/ingestion/ingestion.repository.js';
+import { OperationHandlerRegistry } from '../src/ai-integration/worker/operation-handler.js';
 import { validEnv } from './fixtures.js';
 
 const { jest } = import.meta;
@@ -316,7 +316,7 @@ describe('shared recovery transaction', () => {
           { provide: DATABASE, useValue: { transaction } },
           { provide: AiOperationsRepository, useValue: { transition } },
           { provide: OutboxRepository, useValue: { insert } },
-          { provide: IngestionRepository, useValue: {} },
+          { provide: OperationHandlerRegistry, useValue: new OperationHandlerRegistry([]) },
         ],
       }).compile();
       const service = module.get(OperationRecoveryService);

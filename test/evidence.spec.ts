@@ -4,11 +4,8 @@ import type {
   IngestionExtractEvidenceItem,
   OperationRequest,
 } from '@elcode-org/contracts';
-import {
-  buildOperationRequest,
-  validateResult,
-  validateResultEnvelope,
-} from '../src/ai-integration/worker/operation-contract.js';
+import { validateResultEnvelope } from '../src/ai-integration/worker/operation-contract.js';
+import { buildOperationRequest, validateResult } from './operation-handlers.js';
 import {
   checkScreening,
   classifiedState,

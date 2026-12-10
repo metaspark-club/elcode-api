@@ -1,6 +1,6 @@
 import { fixtures, validate } from '@elcode-org/contracts';
 import type { IngestionDescribePhotoOutput } from '@elcode-org/contracts';
-import { buildOperationRequest } from '../src/ai-integration/worker/operation-contract.js';
+import { buildOperationRequest } from './operation-handlers.js';
 import { describePhoto } from '../src/ingestion/ingestion.rules.js';
 import {
   checkPhotoDescription,

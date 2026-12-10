@@ -1,37 +1,27 @@
-import { Injectable } from '@nestjs/common';
-import { ContextRepository } from '../context/context.repository.js';
-import { BrandsRepository } from '../db/brands.repository.js';
 import type { Transaction } from '../db/db.js';
-import { IngestionRepository } from '../ingestion/ingestion.repository.js';
-import { ConflictsRepository } from '../knowledge/conflicts.repository.js';
 import type { Dependency } from './input-hash.js';
 
-type RevisionResolver = (
+export type RevisionResolver = (
   brandId: string,
   recordId: string,
   tx: Transaction,
 ) => Promise<number | undefined>;
 
-@Injectable()
-export class FreshnessChecker {
-  private readonly resolvers: ReadonlyMap<string, RevisionResolver>;
+/** Current-revision resolvers by record type, registered by the module that owns each type. */
+export type FreshnessResolvers = Readonly<Record<string, RevisionResolver>>;
 
-  constructor(
-    brands: BrandsRepository,
-    ingestion: IngestionRepository,
-    conflicts: ConflictsRepository,
-    context: ContextRepository,
-  ) {
-    this.resolvers = new Map([
-      ['brand', brands.getRevisionForShare.bind(brands)],
-      ['source_revision', ingestion.currentRevisionForShare.bind(ingestion)],
-      ['fact', conflicts.factRevision.bind(conflicts)],
-      ['evidence', conflicts.evidenceRevision.bind(conflicts)],
-      ['package_version', context.packageVersionForShare.bind(context)],
-      ['brief_revision', context.briefRevisionForShare.bind(context)],
-      ['caption_revision', context.captionRevisionForShare.bind(context)],
-      ['design_revision', context.designRevisionForShare.bind(context)],
-    ]);
+/** D-19: a result is fresh only if every pinned revision is still current. */
+export class FreshnessChecker {
+  private readonly resolvers = new Map<string, RevisionResolver>();
+
+  constructor(registered: readonly FreshnessResolvers[]) {
+    for (const resolvers of registered) {
+      for (const [recordType, resolver] of Object.entries(resolvers)) {
+        if (this.resolvers.has(recordType))
+          throw new Error(`Two freshness resolvers registered for ${recordType}`);
+        this.resolvers.set(recordType, resolver);
+      }
+    }
   }
 
   async isFresh(brandId: string, dependencies: readonly Dependency[], tx: Transaction) {

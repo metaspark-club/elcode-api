@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { freshnessChecker } from './operation-handlers.js';
+import type { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Express } from 'express';
 import request from 'supertest';
 import { z } from 'zod';
-import { FreshnessChecker } from '../src/ai-integration/freshness-checker.js';
 import type { Json } from '../src/ai-integration/input-hash.js';
 import { createHttpApp } from '../src/bootstrap.js';
 import { parseConfig } from '../src/config/config.js';
@@ -128,7 +129,7 @@ describe('captions: rewrites, kept facts, refusals and cancel', () => {
     await app.init();
     db = app.get<Db>(DATABASE);
     brands = app.get(BrandsRepository);
-    freshness = new FreshnessChecker(
+    freshness = freshnessChecker(
       brands,
       new IngestionRepository(db),
       new ConflictsRepository(db),

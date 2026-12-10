@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Server } from 'node:http';
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { fixtures } from '@elcode-org/contracts';
@@ -498,5 +499,25 @@ describe('AI design editing', () => {
       });
     }
     expect((await visual.read()).state).toBe('succeeded');
+  });
+
+  it('settles an edit racing its cancellation without a deadlock (D-45 lock order)', async () => {
+    const visual = await designAiPost();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await visual.startAi('comment', { draft_revision: 1, comment: 'Make the headline larger.' });
+      const job = jobs.at(-1);
+      // Spread the cancellations across the result's acceptance window.
+      await sleep(attempt * 8);
+      const response = await visual.request('/design/ai/latest/cancel', { method: 'POST' });
+      await job;
+      const run = await visual.finishAi();
+      if (response.status === 200) expect(run?.state).toBe('cancelled');
+      else {
+        expect(await contractBody(response, 409, 'api-error')).toMatchObject({
+          error: { code: 'OPERATION_FINISHED' },
+        });
+        expect(run?.state).toBe('succeeded');
+      }
+    }
   });
 });

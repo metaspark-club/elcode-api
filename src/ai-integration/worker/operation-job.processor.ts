@@ -4,14 +4,6 @@ import { PinoLogger } from 'nestjs-pino';
 import { InvalidStateTransitionError } from '../../common/errors/persistence.errors.js';
 import { APP_CONFIG } from '../../config/config.js';
 import type { AppConfig } from '../../config/config.js';
-import { ContextRepository } from '../../context/context.repository.js';
-import { designAiTypes } from '../../designs/design-ai.rules.js';
-import { generateVisualDraft } from '../../designs/visual-draft.rules.js';
-import {
-  describePhoto,
-  isProcessingOperation,
-  parseDocument,
-} from '../../ingestion/ingestion.rules.js';
 import { AiOperationsRepository } from '../ai-operations.repository.js';
 import type { AiOperation } from '../ai-operations.repository.js';
 import { InputSnapshotsRepository } from '../input-snapshots.repository.js';
@@ -23,6 +15,7 @@ import {
 } from './ai-service.client.js';
 import { needsInputItems } from './needs-input.js';
 import { buildOperationRequest, validateResult } from './operation-contract.js';
+import { OperationHandlerRegistry } from './operation-handler.js';
 import { OperationRecoveryService } from './operation-recovery.service.js';
 import { OperationResultsService } from './operation-results.service.js';
 import {
@@ -55,13 +48,14 @@ interface Run {
   operation: AiOperation;
   aiOperationId?: string;
   signal: AbortSignal;
-  photoKeys?: string[];
+  /** Transport values (storage keys) the AI service must never echo back. */
+  secrets?: readonly string[];
 }
 
-function containsPhotoKey(run: Run, response: object) {
-  if (!run.photoKeys?.length) return false;
+function containsSecret(run: Run, response: object) {
+  if (!run.secrets?.length) return false;
   const json = JSON.stringify(response);
-  return run.photoKeys.some((key) => json.includes(JSON.stringify(key).slice(1, -1)));
+  return run.secrets.some((key) => json.includes(JSON.stringify(key).slice(1, -1)));
 }
 
 @Injectable()
@@ -72,12 +66,12 @@ export class OperationJobProcessor {
   constructor(
     private readonly operations: AiOperationsRepository,
     private readonly snapshots: InputSnapshotsRepository,
-    private readonly context: ContextRepository,
     private readonly ai: AiServiceClient,
     private readonly results: OperationResultsService,
     private readonly logger: PinoLogger,
     private readonly recovery: OperationRecoveryService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly handlers: OperationHandlerRegistry,
   ) {}
 
   stop() {
@@ -222,22 +216,17 @@ export class OperationJobProcessor {
     const { operation, signal } = run;
     const { brandId, id, attempts } = operation;
     const snapshot = await this.snapshots.getById(brandId, operation.snapshotId);
-    // Storage keys are transport data derived from the pinned revisions. They stay out
+    const handler = this.handlers.get(operation.type);
+    // Transport data such as storage keys is derived from the pinned revisions. It stays out
     // of operation snapshots and hashes, like the signed URLs used by ingestion.
-    const photos =
-      snapshot &&
-      (operation.type === generateVisualDraft || operation.type === designAiTypes.remove_background)
-        ? await this.context.photoRevisionsById(
-            brandId,
-            snapshot.dependsOn.flatMap(({ record_type, record_id }) =>
-              record_type === 'source_revision' ? [record_id] : [],
-            ),
-          )
-        : [];
-    run.photoKeys = photos.flatMap(({ s3Key }) => (s3Key ? [s3Key] : []));
+    const transport =
+      snapshot && handler?.loadTransport
+        ? await handler.loadTransport(operation, snapshot, Boolean(run.aiOperationId))
+        : undefined;
+    run.secrets = transport?.secrets ?? [];
     await this.checkCancellation(run);
     const built = snapshot
-      ? buildOperationRequest(operation, snapshot, photos, Boolean(run.aiOperationId))
+      ? buildOperationRequest(handler, operation, snapshot, transport?.data)
       : undefined;
     if (!snapshot || !built || 'refused' in built) {
       const refused = built && 'refused' in built ? built.refused : 'snapshot_missing';
@@ -267,8 +256,7 @@ export class OperationJobProcessor {
       );
     }
     signal.throwIfAborted();
-    if (operation.type === parseDocument || operation.type === describePhoto)
-      await this.results.markAnalysing(operation);
+    await handler?.afterSubmit?.(operation);
     await this.operations.saveRunningStep(brandId, id, { step: 'checking' }, attempts);
     if (!(await this.checkStatus(run, run.aiOperationId))) return;
 
@@ -280,7 +268,7 @@ export class OperationJobProcessor {
       true,
     );
     signal.throwIfAborted();
-    if (containsPhotoKey(run, envelope)) {
+    if (containsSecret(run, envelope)) {
       await this.results.fail(operation, {
         code: 'invalid_content',
         details: {
@@ -292,13 +280,7 @@ export class OperationJobProcessor {
       });
       return;
     }
-    const result = validateResult(
-      envelope,
-      request,
-      aiOperationId,
-      built.feedbackDesign,
-      built.cutoutLayerId,
-    );
+    const result = validateResult(handler, envelope, request, aiOperationId, built.context);
     if (!result.valid) {
       await this.results.fail(operation, result);
       return;
@@ -307,7 +289,7 @@ export class OperationJobProcessor {
       await this.operations.saveRunningStep(brandId, id, { step: 'accepting' }, attempts);
     } catch (error) {
       // An ingestion result already fetched at cancellation is still recorded as stale by accept.
-      if (!(error instanceof InvalidStateTransitionError) || !isProcessingOperation(operation.type))
+      if (!(error instanceof InvalidStateTransitionError) || !handler?.acceptsLateCancelledResult)
         throw error;
     }
     signal.throwIfAborted();
@@ -391,7 +373,7 @@ export class OperationJobProcessor {
   }
 
   private failAi(run: Run, code: string, retryable: boolean, details?: unknown) {
-    if (containsPhotoKey(run, { code, details })) {
+    if (containsSecret(run, { code, details })) {
       code = 'invalid_response';
       details = undefined;
     }
