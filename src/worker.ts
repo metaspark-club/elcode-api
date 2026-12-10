@@ -10,9 +10,7 @@ import { WorkerModule } from './ai-integration/worker/worker.module.js';
 import { parseConfig } from './config/config.js';
 import { AbandonedUploadCleanup } from './sources/abandoned-upload-cleanup.js';
 import { BrandBatchSettler } from './ingestion/brand-batch-settler.js';
-import { ConflictsService } from './knowledge/conflicts.service.js';
 import { FollowUpBatchSweep } from './knowledge/follow-up-batch-sweep.js';
-import { FollowUpBatchesRepository } from './knowledge/follow-up-batches.repository.js';
 
 async function main(): Promise<void> {
   const config = parseConfig(process.env);
@@ -32,9 +30,7 @@ async function main(): Promise<void> {
   const queue = app.get(OperationQueue);
   const renderQueue = app.get(DesignRenderQueue);
   const batchSettler = app.get(BrandBatchSettler);
-  const conflicts = app.get(ConflictsService);
   const followUps = app.get(FollowUpBatchSweep);
-  const followUpBatches = app.get(FollowUpBatchesRepository);
   const lifecycle = { stopping: false };
   const stop = async (signal: string): Promise<void> => {
     if (lifecycle.stopping) return;
@@ -47,6 +43,7 @@ async function main(): Promise<void> {
         reaper.stop(),
         cleanup.stop(),
         batchSettler.stop(),
+        followUps.stop(),
         renderQueue.close(),
       ]);
     } finally {
@@ -71,13 +68,8 @@ async function main(): Promise<void> {
     dispatcher.start();
     reaper.start();
     cleanup.start();
-    batchSettler.start(
-      async ({ brandId, id, activityAt }, tx) => {
-        await conflicts.queueDetection(brandId, id, tx);
-        await followUpBatches.schedule(brandId, tx, activityAt);
-      },
-      () => followUps.sweep(),
-    );
+    batchSettler.start();
+    followUps.start();
     logger.log('Worker started');
   }
 }

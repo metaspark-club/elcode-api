@@ -16,6 +16,7 @@ import type {
 import { FactsRepository } from './facts.repository.js';
 import { factTypes, validatePublicUse } from './facts.rules.js';
 import { presentFact, validateDates, validatePrice } from './facts.service.js';
+import { brandNotFound } from '../common/parse.js';
 
 type DecisionBody = z.infer<typeof evidenceDecisionBody>;
 type ConfirmBody = z.infer<typeof confirmEvidenceBody>;
@@ -94,8 +95,7 @@ export class EvidenceReviewService {
   ) {}
 
   async list(brandId: string, filters: z.infer<typeof evidenceQuery>) {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     const limit = Number(filters.limit ?? 25);
     const rows = await this.ingestion.listBrandEvidence(brandId, { ...filters, limit });
     return {

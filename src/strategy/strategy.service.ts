@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { ApiError } from '../common/errors/api.error.js';
 import { RevisionConflictError } from '../common/errors/persistence.errors.js';
+import { BrandsService } from '../brands/brands.service.js';
 import { BrandsRepository } from '../db/brands.repository.js';
 import { DATABASE } from '../db/db.js';
 import type { Db, Transaction } from '../db/db.js';
@@ -27,6 +28,7 @@ import { StrategyAnswersRepository } from './strategy-answers.repository.js';
 import { StrategyEvidenceRepository } from './strategy-evidence.repository.js';
 import type { saveAnswerBody } from './strategy.schemas.js';
 import { StrategySuggestionsService, suggestionNotFound } from './strategy-suggestions.service.js';
+import { brandNotFound } from '../common/parse.js';
 
 type AnswerRow = typeof strategyAnswerRevisions.$inferSelect;
 
@@ -51,6 +53,7 @@ export class StrategyService {
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     private readonly brands: BrandsRepository,
+    private readonly brandChecks: BrandsService,
     private readonly repository: StrategyAnswersRepository,
     private readonly followUps: FollowUpQuestionsRepository,
     private readonly ai: StrategyAiRepository,
@@ -64,7 +67,7 @@ export class StrategyService {
   list(brandId: string): Promise<{ answers: PublicAnswer[] }> {
     return this.db.transaction(
       async (tx) => {
-        await this.requireBrand(brandId, tx);
+        await this.brandChecks.require(brandId, tx);
         const rows = await this.repository.listCurrent(brandId, tx);
         const current = new Map(rows.map((row) => [row.questionId, row]));
         const suggestions = await this.ai.listSuggestions(brandId, tx, true);
@@ -104,8 +107,7 @@ export class StrategyService {
     body: z.infer<typeof saveAnswerBody>,
   ): Promise<PublicAnswer> {
     return this.db.transaction(async (tx) => {
-      if (!(await this.brands.lockForStrategy(brandId, tx)))
-        throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      if (!(await this.brands.lockForStrategy(brandId, tx))) throw brandNotFound();
       const question = this.requireQuestion(questionId);
       const parsed = answerValueSchema(question).safeParse(body.value);
       if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid answer');
@@ -198,7 +200,7 @@ export class StrategyService {
   getAnalysis(brandId: string, questionId: string) {
     return this.db.transaction(
       async (tx) => {
-        await this.requireBrand(brandId, tx);
+        await this.brandChecks.require(brandId, tx);
         this.requireQuestion(questionId);
         const answer = await this.repository.getCurrent(brandId, questionId, tx);
         const analysis =
@@ -296,11 +298,6 @@ export class StrategyService {
       if (error instanceof RevisionConflictError) throw revisionConflict();
       throw error;
     }
-  }
-
-  private async requireBrand(brandId: string, tx: Transaction) {
-    if (!(await this.brands.getById(brandId, brandId, tx)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
   }
 
   private requireQuestion(questionId: string) {

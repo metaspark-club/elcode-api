@@ -22,6 +22,7 @@ import type { IngestionJob } from './ingestion.repository.js';
 import { describePhoto, describePhotoStep, parseDocument, parseStep } from './ingestion.rules.js';
 import type { ProcessingState } from './ingestion.rules.js';
 import { photoVocabulary } from './photo-description.rules.js';
+import { brandNotFound } from '../common/parse.js';
 
 const MAX_SIGNED_SECONDS = 7 * 24 * 60 * 60;
 const SIGNING_MARGIN_SECONDS = 5;
@@ -76,8 +77,7 @@ export class IngestionService {
   }
 
   async processing(brandId: string) {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     const rows = await this.jobs.listProcessing(brandId);
     return {
       files: rows.flatMap((row) =>

@@ -22,11 +22,21 @@ import {
   CaptionFieldRewriteHandler,
   captionFieldRewriteContract,
 } from '../src/content/caption-operation.handler.js';
+import type { RewriteValidResult } from '../src/content/caption-operation.handler.js';
 import type { OperationType } from '../src/ai-integration/operation-types.js';
 import type { Db, Transaction } from '../src/db/db.js';
 import { designEditContract } from '../src/designs/design-operation.handlers.js';
+import type { FollowUpGenerationService } from '../src/knowledge/follow-up-generation.service.js';
+import { FollowUpOperationHandler } from '../src/knowledge/follow-up-operation.handler.js';
 import { designDocument } from './design-fixtures.js';
-import { buildOperationRequest, operationContracts } from './operation-handlers.js';
+import { registeredHandlerClasses } from '../src/ai-integration/worker/worker.module.js';
+import type { AppConfig } from '../src/config/config.js';
+import {
+  assertSameHandlers,
+  buildOperationRequest,
+  operationContracts,
+  operationHandlers,
+} from './operation-handlers.js';
 
 const { jest } = import.meta;
 const brandId = '019a8f00-0000-7000-8000-000000000001';
@@ -82,6 +92,22 @@ describe('operation handler registry (D-45)', () => {
   });
 });
 
+describe('one handler list (D-45)', () => {
+  it('builds the test handlers from the classes the worker module registers', () => {
+    expect(() => {
+      assertSameHandlers(registeredHandlerClasses);
+    }).not.toThrow();
+    expect(() => {
+      assertSameHandlers(registeredHandlerClasses.slice(1));
+    }).toThrow(/differ/);
+  });
+
+  it('registers the same operation types for the contracts and the handlers', () => {
+    const handlers = operationHandlers({} as AppConfig, {} as never);
+    expect(operationContracts.types().sort()).toEqual(handlers.types().sort());
+  });
+});
+
 describe('content.rewrite_caption_field dispatch', () => {
   function fakeLayer() {
     const calls: string[] = [];
@@ -131,6 +157,7 @@ describe('content.rewrite_caption_field dispatch', () => {
       'ai-test',
     );
     if (!checked.valid) throw new Error('Expected a valid result');
+    expect(checked.rewriteTarget).toBe('layer');
     const context = { storeProposal: jest.fn(), isFresh: jest.fn() };
     const accepted = { brandId, id: 'op', attempts: 1, type: rewriteType as OperationType };
     const locked = await handler.lock(accepted, checked, context as never);
@@ -146,7 +173,11 @@ describe('content.rewrite_caption_field dispatch', () => {
     const snapshot = { input: captionInput as never, dependsOn: [] };
     const built = buildRequest(handler, operation(rewriteType), snapshot);
     expect(built).toHaveProperty('request');
-    const caption: ValidResult = { output: { options: [] }, provenance };
+    const caption: RewriteValidResult = {
+      output: { options: [] },
+      provenance,
+      rewriteTarget: 'caption',
+    };
     const context = {
       isFresh: jest.fn(() => Promise.resolve(true)),
       storeProposal: jest.fn(() => Promise.resolve({ id: 'proposal' })),
@@ -165,7 +196,7 @@ describe('content.rewrite_caption_field dispatch', () => {
     expect(buildOperationRequest(operation(rewriteType), snapshot)).toEqual({
       refused: 'input_invalid',
     });
-    const contract: AnyOperationContract = captionFieldRewriteContract(fakeLayer().layer);
+    const contract = captionFieldRewriteContract(fakeLayer().layer) as AnyOperationContract;
     expect(buildRequest(contract, operation(rewriteType), { ...snapshot, dependsOn: [] })).toEqual(
       expect.objectContaining({ request: expect.any(Object) as unknown }),
     );
@@ -277,6 +308,27 @@ describe('acceptance', () => {
     run = service(handler, (work) => work({} as unknown as Transaction));
     await run.results.accept(accepted, [], result);
     expect(run.order).toEqual(['post', 'operation row', 'accept:run']);
+  });
+
+  it('takes the brand strategy lock for follow-up questions before the operation row', async () => {
+    let run: ReturnType<typeof service> | undefined = undefined;
+    const followUps = {
+      lock: jest.fn(() => {
+        run?.order.push('brand');
+        return Promise.resolve(true);
+      }),
+      accept: jest.fn((locked: boolean) => {
+        run?.order.push(`accept:${String(locked)}`);
+        return Promise.resolve({ questions: [] });
+      }),
+    };
+    const handler = new FollowUpOperationHandler(followUps as unknown as FollowUpGenerationService);
+    run = service(handler, (work) => work({} as unknown as Transaction));
+    await run.results.accept({ ...accepted, type: 'ingestion.generate_questions' }, [], {
+      ...result,
+      followUpResult: { questions: [] },
+    } as ValidResult);
+    expect(run.order).toEqual(['brand', 'operation row', 'accept:true']);
   });
 
   it('swallows only a duplicate proposal, also inside a cause chain', async () => {

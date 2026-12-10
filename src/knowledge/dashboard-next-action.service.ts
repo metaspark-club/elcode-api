@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { ApiError } from '../common/errors/api.error.js';
 import { BrandsRepository } from '../db/brands.repository.js';
 import { IngestionRepository } from '../ingestion/ingestion.repository.js';
 import { SourcesRepository } from '../sources/sources.repository.js';
@@ -12,6 +11,7 @@ import {
   reviewableSectionIds,
 } from '../strategy/strategy-package.rules.js';
 import { FollowUpQuestionsRepository } from './follow-up-questions.repository.js';
+import { brandNotFound } from '../common/parse.js';
 
 interface NextActionCandidates {
   usageFileId?: string;
@@ -66,8 +66,7 @@ export class DashboardNextActionService {
 
   get(brandId: string) {
     return this.packages.repeatableRead(async (tx) => {
-      if (!(await this.brands.getById(brandId, brandId, tx)))
-        throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      if (!(await this.brands.getById(brandId, brandId, tx))) throw brandNotFound();
       const [usage] = await this.sources.listReviewQueue(brandId, tx).limit(1);
       if (usage) return chooseNextAction(brandId, { usageFileId: usage.file.id });
       const evidence = await this.ingestion.nextEvidenceReview(brandId, tx);

@@ -29,6 +29,7 @@ import {
   screenPassages,
   screenStep,
 } from './ingestion.rules.js';
+import { deadlineFromNow } from '../ai-integration/operation-deadline.js';
 
 function labelledPassage({ ordinal, text }: Pick<SourcePassage, 'ordinal' | 'text'>) {
   return { label: passageLabel(ordinal), text };
@@ -285,7 +286,7 @@ export class IngestionProgressService {
         input: { ...next.input },
         requestId: randomUUID(),
         dependsOn: [pin],
-        deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+        deadlineAt: deadlineFromNow(this.config),
       },
       tx,
     );

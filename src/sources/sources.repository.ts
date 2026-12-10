@@ -257,6 +257,7 @@ export class SourcesRepository {
           id: sourceRevisions.id,
           brandId: sourceRevisions.brandId,
           uploadKey: sourceRevisions.uploadKey,
+          s3Key: sourceRevisions.s3Key,
         })
         .from(sourceRevisions)
         .where(

@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { crc32, deflateSync } from 'node:zlib';
+import { fixtures, isOperationOutput } from '@elcode-org/contracts';
+import { toJson } from '../src/ai-integration/input-hash.js';
 import type { DesignDocument } from '@elcode-org/contracts';
 import type { INestApplication } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
@@ -164,6 +166,19 @@ describe('design drafts and versions against the real database', () => {
       peoplePresent: false,
     });
     return { fileId, s3Key };
+  }
+
+  /** A valid caption result whose first candidate (`A1`) has `caption` and states no facts. */
+  function captionProposal(caption: string): Json {
+    const output: unknown = structuredClone(
+      fixtures['content-generate-captions-output']?.valid['happy-path'],
+    );
+    if (!isOperationOutput('content.generate_captions', output) || !('candidates' in output))
+      throw new Error('Missing caption proposals fixture');
+    const [first] = output.candidates;
+    Object.assign(first, { caption, claims_used: [] });
+    for (const audit of output.audits) if (audit.candidate === first.angle_id) audit.claims = [];
+    return toJson(output);
   }
 
   async function recordProposal(
@@ -531,15 +546,13 @@ describe('design drafts and versions against the real database', () => {
           const operationId = await recordProposal(
             brandId,
             'content.generate_captions',
-            {
-              candidates: [{ angle_id: 'new', caption: save.text }],
-            },
+            captionProposal(save.text),
             'available',
           );
           await db
             .insert(postCaptionRuns)
             .values({ brandId, postId, operationId, briefRevision: 1 });
-          Object.assign(save, { candidate: { operation_id: operationId, candidate_id: 'new' } });
+          Object.assign(save, { candidate: { operation_id: operationId, candidate_id: 'A1' } });
         }
         await http()
           .put(`${post}/caption`)

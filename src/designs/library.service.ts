@@ -3,7 +3,7 @@ import { ApiError } from '../common/errors/api.error.js';
 import { CaptionsRepository } from '../content/captions.repository.js';
 import { PostsRepository } from '../content/posts.repository.js';
 import { presentPost } from '../content/posts.service.js';
-import { BrandsRepository } from '../db/brands.repository.js';
+import { BrandsService } from '../brands/brands.service.js';
 import { DATABASE } from '../db/db.js';
 import type { Db, DbExecutor } from '../db/db.js';
 import { SourceStorageProvider } from '../sources/source-storage.provider.js';
@@ -20,7 +20,7 @@ type ItemRow = Awaited<ReturnType<LibraryRepository['page']>>[number];
 export class LibraryService {
   constructor(
     @Inject(DATABASE) private readonly db: Db,
-    private readonly brands: BrandsRepository,
+    private readonly brands: BrandsService,
     private readonly library: LibraryRepository,
     private readonly approvals: FinalApprovalRepository,
     private readonly posts: PostsRepository,
@@ -31,8 +31,7 @@ export class LibraryService {
 
   list(brandId: string, query: LibraryQuery) {
     return this.db.transaction(async (tx) => {
-      if (!(await this.brands.getById(brandId, brandId, tx)))
-        throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      await this.brands.require(brandId, tx);
 
       const anchor = query.cursor
         ? await this.library.anchor(brandId, query.cursor, tx)

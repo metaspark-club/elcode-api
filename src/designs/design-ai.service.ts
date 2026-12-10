@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { AiOperationsRepository } from '../ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../ai-integration/ai-operations.service.js';
-import type { Dependency, Json } from '../ai-integration/input-hash.js';
+import { type Dependency, type Json, toJson } from '../ai-integration/input-hash.js';
 import { InputSnapshotsRepository } from '../ai-integration/input-snapshots.repository.js';
 import { OperationDiagnosticsRepository } from '../ai-integration/operation-diagnostics.repository.js';
 import { ProposalsRepository } from '../ai-integration/proposals.repository.js';
@@ -27,6 +27,7 @@ import type {
   designRemoveBackgroundBody,
   designRewriteBody,
 } from './designs.schemas.js';
+import { deadlineFromNow } from '../ai-integration/operation-deadline.js';
 
 type Edit =
   | ({ kind: 'comment' } & z.infer<typeof designCommentBody>)
@@ -156,14 +157,14 @@ export class DesignAiService {
         {
           type: designAiTypes[edit.kind],
           requestId: randomUUID(),
-          input: JSON.parse(JSON.stringify(input)) as Json,
+          input: toJson(input),
           dependsOn: [
             ...context.dependsOn,
             ...sourcePins,
             { record_type: 'caption_revision', record_id: postId, revision: caption.revision },
             { record_type: 'design_revision', record_id: postId, revision: draft.draftRevision },
           ],
-          deadlineAt: new Date(Date.now() + this.config.OPERATION_DEADLINE_MS),
+          deadlineAt: deadlineFromNow(this.config),
         },
         tx,
       );

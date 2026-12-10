@@ -1,5 +1,6 @@
 import { WorkspaceSettingsModule } from '../db/workspace-settings.module.js';
 import { Module } from '@nestjs/common';
+import { BrandsServiceModule } from '../brands/brands-service.module.js';
 import { AiIntegrationModule } from '../ai-integration/ai-integration.module.js';
 import { BrandsModule } from '../db/brands.module.js';
 import { DatabaseModule } from '../db/database.module.js';
@@ -20,6 +21,7 @@ import { StrategyPackageService } from './strategy-package.service.js';
     AiIntegrationModule,
     DatabaseModule,
     BrandsModule,
+    BrandsServiceModule,
     FactsModule,
     FollowUpPersistenceModule,
     StrategyAiPersistenceModule,

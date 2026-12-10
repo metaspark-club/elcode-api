@@ -37,6 +37,7 @@ import type {
   VersionContent,
 } from './strategy-package.rules.js';
 import type { publishBody, reviewBody } from './strategy.schemas.js';
+import { brandNotFound } from '../common/parse.js';
 
 export interface PublicVersionSummary {
   id: string;
@@ -86,8 +87,7 @@ export class StrategyPackageService {
   ) {}
 
   async packageStatus(brandId: string): Promise<PublicPackageStatus> {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     // One snapshot, so the statuses, blockers and latest version agree with each other.
     const { answers, reviews, latest, facts, assets } = await this.repository.repeatableRead(
       async (tx) => {
@@ -141,7 +141,7 @@ export class StrategyPackageService {
   async exportMarkdown(brandId: string): Promise<string> {
     const input = await this.repository.repeatableRead(async (tx) => {
       const brand = await this.brands.getById(brandId, brandId, tx);
-      if (!brand) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+      if (!brand) throw brandNotFound();
       const version = await this.repository.latestVersion(brandId, tx);
       let content: VersionContent;
       if (version) {
@@ -228,8 +228,7 @@ export class StrategyPackageService {
     sectionId: string,
     body: z.infer<typeof reviewBody>,
   ): Promise<PublicSectionReview> {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     const section = findReviewableSection(sectionId);
     const id = reviewableSectionIds.find((id) => id === sectionId);
     if (!section || !id) throw new ApiError(404, 'NOT_FOUND', 'Section not found');
@@ -262,8 +261,7 @@ export class StrategyPackageService {
   async publish(brandId: string, body: z.infer<typeof publishBody>): Promise<PublicVersion> {
     try {
       return await this.repository.repeatableRead(async (tx) => {
-        if (!(await this.brands.getById(brandId, brandId, tx)))
-          throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+        if (!(await this.brands.getById(brandId, brandId, tx))) throw brandNotFound();
         const latest = await this.repository.latestVersion(brandId, tx);
         if ((latest?.number ?? 0) !== body.expected_version)
           throw new ApiError(409, 'VERSION_CONFLICT', 'A newer version has been published.');
@@ -311,8 +309,7 @@ export class StrategyPackageService {
     }
   }
   async listVersions(brandId: string): Promise<{ versions: PublicVersionSummary[] }> {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     return {
       versions: (await this.repository.listVersions(brandId)).map((row) => ({
         id: row.id,
@@ -323,8 +320,7 @@ export class StrategyPackageService {
     };
   }
   async getVersion(brandId: string, versionNumber: number): Promise<PublicVersion> {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     const row = await this.repository.getVersion(brandId, versionNumber);
     if (!row) throw new ApiError(404, 'NOT_FOUND', 'Version not found');
     return this.serializeVersion(row);

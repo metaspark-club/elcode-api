@@ -214,6 +214,11 @@ export class OperationRegistry<T extends { readonly types: readonly string[] }> 
   get(type: string): T | undefined {
     return this.byType.get(type);
   }
+
+  /** Every registered operation type. */
+  types(): string[] {
+    return [...this.byType.keys()];
+  }
 }
 
 export class OperationHandlerRegistry extends OperationRegistry<AnyOperationHandler> {}

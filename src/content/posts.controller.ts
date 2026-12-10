@@ -1,19 +1,15 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
-import { ApiError } from '../common/errors/api.error.js';
 import { createPostBody, postPath, postsPath, saveBriefBody } from './posts.schemas.js';
 import { PostsService } from './posts.service.js';
+import { badRequest, brandNotFound, notFound, parse } from '../common/parse.js';
 
 function parseBrand(params: unknown) {
-  const parsed = postsPath.safeParse(params);
-  if (!parsed.success) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
-  return parsed.data;
+  return parse(postsPath, params, brandNotFound);
 }
 
 function parsePost(params: unknown) {
   parseBrand(params);
-  const parsed = postPath.safeParse(params);
-  if (!parsed.success) throw new ApiError(404, 'NOT_FOUND', 'Post not found');
-  return parsed.data;
+  return parse(postPath, params, notFound('Post not found'));
 }
 
 @Controller('brands/:brandId/posts')
@@ -28,9 +24,8 @@ export class PostsController {
   @Post('')
   create(@Param() params: unknown, @Body() body: unknown) {
     const { brandId } = parseBrand(params);
-    const parsed = createPostBody.safeParse(body);
-    if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid post');
-    return this.service.create(brandId, parsed.data);
+    const parsed = parse(createPostBody, body, badRequest('Invalid post'));
+    return this.service.create(brandId, parsed);
   }
 
   @Get(':postId')
@@ -43,8 +38,7 @@ export class PostsController {
   @HttpCode(200)
   saveBrief(@Param() params: unknown, @Body() body: unknown) {
     const { brandId, postId } = parsePost(params);
-    const parsed = saveBriefBody.safeParse(body);
-    if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid brief');
-    return this.service.saveBrief(brandId, postId, parsed.data);
+    const parsed = parse(saveBriefBody, body, badRequest('Invalid brief'));
+    return this.service.saveBrief(brandId, postId, parsed);
   }
 }

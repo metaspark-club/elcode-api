@@ -18,6 +18,7 @@ import { buildContext } from './context-snapshot.rules.js';
 import type { BuiltContext, SnapshotFact, SnapshotFile } from './context-snapshot.rules.js';
 import { ContextRepository } from './context.repository.js';
 import type { FileRevisionForPosts } from './context.repository.js';
+import { brandNotFound } from '../common/parse.js';
 
 export const CONTEXT_CLOCK = Symbol('CONTEXT_CLOCK');
 export interface ContextClock {
@@ -84,8 +85,7 @@ export class ContextBuilder {
   ) {}
 
   async build(brandId: string, postId: string): Promise<PostContext> {
-    if (!(await this.brands.getById(brandId, brandId)))
-      throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
+    if (!(await this.brands.getById(brandId, brandId))) throw brandNotFound();
     const post = await this.posts.get(brandId, postId);
     if (!post) throw new ApiError(404, 'NOT_FOUND', 'Post not found');
     const version = await this.packages.getVersion(brandId, post.packageVersionNumber);

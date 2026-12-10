@@ -3,21 +3,17 @@ import { validate } from '@elcode-org/contracts';
 import { z } from 'zod';
 import type {
   ContentGeneratedAsset,
-  ContentGenerateVisualDraftInput,
   ContentGenerateVisualDraftOutput,
   ContentInterpretFeedbackInput,
-  ContentInterpretFeedbackOutput,
   ContentRegenerateBackgroundInput,
-  ContentRegenerateBackgroundOutput,
-  ContentRemoveBackgroundInput,
-  ContentRemoveBackgroundOutput,
   ContentRewriteCaptionFieldInput,
-  ContentRewriteCaptionFieldOutput,
   DesignDocument,
   OperationRequest,
   OperationResult,
 } from '@elcode-org/contracts';
 import {
+  checkedInput,
+  checkedOutput,
   checkOutputSchema,
   diagnosticOutput,
   invalidResult,
@@ -175,7 +171,7 @@ export const visualDraftContract: OperationContract<undefined, VisualDraftValidR
   checkRequest(request, snapshot) {
     const refused = checkContentInput(request);
     if (refused) return refused;
-    const input = request.input as ContentGenerateVisualDraftInput;
+    const input = checkedInput(generateVisualDraft, request.input);
     const postId = input.approved_caption.post_id;
     if (
       input.snapshot.brand_id !== request.brand_id ||
@@ -197,9 +193,9 @@ export const visualDraftContract: OperationContract<undefined, VisualDraftValidR
     const output = diagnosticOutput(result.output);
     if (output === null || diagnosticOutput(result.provenance) === null)
       return unsafeOutput(result.output);
-    const visual = result.output as ContentGenerateVisualDraftOutput;
+    const visual = checkedOutput(generateVisualDraft, result.output);
     const checked = checkVisualOutput(
-      request.input as ContentGenerateVisualDraftInput,
+      checkedInput(generateVisualDraft, request.input),
       visual,
       request.brand_id,
       aiOperationId,
@@ -294,27 +290,29 @@ export const designEditContract: OperationContract<
   validate(result, request, design, aiOperationId) {
     // A malformed patch is dropped independently of the routing response.
     const comment = result.operation_type === designAiTypes.comment;
-    const schema = checkOutputSchema(
-      result,
+    const checkedShape =
       comment && Object.hasOwn(result.output, 'property_patch')
         ? { ...result.output, property_patch: null }
-        : result.output,
-    );
+        : result.output;
+    const schema = checkOutputSchema(result, checkedShape);
     if (schema) return schema;
     if (comment) {
       if (!design) return { valid: false, code: 'internal' };
       const checked = checkFeedbackResult(
-        request.input as ContentInterpretFeedbackInput,
-        result.output as ContentInterpretFeedbackOutput,
+        checkedInput(designAiTypes.comment, request.input),
+        {
+          ...checkedOutput(designAiTypes.comment, checkedShape),
+          property_patch: property(result.output, 'property_patch'),
+        },
         design,
       );
       if (checked.issue) return invalidResult('invalid_content', [checked.issue], result.output);
       return designAiResult(result, checked.result);
     }
-    const produced = result.output as ContentRegenerateBackgroundOutput;
+    const produced = checkedOutput(designAiTypes.background, result.output);
     if (diagnosticOutput(produced) === null) return unsafeOutput(produced);
     const checked = checkBackgroundResult(
-      (request.input as ContentRegenerateBackgroundInput).design_document,
+      checkedInput(designAiTypes.background, request.input).design_document,
       produced,
       request.brand_id,
       aiOperationId,
@@ -333,12 +331,11 @@ export const posterTextContract: OperationContract<undefined, DesignAiValidResul
   validate(result, request) {
     const schema = checkOutputSchema(result);
     if (schema) return schema;
-    const input = request.input as Extract<
-      ContentRewriteCaptionFieldInput,
-      { target_kind: 'layer' }
-    >;
-    const { options, warnings, lint, audits } = result.output as ContentRewriteCaptionFieldOutput;
-    const issue = checkRewriteOutput(input, result.output);
+    const input = checkedInput(rewriteCaptionField, request.input);
+    if (input.target_kind !== 'layer') return { valid: false, code: 'internal' };
+    const output = checkedOutput(rewriteCaptionField, result.output);
+    const { options, warnings, lint, audits } = output;
+    const issue = checkRewriteOutput(input, output);
     if (issue) return invalidResult('invalid_content', [issue], result.output);
     if (
       lint.some(({ option_index }, index) => option_index !== index + 1) ||
@@ -395,10 +392,10 @@ export const cutoutContract: OperationContract<string, DesignAiValidResult> = {
     const schema = checkOutputSchema(result);
     if (schema) return schema;
     if (!layerId) return { valid: false, code: 'internal' };
-    const { mask_asset, warnings } = result.output as ContentRemoveBackgroundOutput;
+    const { mask_asset, warnings } = checkedOutput(designAiTypes.remove_background, result.output);
     const issue = checkGeneratedAsset(mask_asset, '/mask_asset', [cutoutPrefix(request.brand_id)]);
     if (issue) return invalidResult('invalid_content', [issue], null);
-    const input = request.input as ContentRemoveBackgroundInput;
+    const input = checkedInput(designAiTypes.remove_background, request.input);
     const checked = designAiResult(
       result,
       { layer_id: layerId, mask_asset_id: mask_asset.asset_id, warnings },

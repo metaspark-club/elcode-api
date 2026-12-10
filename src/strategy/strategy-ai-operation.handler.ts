@@ -1,12 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { validateOperationInput } from '@elcode-org/contracts';
-import type {
-  IngestionAnalyseAnswersInput,
-  IngestionAnalyseAnswersOutput,
-  IngestionSuggestAnswersInput,
-  IngestionSuggestAnswersOutput,
-} from '@elcode-org/contracts';
 import {
+  checkedInput,
+  checkedOutput,
   checkOutputSchema,
   diagnosticOutput,
   invalidResult,
@@ -41,8 +37,7 @@ export const strategyAiContract: OperationContract<undefined, StrategyValidResul
     if (!validateOperationInput(request.operation_type, snapshot.input).valid)
       return 'input_invalid';
     if (request.operation_type === analyseAnswers) {
-      // The operation-specific contract above validated the snapshot input.
-      const { answers } = request.input as IngestionAnalyseAnswersInput;
+      const { answers } = checkedInput(analyseAnswers, request.input);
       const ids = new Set(answers.map(({ answer_id }) => answer_id));
       for (const pin of snapshot.dependsOn) {
         if (pin.record_type !== 'answer_revision' || !ids.delete(pin.record_id))
@@ -61,16 +56,16 @@ export const strategyAiContract: OperationContract<undefined, StrategyValidResul
       return unsafeOutput(result.output);
     const strategyResult: StrategyAiResult =
       result.operation_type === suggestAnswers
-        ? { type: suggestAnswers, output: result.output as IngestionSuggestAnswersOutput }
-        : { type: analyseAnswers, output: result.output as IngestionAnalyseAnswersOutput };
+        ? { type: suggestAnswers, output: checkedOutput(suggestAnswers, result.output) }
+        : { type: analyseAnswers, output: checkedOutput(analyseAnswers, result.output) };
     const issue =
       strategyResult.type === suggestAnswers
-        ? checkSuggestions(request.input as IngestionSuggestAnswersInput, strategyResult.output)
-        : checkAnalysis(request.input as IngestionAnalyseAnswersInput, strategyResult.output);
+        ? checkSuggestions(checkedInput(suggestAnswers, request.input), strategyResult.output)
+        : checkAnalysis(checkedInput(analyseAnswers, request.input), strategyResult.output);
     if (issue) return invalidResult('invalid_content', [issue], result.output);
     if (strategyResult.type === suggestAnswers) {
       const completed = completeUnanswerable(
-        request.input as IngestionSuggestAnswersInput,
+        checkedInput(suggestAnswers, request.input),
         strategyResult.output,
       );
       return {

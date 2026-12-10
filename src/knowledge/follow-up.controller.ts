@@ -1,5 +1,4 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
-import { ApiError } from '../common/errors/api.error.js';
 import { DashboardNextActionService } from './dashboard-next-action.service.js';
 import { FollowUpGenerationService } from './follow-up-generation.service.js';
 import { FollowUpQuestionsService } from './follow-up-questions.service.js';
@@ -9,17 +8,14 @@ import {
   followUpItemPath,
   followUpPath,
 } from './follow-up.schemas.js';
+import { badRequest, brandNotFound, notFound, parse } from '../common/parse.js';
 
 function brandParams(params: unknown) {
-  const parsed = followUpPath.safeParse(params);
-  if (!parsed.success) throw new ApiError(404, 'NOT_FOUND', 'Brand not found');
-  return parsed.data;
+  return parse(followUpPath, params, brandNotFound);
 }
 
 function questionParams(params: unknown) {
-  const parsed = followUpItemPath.safeParse(params);
-  if (!parsed.success) throw new ApiError(404, 'NOT_FOUND', 'Follow-up question not found');
-  return parsed.data;
+  return parse(followUpItemPath, params, notFound('Follow-up question not found'));
 }
 
 @Controller('brands/:brandId')
@@ -45,18 +41,16 @@ export class FollowUpController {
   @HttpCode(200)
   answer(@Param() params: unknown, @Body() body: unknown) {
     const { brandId, followUpId } = questionParams(params);
-    const parsed = answerFollowUpBody.safeParse(body);
-    if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid answer');
-    return this.questions.answer(brandId, followUpId, parsed.data);
+    const parsed = parse(answerFollowUpBody, body, badRequest('Invalid answer'));
+    return this.questions.answer(brandId, followUpId, parsed);
   }
 
   @Post('follow-up-questions/:followUpId/dismiss')
   @HttpCode(200)
   dismiss(@Param() params: unknown, @Body() body: unknown) {
     const { brandId, followUpId } = questionParams(params);
-    const parsed = dismissFollowUpBody.safeParse(body);
-    if (!parsed.success) throw new ApiError(400, 'BAD_REQUEST', 'Invalid dismissal');
-    return this.questions.dismiss(brandId, followUpId, parsed.data.expected_revision);
+    const parsed = parse(dismissFollowUpBody, body, badRequest('Invalid dismissal'));
+    return this.questions.dismiss(brandId, followUpId, parsed.expected_revision);
   }
 
   @Get('dashboard/next-action')

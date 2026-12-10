@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BrandsServiceModule } from '../brands/brands-service.module.js';
 import { AiIntegrationModule } from '../ai-integration/ai-integration.module.js';
 import { ContextModule } from '../context/context.module.js';
 import { DatabaseModule } from '../db/database.module.js';
@@ -15,6 +16,7 @@ import { PostsService } from './posts.service.js';
   imports: [
     AiIntegrationModule,
     BrandsModule,
+    BrandsServiceModule,
     ContextModule,
     DatabaseModule,
     StrategyPersistenceModule,
