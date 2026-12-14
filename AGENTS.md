@@ -31,6 +31,7 @@ If the planning repository is not next to this checkout, clone it as the parent 
 | `pnpm test`                      | Build and run container-free unit/HTTP/process tests |
 | `pnpm test:int`                  | Real Postgres, Redis and S3 integration tests        |
 | `pnpm test:e2e`                  | Run the built HTTP API, worker and mock AI together  |
+| `pnpm report:ai-usage`           | Read-only AI duration and cost report (D-49)         |
 | `pnpm openapi:generate`          | Build and write `openapi/elcode-api.openapi.json`    |
 | `pnpm openapi:lint`              | Lint the committed API description                   |
 | `pnpm build`                     | Build both entry points together                     |

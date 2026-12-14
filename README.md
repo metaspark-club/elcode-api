@@ -142,6 +142,7 @@ To check photo description against the same running service, set `PHOTO_DESCRIPT
 | `pnpm test`                                               | Build, then unit, HTTP and process tests without containers           |
 | `pnpm test:int`                                           | Integration tests against the real configured dependencies            |
 | `pnpm test:e2e`                                           | End-to-end operation pipeline tests with the real dependencies        |
+| `pnpm report:ai-usage --brand <slug>`                     | Read-only report of AI duration and cost per operation (D-49)         |
 | `pnpm openapi:generate`                                   | Build and write `openapi/elcode-api.openapi.json`                     |
 | `pnpm openapi:lint`                                       | Lint the committed description with Redocly                           |
 | `pnpm build`                                              | Compile API, worker and mock AI to `dist/` with one Nest build        |

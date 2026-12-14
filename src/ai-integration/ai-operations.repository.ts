@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { DATABASE } from '../db/db.js';
 import { APP_CONFIG } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
@@ -123,7 +123,12 @@ export class AiOperationsRepository {
         leaseExpiresAt:
           to === 'running' ? new Date(now.getTime() + this.config.OPERATION_LEASE_MS) : null,
         ...(to === 'running'
-          ? { attempts: sql`${aiOperations.attempts} + 1`, startedAt: now, nextAttemptAt: null }
+          ? {
+              attempts: sql`${aiOperations.attempts} + 1`,
+              startedAt: now,
+              firstStartedAt: sql`coalesce(${aiOperations.firstStartedAt}, ${now})`,
+              nextAttemptAt: null,
+            }
           : {}),
         ...(to === 'queued' ? { nextAttemptAt: details.nextAttemptAt, startedAt: null } : {}),
         ...(to === 'failed'
@@ -144,5 +149,34 @@ export class AiOperationsRepository {
       .returning();
     if (!row) throw new InvalidStateTransitionError();
     return row;
+  }
+  /**
+   * Marks up to `limit` finished operations whose finish line hasn't been logged (D-49) and returns
+   * them. A system scan across brands, like the reaper's; each row keeps its brandId. An operation
+   * without usage waits `usageWaitMs` after finishing, because a cancel reply brings its usage
+   * only after the operation is already cancelled or timed out.
+   */
+  claimUnloggedFinishes(limit: number, usageWaitMs: number, tx: Transaction) {
+    const candidates = tx
+      .select({ id: aiOperations.id })
+      .from(aiOperations)
+      .where(
+        and(
+          isNull(aiOperations.finishLoggedAt),
+          inArray(aiOperations.state, ['succeeded', 'failed', 'cancelled']),
+          or(
+            isNotNull(aiOperations.aiDurationMs),
+            lt(aiOperations.finishedAt, new Date(Date.now() - usageWaitMs)),
+          ),
+        ),
+      )
+      .orderBy(asc(aiOperations.id))
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    return tx
+      .update(aiOperations)
+      .set({ finishLoggedAt: new Date() })
+      .where(inArray(aiOperations.id, candidates))
+      .returning();
   }
 }

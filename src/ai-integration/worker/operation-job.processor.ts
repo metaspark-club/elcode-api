@@ -18,6 +18,7 @@ import { buildOperationRequest, validateResult } from './operation-contract.js';
 import { OperationHandlerRegistry } from './operation-handler.js';
 import { OperationRecoveryService } from './operation-recovery.service.js';
 import { OperationResultsService } from './operation-results.service.js';
+import { OperationUsageRecorder } from './operation-usage.recorder.js';
 import {
   INITIAL_TRANSPORT_BACKOFF_MS,
   nextTransportBackoff,
@@ -72,6 +73,7 @@ export class OperationJobProcessor {
     private readonly recovery: OperationRecoveryService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly handlers: OperationHandlerRegistry,
+    private readonly usage: OperationUsageRecorder,
   ) {}
 
   stop() {
@@ -91,7 +93,7 @@ export class OperationJobProcessor {
       if (Date.now() >= operation.deadlineAt.getTime()) {
         await this.recovery.timeout(operation);
         if (operation.aiOperationId)
-          await this.cancelBestEffort(operation.type, operation.aiOperationId);
+          await this.cancelBestEffort(operation, operation.aiOperationId);
         return;
       }
       operation = await this.operations.transition(brandId, operationId, 'queued', 'running');
@@ -106,7 +108,7 @@ export class OperationJobProcessor {
           (error instanceof AiServiceError && Date.now() >= operation.deadlineAt.getTime())
         ) {
           await this.results.fail(operation, { code: 'timeout' });
-          if (run.aiOperationId) await this.cancelBestEffort(operation.type, run.aiOperationId);
+          if (run.aiOperationId) await this.cancelBestEffort(operation, run.aiOperationId);
         } else if (error instanceof AiServiceError) {
           if (error.retryable) {
             await this.recovery.requeue(operation, {
@@ -138,7 +140,7 @@ export class OperationJobProcessor {
           (error instanceof CancelledRunError ||
             (await this.isCancelled(brandId, operationId).catch(() => false)))
         ) {
-          await this.cancelBestEffort(run.operation.type, run.aiOperationId);
+          await this.cancelBestEffort(run.operation, run.aiOperationId);
         }
         return;
       }
@@ -302,6 +304,8 @@ export class OperationJobProcessor {
       const status = await this.call(run, (signal) =>
         this.ai.status(aiOperationId, signal, ...contentRoute(run.operation.type)),
       );
+      // Saved before the result is fetched, so a result the API rejects still counts (D-49).
+      await this.usage.fromStatus(run.operation, status);
       if (status.state === 'succeeded') return true;
       if (status.state === 'failed') {
         await this.failAi(run, status.error.code, status.error.retryable, status.error.details);
@@ -364,9 +368,10 @@ export class OperationJobProcessor {
     return (await this.operations.getById(brandId, id))?.state === 'cancelled';
   }
 
-  private async cancelBestEffort(type: string, id: string) {
+  private async cancelBestEffort(operation: AiOperation, id: string) {
     try {
-      await this.ai.cancel(id, this.shutdownSignal, ...contentRoute(type));
+      const status = await this.ai.cancel(id, this.shutdownSignal, ...contentRoute(operation.type));
+      await this.usage.fromStatus(operation, status);
     } catch {
       // The local operation is terminal; cancellation must never hold a slot for retries.
     }

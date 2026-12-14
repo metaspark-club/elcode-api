@@ -18,6 +18,8 @@ import { OperationHandlerRegistry } from '../src/ai-integration/worker/operation
 import { OperationJobProcessor } from '../src/ai-integration/worker/operation-job.processor.js';
 import { OperationQueue } from '../src/ai-integration/worker/operation-queue.js';
 import { OperationResultsService } from '../src/ai-integration/worker/operation-results.service.js';
+import { OperationUsageRecorder } from '../src/ai-integration/worker/operation-usage.recorder.js';
+import { OperationUsageRepository } from '../src/ai-integration/operation-usage.repository.js';
 import { APP_CONFIG, parseConfig } from '../src/config/config.js';
 import { EL_OS_BRAND_ID } from '../src/db/seed-data.js';
 import { validEnv } from './fixtures.js';
@@ -59,7 +61,19 @@ const ai = {
 };
 const results = { fail: jest.fn(), accept: jest.fn() };
 const recovery = { requeue: jest.fn(), timeout: jest.fn() };
-const logger = { info: jest.fn(), error: jest.fn() };
+const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+const usageRepository = { record: jest.fn() };
+const usageEntry = {
+  kind: 'text' as const,
+  model: 'model-a',
+  requests: 3,
+  unpriced_requests: 0,
+  input_tokens: 900,
+  output_tokens: 120,
+  cost: '0.031',
+  currency: 'EGP',
+};
+const usage = { duration_ms: 4200, entries: [usageEntry] };
 // A timer may fire up to 1 ms early as measured by Date.now(); allow a little more.
 const TIMER_SLACK_MS = 5;
 
@@ -96,6 +110,9 @@ describe('operation job lifecycle', () => {
       deadlineAt: new Date(now.getTime() + 600_000),
       failureCode: null,
       failureReason: null,
+      firstStartedAt: null,
+      aiDurationMs: null,
+      finishLoggedAt: null,
       startedAt: now,
       finishedAt: null,
       createdAt: now,
@@ -137,8 +154,11 @@ describe('operation job lifecycle', () => {
         },
         { provide: APP_CONFIG, useValue: parseConfig({ ...validEnv, OPERATION_LEASE_MS: '1000' }) },
         { provide: PinoLogger, useValue: logger },
+        OperationUsageRecorder,
+        { provide: OperationUsageRepository, useValue: usageRepository },
       ],
     }).compile();
+    usageRepository.record.mockReset().mockResolvedValue(true);
     processor = module.get(OperationJobProcessor);
     createQueue = () =>
       new OperationQueue(
@@ -455,6 +475,99 @@ describe('operation job lifecycle', () => {
       expect(results.accept).not.toHaveBeenCalled();
     },
   );
+
+  describe('reported usage (D-49)', () => {
+    it('saves usage from a succeeded status before fetching the result', async () => {
+      ai.status.mockResolvedValue({ ...identity, state: 'succeeded', usage });
+      ai.result.mockImplementation(() => {
+        expect(usageRepository.record).toHaveBeenCalledTimes(1);
+        return Promise.resolve(result);
+      });
+      await processor.run(job);
+      expect(usageRepository.record).toHaveBeenCalledWith(
+        job.brandId,
+        job.operationId,
+        4200,
+        usage.entries,
+      );
+      expect(results.accept).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the usage of a result the API rejects', async () => {
+      ai.status.mockResolvedValue({ ...identity, state: 'succeeded', usage });
+      ai.result.mockResolvedValue(validateResultEnvelope({ not: 'a result' }));
+      await processor.run(job);
+      expect(usageRepository.record).toHaveBeenCalledTimes(1);
+      expect(results.fail).toHaveBeenCalledWith(
+        operation,
+        expect.objectContaining({ code: 'invalid_output' }),
+      );
+    });
+
+    it('saves usage from a failed status', async () => {
+      ai.status.mockResolvedValue({
+        ...identity,
+        state: 'failed',
+        error: { code: 'unavailable', message: 'Down', retryable: false },
+        usage,
+      });
+      await processor.run(job);
+      expect(usageRepository.record).toHaveBeenCalledTimes(1);
+      expect(results.fail).toHaveBeenCalledTimes(1);
+    });
+
+    it('saves usage from the reply to a cancel at the deadline', async () => {
+      operation.deadlineAt = new Date(Date.now() + 100);
+      ai.status.mockResolvedValue({ ...identity, state: 'running' });
+      ai.cancel.mockReset().mockResolvedValue({ ...identity, state: 'cancelled', usage });
+      await processor.run(job);
+      expect(results.fail).toHaveBeenCalledWith(operation, { code: 'timeout' });
+      expect(usageRepository.record).toHaveBeenCalledWith(
+        job.brandId,
+        job.operationId,
+        4200,
+        usage.entries,
+      );
+    });
+
+    it('ignores usage on a status that has not finished', async () => {
+      ai.status
+        .mockResolvedValueOnce({ ...identity, state: 'running', usage })
+        .mockResolvedValue({ ...identity, state: 'succeeded' });
+      await processor.run(job);
+      expect(usageRepository.record).not.toHaveBeenCalled();
+      expect(results.accept).toHaveBeenCalledTimes(1);
+    });
+
+    it('stores nothing from usage that breaks the contract rules, and goes on', async () => {
+      ai.status.mockResolvedValue({
+        ...identity,
+        state: 'succeeded',
+        usage: { duration_ms: 1, entries: [{ ...usageEntry, unpriced_requests: 4 }] },
+      });
+      await processor.run(job);
+      expect(usageRepository.record).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation_id: job.operationId,
+          reason: 'unpriced_above_requests',
+        }),
+        'AI usage rejected',
+      );
+      expect(results.accept).toHaveBeenCalledTimes(1);
+    });
+
+    it('never lets a failed usage save change the outcome', async () => {
+      usageRepository.record.mockRejectedValue(new Error('database down'));
+      ai.status.mockResolvedValue({ ...identity, state: 'succeeded', usage });
+      await processor.run(job);
+      expect(results.accept).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ operation_id: job.operationId }),
+        'Saving AI usage failed',
+      );
+    });
+  });
 
   it('treats a reported failed status as final even when retryable is true', async () => {
     ai.status.mockResolvedValue({

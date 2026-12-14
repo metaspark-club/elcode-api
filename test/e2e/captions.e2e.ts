@@ -1,9 +1,13 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import { briefReferences } from '../../src/content/brief.rules.js';
+import { aiOperations } from '../../src/db/schema/ai-integration.js';
+import { postCaptionRuns } from '../../src/db/schema/captions.js';
 import { generatedAssets } from '../../src/db/schema/designs.js';
 import { sourceUsageDecisions } from '../../src/db/schema/source-usage.js';
 import { sourceFiles, sourceRevisions } from '../../src/db/schema/sources.js';
@@ -181,6 +185,63 @@ it('writes captions for a complete brief that cite only the facts sent', async (
   expect(asked.generation).toMatchObject({ state: 'succeeded', failure: null });
   expect(asked.generation?.result?.question).toEqual(expect.any(String));
   expect(asked.generation?.result?.candidates).toEqual([]);
+});
+
+it('records the duration and cost of a caption run and reports them per post (D-49)', async () => {
+  const brandId = await ingestionBrand(harness, 'Usage e2e brand');
+  const { postId, briefRevision } = await postWithBrief(brandId);
+  expect((await generate(brandId, postId, briefRevision)).generation).toMatchObject({
+    state: 'succeeded',
+  });
+  const [run] = await db.select().from(postCaptionRuns).where(eq(postCaptionRuns.postId, postId));
+  const operationId = run?.operationId ?? '';
+  const operation = await poll(
+    async () => (await db.select().from(aiOperations).where(eq(aiOperations.id, operationId)))[0],
+    (row) => row?.finishLoggedAt != null,
+    10_000,
+    100,
+  );
+  expect(typeof operation?.aiDurationMs).toBe('number');
+  expect(operation?.firstStartedAt).toBeInstanceOf(Date);
+  await poll(
+    () => Promise.resolve(harness.workerLogs()),
+    (logs) => logs.includes(operationId),
+    5_000,
+    100,
+  );
+  const line = harness
+    .workerLogs()
+    .split('\n')
+    .find((text) => text.includes(operationId) && text.includes('AI operation finished'));
+  expect(JSON.parse(line ?? '{}')).toMatchObject({
+    brand_id: brandId,
+    operation_id: operationId,
+    state: 'succeeded',
+    usage_reported: true,
+    cost_complete: true,
+    requests: 2,
+    cost: { EGP: '0.0125' },
+  });
+
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ['dist/reports/ai-usage.js', '--brand', brandId, '--post', postId, '--json'],
+    { env: process.env },
+  );
+  const report = z
+    .object({
+      total: z.object({
+        operations: z.number(),
+        cost: z.record(z.string(), z.string()),
+        complete: z.boolean(),
+      }),
+      operations: z.array(z.object({ operationId: z.string(), postId: z.string().nullable() })),
+    })
+    .parse(JSON.parse(stdout));
+  expect(report.total).toEqual(
+    expect.objectContaining({ operations: 1, cost: { EGP: '0.0125' }, complete: true }),
+  );
+  expect(report.operations).toEqual([expect.objectContaining({ operationId, postId })]);
 });
 
 it('saves a candidate, rewrites its hook, applies an option and approves it', async () => {

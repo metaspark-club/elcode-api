@@ -251,8 +251,29 @@ it('two concurrent reapers requeue each expired run once', async () => {
       removeJob: () => Promise.resolve(),
     };
     const ai = { cancel: jest.fn() };
-    const first = new OperationReaper(db, claims, recovery, outbox, queue, ai, config, logger);
-    const second = new OperationReaper(db, claims, recovery, outbox, queue, ai, config, logger);
+    const usage = { fromStatus: () => Promise.resolve() };
+    const first = new OperationReaper(
+      db,
+      claims,
+      recovery,
+      outbox,
+      queue,
+      ai,
+      config,
+      logger,
+      usage,
+    );
+    const second = new OperationReaper(
+      db,
+      claims,
+      recovery,
+      outbox,
+      queue,
+      ai,
+      config,
+      logger,
+      usage,
+    );
     await Promise.all([first.sweep(), second.sweep()]);
     expect(logger.error).not.toHaveBeenCalled();
     for (const row of rows) {
@@ -418,8 +439,29 @@ it('concurrent lost-entry reconciliation inserts just one pending redispatch per
       removeJob: () => Promise.resolve(),
     };
     const ai = { cancel: jest.fn() };
-    const first = new OperationReaper(db, claims, recovery, outbox, queue, ai, config, logger);
-    const second = new OperationReaper(db, claims, recovery, outbox, queue, ai, config, logger);
+    const usage = { fromStatus: () => Promise.resolve() };
+    const first = new OperationReaper(
+      db,
+      claims,
+      recovery,
+      outbox,
+      queue,
+      ai,
+      config,
+      logger,
+      usage,
+    );
+    const second = new OperationReaper(
+      db,
+      claims,
+      recovery,
+      outbox,
+      queue,
+      ai,
+      config,
+      logger,
+      usage,
+    );
     await Promise.all([first.sweep(), second.sweep()]);
     expect(logger.error).not.toHaveBeenCalled();
     for (const row of rows) {

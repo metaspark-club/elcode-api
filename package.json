@@ -22,13 +22,14 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "pnpm build && node --env-file-if-exists=.env dist/db/migrate.js",
     "db:seed": "pnpm build && node --env-file-if-exists=.env dist/db/seed.js",
+    "report:ai-usage": "pnpm build && node --env-file-if-exists=.env dist/reports/ai-usage.js",
     "openapi:generate": "pnpm build && node dist/openapi/generate.js",
     "openapi:lint": "node scripts/lint-openapi.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1171.0",
     "@aws-sdk/s3-request-presigner": "3.1171.0",
-    "@elcode-org/contracts": "0.7.0",
+    "@elcode-org/contracts": "0.8.0",
     "@nestjs/common": "12.5.1",
     "@nestjs/core": "12.5.1",
     "@nestjs/platform-express": "12.5.1",

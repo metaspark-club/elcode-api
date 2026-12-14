@@ -8,6 +8,7 @@ import { OperationReaper } from '../src/ai-integration/worker/operation-reaper.j
 import { OperationRecoveryRepository } from '../src/ai-integration/worker/operation-recovery.repository.js';
 import { OperationRecoveryService } from '../src/ai-integration/worker/operation-recovery.service.js';
 import { OPERATION_QUEUE } from '../src/ai-integration/worker/outbox-dispatcher.js';
+import { OperationUsageRecorder } from '../src/ai-integration/worker/operation-usage.recorder.js';
 import { operationJobId } from '../src/ai-integration/worker/recovery-policy.js';
 import { APP_CONFIG, parseConfig } from '../src/config/config.js';
 import { DATABASE } from '../src/db/db.js';
@@ -36,6 +37,9 @@ const row: AiOperation = {
   updatedAt: now,
   startedAt: now,
   finishedAt: null,
+  firstStartedAt: now,
+  aiDurationMs: null,
+  finishLoggedAt: null,
 };
 const claims = {
   claimRecoverable: jest.fn(),
@@ -47,6 +51,7 @@ const outbox = { insert: jest.fn() };
 const queue = { jobState: jest.fn(), removeJob: jest.fn() };
 const ai = { cancel: jest.fn() };
 const logger = { info: jest.fn(), error: jest.fn() };
+const usage = { fromStatus: jest.fn() };
 let reaper: OperationReaper;
 let inTransaction: boolean;
 let cancellationTransactions: boolean[];
@@ -107,6 +112,7 @@ beforeEach(async () => {
       { provide: OPERATION_QUEUE, useValue: queue },
       { provide: AiServiceClient, useValue: ai },
       { provide: PinoLogger, useValue: logger },
+      { provide: OperationUsageRecorder, useValue: usage },
     ],
   }).compile();
   reaper = module.get(OperationReaper);
@@ -151,6 +157,14 @@ it.each(['running', 'queued'] as const)(
     expect(recovery.requeue).not.toHaveBeenCalled();
   },
 );
+it("saves the usage in the reply to a timed-out operation's cancel", async () => {
+  const overdue = { ...row, deadlineAt: new Date(0) };
+  claims.claimRecoverable.mockResolvedValue([overdue]);
+  const reply = { state: 'cancelled', usage: { duration_ms: 1, entries: [] } };
+  ai.cancel.mockResolvedValueOnce(reply);
+  await reaper.sweep();
+  expect(usage.fromStatus).toHaveBeenCalledWith(overdue, reply);
+});
 it.each([undefined, 'completed', 'failed', 'waiting', 'delayed', 'active', 'prioritized'])(
   'reconciles queue state %s',
   async (state) => {

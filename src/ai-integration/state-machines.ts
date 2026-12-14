@@ -11,6 +11,8 @@ export const diagnosticKinds = [
   'dropped_evidence',
   'invalid_request',
 ] as const;
+/** What a model was used for, in reported usage (D-49); the contract's `UsageKind`. */
+export const usageKinds = ['text', 'vision', 'image', 'embedding'] as const;
 export type OperationState = (typeof operationStates)[number];
 export type OutboxState = (typeof outboxStates)[number];
 export type ProposalState = (typeof proposalStates)[number];
