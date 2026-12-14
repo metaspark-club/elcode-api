@@ -21,6 +21,8 @@ import { ConflictDetectionOperationHandler } from '../../knowledge/conflict-dete
 import { ConflictsRepository } from '../../knowledge/conflicts.repository.js';
 import { FollowUpOperationHandler } from '../../knowledge/follow-up-operation.handler.js';
 import { knowledgeFreshness } from '../../knowledge/knowledge-freshness.js';
+import { EmbeddingOperationHandler } from '../../retrieval/embedding-operation.handler.js';
+import { EmbeddingsModule } from '../../retrieval/embeddings.module.js';
 import { StrategyAiOperationHandler } from '../../strategy/strategy-ai-operation.handler.js';
 import { echoHandler } from './echo.handler.js';
 import { OperationHandlerRegistry } from './operation-handler.js';
@@ -84,6 +86,7 @@ export const registeredHandlerClasses = [
   ConflictDetectionOperationHandler,
   CutoutOperationHandler,
   DesignAiOperationHandler,
+  EmbeddingOperationHandler,
   FollowUpOperationHandler,
   IngestionOperationHandler,
   StrategyAiOperationHandler,
@@ -97,6 +100,7 @@ export const registeredHandlerClasses = [
     ContextPersistenceModule,
     DatabaseModule,
     DesignsPersistenceModule,
+    EmbeddingsModule,
     IngestionPersistenceModule,
     ConflictsModule,
     FollowUpGenerationModule,

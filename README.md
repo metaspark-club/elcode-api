@@ -113,6 +113,12 @@ The check uses a private database and exercises a two-page PDF, a DOCX fixture a
 
 Facts use a shared English-language heuristic that detects currency amounts, explicit price wording and numeric rates. Fact writes return `400 PRICE_NOT_A_FACT` when the statement or condition matches. Evidence checks also scan the quote and drop matching items. Eligibility and the Markdown facts section filter matching legacy facts.
 
+## Retrieval for posts
+
+`GET /brands/{brandId}/posts/{postId}/context` and every content request hold the facts, photos and passages that best match the post's brief (D-48). Only items posts may use are ranked: `KnowledgeEligibility` decides which facts, photos and files qualify, and `RetrievalRepository.passages` adds the passage conditions. Ranking fuses vector similarity with Postgres full-text matches.
+
+The worker's `EmbeddingSweep` runs every second. It finds facts, passages, photo descriptions and briefs whose current revision has no row in `item_embeddings`, reuses a vector when the text is unchanged, and queues one `ingestion.embed_texts` operation per brand for up to 64 of the rest. After a failure it waits 30 seconds, doubling to at most 30 minutes. Requests never wait for a vector: without one, word matches come first, then the newest facts and photos. The mock's vectors depend only on the exact text, so they exercise the flow but say nothing about ranking quality.
+
 ## Abandoned uploads
 
 The worker sweeps up to 20 pending uploads per cycle after the five-minute PUT link and an additional five-minute grace period. It marks each revision abandoned, then deletes its staging object. If the deletion fails, a later sweep retries it. `UPLOAD_CLEANUP_INTERVAL_MS` controls the sweep interval and defaults to 60,000 milliseconds.

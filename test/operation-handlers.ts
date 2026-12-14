@@ -59,6 +59,11 @@ import {
   followUpContract,
 } from '../src/knowledge/follow-up-operation.handler.js';
 import { knowledgeFreshness } from '../src/knowledge/knowledge-freshness.js';
+import {
+  EmbeddingOperationHandler,
+  embeddingContract,
+} from '../src/retrieval/embedding-operation.handler.js';
+import type { EmbeddingsRepository } from '../src/retrieval/embeddings.repository.js';
 import type { StrategyAiResultsService } from '../src/strategy/strategy-ai-results.service.js';
 import {
   StrategyAiOperationHandler,
@@ -77,6 +82,7 @@ export const operationContracts = new OperationRegistry<AnyOperationContract>([
   conflictDetectionContract,
   followUpContract,
   strategyAiContract,
+  embeddingContract,
 ]);
 
 /**
@@ -136,9 +142,11 @@ export function operationHandlers(
     strategy: StrategyAiResultsService;
     visuals: VisualDraftResultsService;
     context: ContextRepository;
+    embeddings: EmbeddingsRepository;
   },
 ) {
-  const { ingestion, progress, conflicts, followUps, strategy, visuals, context } = services;
+  const { ingestion, progress, conflicts, followUps, strategy, visuals, context, embeddings } =
+    services;
   const handlers = [
     new CaptionFieldRewriteHandler(new PosterTextOperationHandler(visuals)),
     new VisualDraftOperationHandler(visuals, context),
@@ -148,6 +156,7 @@ export function operationHandlers(
     new ConflictDetectionOperationHandler(conflicts),
     new FollowUpOperationHandler(followUps),
     new StrategyAiOperationHandler(strategy),
+    new EmbeddingOperationHandler(embeddings),
   ];
   assertSameHandlers(handlers.map(({ constructor }) => constructor));
   return new OperationHandlerRegistry([...plainOperationHandlers, ...handlers]);

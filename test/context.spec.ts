@@ -113,6 +113,7 @@ function input(change: Partial<ContextInput> = {}): ContextInput {
       ],
       [FONT_FILE, file(FONT_FILE)],
     ]),
+    ranked: { facts: [], photos: [], passages: [] },
     ...change,
   };
 }

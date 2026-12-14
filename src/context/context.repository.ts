@@ -94,6 +94,18 @@ export class ContextRepository {
       .orderBy(desc(sourceRevisions.createdAt), desc(sourceRevisions.id));
   }
 
+  /** Current documents and notes marked use in posts; callers apply the full rule. */
+  documentsForPosts(brandId: string) {
+    return this.revisions(brandId).where(
+      and(
+        eq(sourceRevisions.brandId, brandId),
+        inArray(sourceFiles.kind, ['document', 'note']),
+        currentSourceRevision(),
+        eq(sourceUsageDecisions.decision, 'use_in_posts'),
+      ),
+    );
+  }
+
   /** The given revisions of the brand's files, whatever their state. */
   fileRevisions(brandId: string, pins: ReadonlyArray<{ fileId: string; revision: number }>) {
     if (pins.length === 0) return Promise.resolve([]);
