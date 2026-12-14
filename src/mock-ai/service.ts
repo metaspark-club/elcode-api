@@ -7,6 +7,7 @@ import type {
   OperationResult,
   OperationStatus,
   OperationSubmission,
+  OperationUsage,
   Provenance,
   SystemEchoInput,
 } from '@elcode-org/contracts';
@@ -38,6 +39,39 @@ const provenance: Provenance = {
   model: 'mock-ai',
   pipeline_version: 'mock-0.1.0',
 };
+
+/**
+ * Fixed, clearly fake usage for every content and ingestion operation that finished (D-49), so the
+ * pipeline and report run end to end. `system.echo` reports none: the *not reported* path. A
+ * visual draft has one unpriced image request: the *incomplete* path.
+ */
+export function mockUsage(type: string, elapsedMs: number): OperationUsage | undefined {
+  if (!type.startsWith('content.') && !type.startsWith('ingestion.')) return undefined;
+  const text = {
+    kind: 'text' as const,
+    model: 'mock-text',
+    requests: 2,
+    unpriced_requests: 0,
+    input_tokens: 1200,
+    output_tokens: 300,
+    cost: '0.0125',
+    currency: 'EGP',
+  };
+  const image = {
+    kind: 'image' as const,
+    model: 'mock-image',
+    requests: 2,
+    unpriced_requests: 1,
+    input_tokens: null,
+    output_tokens: null,
+    cost: '0.5',
+    currency: 'EGP',
+  };
+  return {
+    duration_ms: Math.round(elapsedMs),
+    entries: type === generateVisualDraft ? [text, image] : [text],
+  };
+}
 
 function echoOutput(request: OperationRequest): object {
   const { message, mock_scenario: scenario } = request.input as SystemEchoInput;
@@ -173,6 +207,14 @@ export class MockAiService {
   }
 
   private statusOf(operation: StoredOperation): OperationStatus {
+    const status = this.stateOf(operation);
+    if (status.state === 'queued' || status.state === 'running') return status;
+    const elapsed = Math.max(0, this.clock.now() - operation.createdAt);
+    const usage = mockUsage(operation.request.operation_type, elapsed);
+    return usage ? { ...status, usage } : status;
+  }
+
+  private stateOf(operation: StoredOperation): OperationStatus {
     const identity = this.identity(operation);
     if (operation.cancelled) return { ...identity, state: 'cancelled' };
     const { request } = operation;

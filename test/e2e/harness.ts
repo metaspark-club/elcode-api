@@ -107,6 +107,8 @@ function startChild(entry: string, env: NodeJS.ProcessEnv) {
       }
     },
     startedWorker: () => Promise.resolve(output.includes('Worker started')),
+    /** The child's most recent output. */
+    logs: () => output,
     async kill() {
       if (!finished) child.kill('SIGKILL');
       return exited;
@@ -193,6 +195,11 @@ export class PipelineHarness {
     if (this.worker) throw new Error('The test worker is already running');
     this.worker = startChild('worker', { ...env, AI_SERVICE_URL: this.mockUrl, LOG_LEVEL: 'info' });
     await this.worker.ready(this.worker.startedWorker);
+  }
+
+  /** The running worker's most recent log output. */
+  workerLogs() {
+    return this.worker?.logs() ?? '';
   }
 
   async stopWorker() {

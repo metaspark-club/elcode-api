@@ -509,6 +509,39 @@ describe('mock AI HTTP contract', () => {
     });
   });
 
+  it('reports fixed usage with finished content work and none for system.echo (D-49)', async () => {
+    const visual = ingestionRequest('content.generate_visual_draft', 'happy-path');
+    const input = visual.input as ContentGenerateVisualDraftInput;
+    visual.brand_id = input.snapshot.brand_id;
+    visual.snapshot_id = input.snapshot.snapshot_id;
+    const draft = contractBody(await submit(visual).expect(201), 'operation-submission');
+    const echo = contractBody(await submit(echoRequest()).expect(201), 'operation-submission');
+    expect(await status(draft.operation_id)).not.toHaveProperty('usage');
+    now += 300;
+    expect(await status(draft.operation_id)).toMatchObject({
+      state: 'succeeded',
+      usage: {
+        duration_ms: 300,
+        entries: [
+          { kind: 'text', model: 'mock-text', cost: '0.0125', currency: 'EGP' },
+          { kind: 'image', model: 'mock-image', requests: 2, unpriced_requests: 1 },
+        ],
+      },
+    });
+    expect(await status(echo.operation_id)).not.toHaveProperty('usage');
+  });
+
+  it('reports usage with a failed content operation', async () => {
+    const body = ingestionRequest('content.generate_visual_draft', 'happy-path');
+    body.input = { ...body.input, background_mode: 'asset', selected_asset_ids: [] };
+    const created = contractBody(await submit(body).expect(201), 'operation-submission');
+    now += 300;
+    expect(await status(created.operation_id)).toMatchObject({
+      state: 'failed',
+      usage: { entries: [{ kind: 'text' }, { kind: 'image' }] },
+    });
+  });
+
   it('reports needs_input when a visual draft calls for an asset without selecting one', async () => {
     const body = ingestionRequest('content.generate_visual_draft', 'happy-path');
     body.input = { ...body.input, background_mode: 'asset', selected_asset_ids: [] };

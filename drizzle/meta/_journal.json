@@ -162,6 +162,20 @@
       "when": 1797061793820,
       "tag": "0022_item-embeddings",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797228936090,
+      "tag": "0023_operation-usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797228940032,
+      "tag": "0024_operation-finish-log-backfill",
+      "breakpoints": true
     }
   ]
 }

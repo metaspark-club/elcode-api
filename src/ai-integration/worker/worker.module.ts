@@ -66,9 +66,11 @@ import { OperationJobProcessor } from './operation-job.processor.js';
 import { OperationQueue } from './operation-queue.js';
 import { OperationResultsService } from './operation-results.service.js';
 import { OPERATION_QUEUE, OutboxDispatcher } from './outbox-dispatcher.js';
+import { OperationFinishLog } from './operation-finish-log.js';
 import { OperationReaper } from './operation-reaper.js';
 import { OperationRecoveryRepository } from './operation-recovery.repository.js';
 import { OperationRecoveryService } from './operation-recovery.service.js';
+import { OperationUsageRecorder } from './operation-usage.recorder.js';
 
 /** The handlers that need no dependencies. */
 export const plainOperationHandlers: readonly AnyOperationHandler[] = [
@@ -121,6 +123,7 @@ export const registeredHandlerClasses = [
     IngestionProgressService,
     StrategyAiResultsService,
     OperationDiagnosticsRepository,
+    OperationFinishLog,
     OperationJobProcessor,
     OperationQueue,
     OperationResultsService,
@@ -128,6 +131,7 @@ export const registeredHandlerClasses = [
     OperationReaper,
     OperationRecoveryRepository,
     OperationRecoveryService,
+    OperationUsageRecorder,
     SourceStorageProvider,
     SourcesRepository,
     VisualDraftResultsService,

@@ -9,6 +9,7 @@ import { OutboxRepository } from '../outbox.repository.js';
 import { AiServiceClient, contentRoute } from './ai-service.client.js';
 import { OperationRecoveryRepository } from './operation-recovery.repository.js';
 import { OperationRecoveryService } from './operation-recovery.service.js';
+import { OperationUsageRecorder } from './operation-usage.recorder.js';
 import { OPERATION_QUEUE } from './outbox-dispatcher.js';
 import { operationJobId } from './recovery-policy.js';
 
@@ -33,6 +34,8 @@ export class OperationReaper {
     @Inject(AiServiceClient) private readonly ai: Pick<AiServiceClient, 'cancel'>,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PinoLogger) private readonly logger: Pick<PinoLogger, 'info' | 'error'>,
+    @Inject(OperationUsageRecorder)
+    private readonly usage: Pick<OperationUsageRecorder, 'fromStatus'>,
   ) {}
 
   start() {
@@ -95,11 +98,12 @@ export class OperationReaper {
             if (action !== 'timed_out' || !operation.aiOperationId || this.shutdown.signal.aborted)
               return;
             try {
-              await this.ai.cancel(
+              const status = await this.ai.cancel(
                 operation.aiOperationId,
                 this.shutdown.signal,
                 ...contentRoute(operation.type),
               );
+              await this.usage.fromStatus(operation, status);
             } catch {
               /* Local timeout is final. */
             }

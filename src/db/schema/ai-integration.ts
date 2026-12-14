@@ -12,6 +12,7 @@ import {
   index,
   uniqueIndex,
   check,
+  numeric,
 } from 'drizzle-orm/pg-core';
 import { brands } from './brands.js';
 import { primaryId, timestamps } from './columns.js';
@@ -21,6 +22,7 @@ import {
   operationSteps,
   outboxStates,
   proposalStates,
+  usageKinds,
 } from '../../ai-integration/state-machines.js';
 import type { Json, Dependency } from '../../ai-integration/input-hash.js';
 import type { OperationType } from '../../ai-integration/operation-types.js';
@@ -67,11 +69,23 @@ export const aiOperations = pgTable(
     failureCode: text('failure_code'),
     failureReason: text('failure_reason'),
     startedAt: time('started_at'),
+    // The first attempt's start; `startedAt` is reset by every retry (D-49).
+    firstStartedAt: time('first_started_at'),
     finishedAt: time('finished_at'),
+    // The AI service's own processing time. Set once, when it reports usage (D-49).
+    aiDurationMs: integer('ai_duration_ms'),
+    // When the worker wrote the operation's one finish log line (D-49).
+    finishLoggedAt: time('finish_logged_at'),
     ...timestamps(),
   },
   (t) => [
     unique().on(t.id, t.brandId),
+    check('ai_operations_ai_duration_ms_check', sql`${t.aiDurationMs} >= 0`),
+    index('ai_operations_finish_unlogged_idx')
+      .on(t.id)
+      .where(
+        sql`${t.finishLoggedAt} is null and ${t.state} in ('succeeded', 'failed', 'cancelled')`,
+      ),
     foreignKey({
       columns: [t.snapshotId, t.brandId],
       foreignColumns: [inputSnapshots.id, inputSnapshots.brandId],
@@ -158,5 +172,46 @@ export const aiOperationDiagnostics = pgTable(
     check('ai_operation_diagnostics_kind_check', sql`${t.kind} in (${valuesSql(diagnosticKinds)})`),
     index().on(t.brandId),
     index().on(t.operationId),
+  ],
+);
+
+/** What one model of one kind used for an operation, as the AI service reported it (D-49). */
+export const aiOperationUsage = pgTable(
+  'ai_operation_usage',
+  {
+    id: primaryId(),
+    brandId: brandId(),
+    operationId: uuid('operation_id').notNull(),
+    kind: text('kind', { enum: usageKinds }).notNull(),
+    model: text('model').notNull(),
+    requests: integer('requests').notNull(),
+    unpricedRequests: integer('unpriced_requests').notNull(),
+    inputTokens: bigint('input_tokens', { mode: 'number' }),
+    outputTokens: bigint('output_tokens', { mode: 'number' }),
+    // The provider's reported charge, exact; never an estimate.
+    cost: numeric('cost', { precision: 24, scale: 10 }),
+    currency: text('currency'),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.operationId, t.brandId],
+      foreignColumns: [aiOperations.id, aiOperations.brandId],
+    }),
+    unique('ai_operation_usage_entry_unique').on(t.operationId, t.kind, t.model),
+    index().on(t.brandId),
+    check('ai_operation_usage_kind_check', sql`${t.kind} in (${valuesSql(usageKinds)})`),
+    check(
+      'ai_operation_usage_requests_check',
+      sql`${t.requests} >= 1 and ${t.unpricedRequests} between 0 and ${t.requests}`,
+    ),
+    check(
+      'ai_operation_usage_tokens_check',
+      sql`coalesce(${t.inputTokens}, 0) >= 0 and coalesce(${t.outputTokens}, 0) >= 0`,
+    ),
+    check(
+      'ai_operation_usage_cost_check',
+      sql`(${t.cost} is null) = (${t.currency} is null) and coalesce(${t.cost}, 0) >= 0 and coalesce(${t.currency}, 'AAA') ~ '^[A-Z]{3}$'`,
+    ),
   ],
 );

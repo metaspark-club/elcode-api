@@ -5,6 +5,7 @@ import { Logger } from 'nestjs-pino';
 import { DesignRenderQueue } from './ai-integration/worker/design-render.queue.js';
 import { OperationQueue } from './ai-integration/worker/operation-queue.js';
 import { OutboxDispatcher } from './ai-integration/worker/outbox-dispatcher.js';
+import { OperationFinishLog } from './ai-integration/worker/operation-finish-log.js';
 import { OperationReaper } from './ai-integration/worker/operation-reaper.js';
 import { WorkerModule } from './ai-integration/worker/worker.module.js';
 import { parseConfig } from './config/config.js';
@@ -33,6 +34,7 @@ async function main(): Promise<void> {
   const batchSettler = app.get(BrandBatchSettler);
   const followUps = app.get(FollowUpBatchSweep);
   const embeddings = app.get(EmbeddingSweep);
+  const finishLog = app.get(OperationFinishLog);
   const lifecycle = { stopping: false };
   const stop = async (signal: string): Promise<void> => {
     if (lifecycle.stopping) return;
@@ -47,6 +49,7 @@ async function main(): Promise<void> {
         batchSettler.stop(),
         followUps.stop(),
         embeddings.stop(),
+        finishLog.stop(),
         renderQueue.close(),
       ]);
     } finally {
@@ -74,6 +77,7 @@ async function main(): Promise<void> {
     batchSettler.start();
     followUps.start();
     embeddings.start();
+    finishLog.start();
     logger.log('Worker started');
   }
 }
