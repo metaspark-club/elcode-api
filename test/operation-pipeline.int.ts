@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
+import { EmbeddingsRepository } from '../src/retrieval/embeddings.repository.js';
 import { ContextRepository } from '../src/context/context.repository.js';
 import type { Dependency } from '../src/ai-integration/input-hash.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
@@ -63,6 +64,7 @@ const handlers = operationHandlers(parseConfig(validEnv), {
   ),
   visuals: visualDraftResults(db),
   context: new ContextRepository(db),
+  embeddings: new EmbeddingsRepository(db),
 });
 const results = new OperationResultsService(
   db,

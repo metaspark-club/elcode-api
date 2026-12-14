@@ -1,67 +1,26 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { validate } from '@elcode-org/contracts';
 import { PinoLogger } from 'nestjs-pino';
 import { ApiError } from '../common/errors/api.error.js';
 import { BrandsRepository } from '../db/brands.repository.js';
 import type { DbExecutor } from '../db/db.js';
-import { WorkspaceSettingsRepository } from '../db/workspace-settings.repository.js';
 import { PostsRepository } from '../content/posts.repository.js';
-import { factSourceLocator } from '../knowledge/fact-source.js';
-import { isFactEligible } from '../knowledge/facts.rules.js';
 import { FactsRepository } from '../knowledge/facts.repository.js';
-import type { DisplayedFact } from '../knowledge/facts.repository.js';
-import { isEligibleForPosts } from '../sources/source-usage.rules.js';
+import { briefQuery } from '../retrieval/brief-query.js';
+import { eligibleFile, KnowledgeEligibility } from '../retrieval/knowledge-eligibility.service.js';
+import { RetrievalService } from '../retrieval/retrieval.service.js';
 import { StrategyPackageRepository } from '../strategy/strategy-package.repository.js';
 import { readPackageContent } from '../strategy/strategy-package.rules.js';
 import { buildContext } from './context-snapshot.rules.js';
-import type { BuiltContext, SnapshotFact, SnapshotFile } from './context-snapshot.rules.js';
+import type { BuiltContext, SnapshotFile } from './context-snapshot.rules.js';
 import { ContextRepository } from './context.repository.js';
-import type { FileRevisionForPosts } from './context.repository.js';
 import { brandNotFound } from '../common/parse.js';
-
-export const CONTEXT_CLOCK = Symbol('CONTEXT_CLOCK');
-export interface ContextClock {
-  now(): Date;
-}
 
 export interface PostContext extends BuiltContext {
   postId: string;
   briefRevision: number;
   packageVersion: { id: string; number: number };
-}
-
-const usableTexts = (values: readonly string[]) =>
-  values.map((value) => value.trim()).filter((value) => value !== '');
-
-/** A file revision as the snapshot sends it, when it is eligible for posts (D-13). */
-function eligibleFile(row: FileRevisionForPosts): SnapshotFile | undefined {
-  if (!isEligibleForPosts(row, row.usage)) return undefined;
-  const description = row.description?.description.trim();
-  return {
-    fileId: row.fileId,
-    revisionId: row.revisionId,
-    revision: row.revision,
-    description: description || null,
-    mood: usableTexts(row.description?.mood ?? []),
-    tags: usableTexts(row.description?.tags ?? []),
-    flags: usableTexts(row.description?.review_flags ?? []),
-    peopleConsent: row.usage?.peopleConsent === 'yes' ? 'yes' : 'not_applicable',
-    createdAt: row.createdAt,
-  };
-}
-
-function locatorText(locator: {
-  passage_label?: string;
-  page?: number | null;
-  heading?: string | null;
-}) {
-  const parts = [
-    locator.passage_label,
-    locator.page ? `page ${String(locator.page)}` : undefined,
-    locator.heading?.trim() || undefined,
-  ].filter((part) => part !== undefined);
-  return parts.length > 0 ? parts.join(' · ') : 'source file';
 }
 
 /** A canonical UUID, as fact IDs are stored: a fact ID that doesn't match names no fact. */
@@ -78,9 +37,9 @@ export class ContextBuilder {
     private readonly posts: PostsRepository,
     private readonly packages: StrategyPackageRepository,
     private readonly facts: FactsRepository,
-    private readonly settings: WorkspaceSettingsRepository,
     private readonly repository: ContextRepository,
-    @Inject(CONTEXT_CLOCK) private readonly clock: ContextClock,
+    private readonly eligibility: KnowledgeEligibility,
+    private readonly retrieval: RetrievalService,
     private readonly logger: PinoLogger,
   ) {}
 
@@ -93,8 +52,8 @@ export class ContextBuilder {
     const content = readPackageContent(version.content);
 
     const [facts, photos, assets] = await Promise.all([
-      this.eligibleFacts(brandId),
-      this.repository.describedPhotos(brandId),
+      this.eligibility.eligibleFacts(brandId),
+      this.eligibility.eligiblePhotos(brandId),
       this.repository.fileRevisions(
         brandId,
         content.assets.map((asset) => ({ fileId: asset.file_id, revision: asset.revision })),
@@ -106,13 +65,32 @@ export class ContextBuilder {
       if (file) eligibleAssets.set(file.fileId, file);
     }
 
+    const { brief } = post;
+    const ranked = await this.retrieval.forBrief(
+      brandId,
+      {
+        postId: post.post.id,
+        briefRevision: brief.revision,
+        text: briefQuery(content, {
+          objective_id: brief.objectiveId,
+          segment_id: brief.segmentId,
+          pillar_id: brief.pillarId,
+          campaign_id: brief.campaignId,
+          cta_id: brief.ctaId,
+        }),
+      },
+      facts,
+      photos,
+    );
+
     const built = buildContext({
       brandId,
       post: { id: post.post.id, briefRevision: post.brief.revision },
       version: { id: version.id, number: version.number, content },
       facts,
-      photos: photos.flatMap((row) => eligibleFile(row) ?? []),
+      photos,
       assets: eligibleAssets,
+      ranked,
     });
     const check = validate('context-snapshot', { ...built.snapshot, snapshot_id: randomUUID() });
     if (!check.valid) {
@@ -142,7 +120,9 @@ export class ContextBuilder {
     db?: DbExecutor,
   ): Promise<string[]> {
     if (factIds.length === 0) return [];
-    const eligible = new Set((await this.eligibleFacts(brandId, db)).map((fact) => fact.factId));
+    const eligible = new Set(
+      (await this.eligibility.eligibleFacts(brandId, db)).map((fact) => fact.factId),
+    );
     const missing = factIds.filter((id) => !eligible.has(id));
     return Promise.all(
       missing.map(async (id) =>
@@ -151,57 +131,5 @@ export class ContextBuilder {
           : "A fact that can't be found",
       ),
     );
-  }
-
-  /** Facts eligible for posts today (D-13, D-23, D-31), today in the workspace timezone. */
-  private async eligibleFacts(brandId: string, db?: DbExecutor): Promise<SnapshotFact[]> {
-    const today = await this.settings.today(this.clock.now(), db);
-    const rows = (await this.facts.listForDisplay(brandId, 'confirmed', db)).filter((row) =>
-      isFactEligible(row, today, row.sourceAllowsPosts),
-    );
-    const locators = new Map(
-      rows.map((row) => [row.id, factSourceLocator.safeParse(row.sourceLocator).data]),
-    );
-    const files = await this.repository.filesOfRevisions(
-      brandId,
-      [...locators.values()].flatMap((locator) =>
-        locator ? [locator.source_revision_id.toLowerCase()] : [],
-      ),
-      db,
-    );
-    return rows.flatMap((row) => {
-      const fact = this.snapshotFact(row, locators.get(row.id), files);
-      return fact ? [fact] : [];
-    });
-  }
-
-  private snapshotFact(
-    row: DisplayedFact,
-    locator: ReturnType<typeof factSourceLocator.safeParse>['data'],
-    files: ReadonlyMap<string, string>,
-  ): SnapshotFact | undefined {
-    if (row.publicUse === 'internal') return undefined;
-    let source: SnapshotFact['source'] = 'user_statement';
-    if (row.source === 'evidence') {
-      const revisionId = locator?.source_revision_id.toLowerCase();
-      const fileId = revisionId ? files.get(revisionId) : undefined;
-      // A source-backed fact whose source can't be located is never sent (fail closed).
-      if (!locator || !revisionId || !fileId) return undefined;
-      source = { fileId, sourceRevisionId: revisionId, locator: locatorText(locator) };
-    }
-    return {
-      factId: row.id,
-      revision: row.revision,
-      statement: row.statement,
-      type: row.type,
-      publicUse: row.publicUse,
-      condition: row.condition,
-      validFrom: row.validFrom,
-      validTo: row.validTo,
-      supportLevel: row.supportLevel,
-      linkedFields: row.linkedFields,
-      source,
-      updatedAt: row.updatedAt,
-    };
   }
 }

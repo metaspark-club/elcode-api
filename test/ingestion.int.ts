@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { AiOperationsRepository } from '../src/ai-integration/ai-operations.repository.js';
 import type { AiOperation } from '../src/ai-integration/ai-operations.repository.js';
 import { AiOperationsService } from '../src/ai-integration/ai-operations.service.js';
+import { EmbeddingsRepository } from '../src/retrieval/embeddings.repository.js';
 import { ContextRepository } from '../src/context/context.repository.js';
 import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.repository.js';
 import { OperationDiagnosticsRepository } from '../src/ai-integration/operation-diagnostics.repository.js';
@@ -107,6 +108,7 @@ const handlers = operationHandlers(config, {
   ),
   visuals: visualDraftResults(db),
   context: new ContextRepository(db),
+  embeddings: new EmbeddingsRepository(db),
 });
 const results = new OperationResultsService(
   db,

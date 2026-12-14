@@ -10,6 +10,7 @@ import { WorkerModule } from './ai-integration/worker/worker.module.js';
 import { parseConfig } from './config/config.js';
 import { AbandonedUploadCleanup } from './sources/abandoned-upload-cleanup.js';
 import { BrandBatchSettler } from './ingestion/brand-batch-settler.js';
+import { EmbeddingSweep } from './retrieval/embedding-sweep.js';
 import { FollowUpBatchSweep } from './knowledge/follow-up-batch-sweep.js';
 
 async function main(): Promise<void> {
@@ -31,6 +32,7 @@ async function main(): Promise<void> {
   const renderQueue = app.get(DesignRenderQueue);
   const batchSettler = app.get(BrandBatchSettler);
   const followUps = app.get(FollowUpBatchSweep);
+  const embeddings = app.get(EmbeddingSweep);
   const lifecycle = { stopping: false };
   const stop = async (signal: string): Promise<void> => {
     if (lifecycle.stopping) return;
@@ -44,6 +46,7 @@ async function main(): Promise<void> {
         cleanup.stop(),
         batchSettler.stop(),
         followUps.stop(),
+        embeddings.stop(),
         renderQueue.close(),
       ]);
     } finally {
@@ -70,6 +73,7 @@ async function main(): Promise<void> {
     cleanup.start();
     batchSettler.start();
     followUps.start();
+    embeddings.start();
     logger.log('Worker started');
   }
 }

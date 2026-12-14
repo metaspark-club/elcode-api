@@ -11,6 +11,7 @@ import { InputSnapshotsRepository } from '../src/ai-integration/input-snapshots.
 import { OutboxRepository } from '../src/ai-integration/outbox.repository.js';
 import { ProposalsRepository } from '../src/ai-integration/proposals.repository.js';
 import { OperationDiagnosticsRepository } from '../src/ai-integration/operation-diagnostics.repository.js';
+import { EmbeddingsRepository } from '../src/retrieval/embeddings.repository.js';
 import { ContextRepository } from '../src/context/context.repository.js';
 import { OperationRecoveryRepository } from '../src/ai-integration/worker/operation-recovery.repository.js';
 import { OperationRecoveryService } from '../src/ai-integration/worker/operation-recovery.service.js';
@@ -61,6 +62,7 @@ const handlers = operationHandlers(config, {
   ),
   visuals: visualDraftResults(db),
   context: new ContextRepository(db),
+  embeddings: new EmbeddingsRepository(db),
 });
 const results = new OperationResultsService(
   db,

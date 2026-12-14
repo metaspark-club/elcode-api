@@ -3,48 +3,25 @@ import type {
   ContextSnapshot,
   ContextSnapshotFact,
   ContextSnapshotLogo,
+  ContextSnapshotPassage,
   ContextSnapshotPhoto,
 } from '@elcode-org/contracts';
 import { canonicalJson } from '../ai-integration/input-hash.js';
 import type { Dependency } from '../ai-integration/input-hash.js';
-import type { FactType, SupportLevel } from '../knowledge/facts.rules.js';
+import { passageLabel } from '../ingestion/evidence.rules.js';
+import type { EligibleFact, EligibleFile } from '../retrieval/knowledge-eligibility.service.js';
+import type { RankedPassage } from '../retrieval/retrieval.repository.js';
+import type { RankedKnowledge } from '../retrieval/retrieval.service.js';
 import type { VersionContent } from '../strategy/strategy-package.rules.js';
 import { projectFields } from './context-fields.js';
 
 /** Content templates arrive with the canvas (MI-048); until then the catalogue is empty. */
 export const NO_TEMPLATES = 'none';
-/** Candidates per type before reranking (contract: "about 20"). */
+/** Facts and photos per post before the content service reranks them (D-48). */
 export const CANDIDATE_LIMIT = 20;
 
-/** A fact that is eligible for posts today, at its current revision. */
-export interface SnapshotFact {
-  factId: string;
-  revision: number;
-  statement: string;
-  type: FactType;
-  publicUse: 'yes' | 'conditional';
-  condition: string | null;
-  validFrom: string | null;
-  validTo: string | null;
-  supportLevel: SupportLevel;
-  linkedFields: readonly string[];
-  source: 'user_statement' | { fileId: string; sourceRevisionId: string; locator: string };
-  updatedAt: Date;
-}
-
-/** A file revision that is eligible for posts. */
-export interface SnapshotFile {
-  fileId: string;
-  revisionId: string;
-  revision: number;
-  /** The photo description, when the photo has one. */
-  description: string | null;
-  mood: string[];
-  tags: string[];
-  flags: string[];
-  peopleConsent: 'yes' | 'not_applicable';
-  createdAt: Date;
-}
+export type SnapshotFact = EligibleFact;
+export type SnapshotFile = EligibleFile;
 
 export interface ContextInput {
   brandId: string;
@@ -56,6 +33,8 @@ export interface ContextInput {
   photos: readonly SnapshotFile[];
   /** Eligible current revisions of the files the version links, by file ID. */
   assets: ReadonlyMap<string, SnapshotFile>;
+  /** What matches the brief, best first (D-48). The rest of the facts and photos follow, newest first. */
+  ranked: RankedKnowledge;
 }
 
 /** The snapshot without its ID, which belongs to the operation that stores it. */
@@ -72,6 +51,30 @@ const newestFirst =
   <T>(time: (item: T) => Date) =>
   (a: T, b: T) =>
     time(b).getTime() - time(a).getTime();
+
+/** The ranked items first, in order, then the others as they come. */
+function rankedFirst<T>(items: readonly T[], ranked: readonly string[], id: (item: T) => string) {
+  const place = new Map(ranked.map((key, index) => [key, index]));
+  const at = (item: T) => place.get(id(item)) ?? ranked.length;
+  return items.toSorted((a, b) => at(a) - at(b));
+}
+
+function passageCandidate(brandId: string, passage: RankedPassage): ContextSnapshotPassage {
+  const page = passage.page && passage.page > 0 ? ` · page ${String(passage.page)}` : '';
+  return {
+    passage_id: passage.id,
+    brand_id: brandId,
+    text: passage.text,
+    // No heading: it can repeat the text of a passage that failed screening.
+    source: {
+      source_id: passage.fileId,
+      source_revision_id: passage.revisionId,
+      locator: `${passageLabel(passage.ordinal)}${page}`,
+    },
+    language: 'en',
+    instruction_like: false,
+  };
+}
 
 function ledgerEntry(
   brandId: string,
@@ -159,12 +162,17 @@ export function buildContext(input: ContextInput): BuiltContext {
 
   // A linked logo is offered as a logo only, so it isn't placed as a photo.
   const logoFiles = new Set(projected.logos.map((logo) => logo.fileId));
-  const photos = input.photos
-    .filter((photo) => !logoFiles.has(photo.fileId))
-    .toSorted(newestFirst((photo) => photo.createdAt))
+  const photos = rankedFirst(
+    input.photos
+      .filter((photo) => !logoFiles.has(photo.fileId))
+      .toSorted(newestFirst((photo) => photo.createdAt)),
+    input.ranked.photos,
+    (photo) => photo.revisionId,
+  )
     .flatMap((photo) => photoCandidate(brandId, photo) ?? [])
     .slice(0, CANDIDATE_LIMIT);
-  const sentFiles = new Map<string, SnapshotFile>();
+  const sentFiles = new Map<string, { revisionId: string; revision: number }>();
+  for (const passage of input.ranked.passages) sentFiles.set(passage.revisionId, passage);
   for (const photo of input.photos)
     if (photos.some((candidate) => candidate.source_revision_id === photo.revisionId))
       sentFiles.set(photo.revisionId, photo);
@@ -198,8 +206,11 @@ export function buildContext(input: ContextInput): BuiltContext {
     fields: projected.fields,
     fact_ledger: ledger,
     retrieval_candidates: {
-      facts: ledger.slice(0, CANDIDATE_LIMIT),
-      passages: [],
+      facts: rankedFirst(ledger, input.ranked.facts, (fact) => fact.fact_id).slice(
+        0,
+        CANDIDATE_LIMIT,
+      ),
+      passages: input.ranked.passages.map((passage) => passageCandidate(brandId, passage)),
       photos,
       logos,
     },
